@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import CCRemoteCore
+
+struct ProtocolTests {
+    @Test func encodesRequestsLikeTheRustSide() throws {
+        let json = String(decoding: try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50)), as: UTF8.self)
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(object["type"] as? String == "subscribe")
+        #expect(object["session_id"] as? String == "s")
+        #expect(object["tail"] as? Int == 50)
+        #expect(object["from_line"] == nil)
+
+        let run = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", permissionMode: .acceptEdits)))
+        let runObject = try #require(try JSONSerialization.jsonObject(with: run) as? [String: Any])
+        #expect(runObject["permission_mode"] as? String == "acceptEdits")
+        #expect(runObject["thinking"] == nil)
+
+        let thinking = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", thinking: false)))
+        let thinkingObject = try #require(try JSONSerialization.jsonObject(with: thinking) as? [String: Any])
+        #expect(thinkingObject["thinking"] as? Bool == false)
+    }
+
+    @Test func decodesResponses() throws {
+        let frames = [
+            #"{"type":"caught_up","next_line":12}"#,
+            #"{"type":"permission_request","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":null,"description":"List"}"#,
+            #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":"/Users/x/app","title":null,"last_prompt":"fix it","git_branch":"main","entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":true}]}"#,
+            #"{"type":"something_new"}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .caughtUp(12, nil) = decoded[0] else { Issue.record("caught_up"); return }
+        guard case .permissionRequest(let request) = decoded[1] else { Issue.record("permission"); return }
+        #expect(request.input["command"]?.string == "ls")
+        guard case .sessions(let sessions, false) = decoded[2] else { Issue.record("sessions"); return }
+        #expect(sessions[0].displayTitle == "fix it")
+        #expect(sessions[0].folderName == "app")
+        guard case .unknown("something_new") = decoded[3] else { Issue.record("unknown"); return }
+    }
+
+    @Test func speaksTheDesktopBridge() throws {
+        let request = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(requestId: "r", decision: .ask, message: nil)))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "desktop")
+        let action = try #require(object["action"] as? [String: Any])
+        #expect(action["type"] as? String == "decide")
+        #expect(action["request_id"] as? String == "r")
+        #expect(action["decision"] as? String == "ask")
+        #expect(action["updated_input"] == nil, "older daemons are sent what they knew")
+
+        // An answer to Claude's questions, and the mode a plan goes on in.
+        let answered = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(
+            requestId: "r", decision: .allow, message: nil,
+            updatedInput: .object(["answers": .object(["Где?": .string("На iPhone")])]),
+            updatedPermissions: .array([.object(["type": .string("setMode"), "mode": .string("acceptEdits"), "destination": .string("session")])])
+        )))
+        let answeredAction = try #require((try JSONSerialization.jsonObject(with: answered) as? [String: Any])?["action"] as? [String: Any])
+        #expect((answeredAction["updated_input"] as? [String: Any])?["answers"] as? [String: String] == ["Где?": "На iPhone"])
+        #expect(((answeredAction["updated_permissions"] as? [[String: Any]])?.first)?["mode"] as? String == "acceptEdits")
+
+        let frames = [
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#,
+            #"{"type":"desktop_state","open":false,"busy":false,"surface":null}"#,
+            #"{"type":"permission_resolved","request_id":"desktop-3"}"#,
+            #"{"type":"done"}"#,
+            #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":2,"running":false,"desktop":{"surface":"terminal","busy":false}}]}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .desktopState(let open) = decoded[0], open == DesktopPresence(surface: "desktop", busy: true) else { Issue.record("open"); return }
+        guard case .desktopState(nil) = decoded[1] else { Issue.record("closed"); return }
+        guard case .permissionResolved("desktop-3") = decoded[2] else { Issue.record("resolved"); return }
+        guard case .done = decoded[3] else { Issue.record("done"); return }
+        guard case .sessions(let sessions, _) = decoded[4] else { Issue.record("sessions"); return }
+        #expect(sessions[0].desktop?.surface == "terminal")
+    }
+
+    @Test func uploadsFiles() throws {
+        let request = try JSONEncoder().encode(Request.upload(name: "a.png", data: Data([0, 1, 2])))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "upload")
+        #expect(object["name"] as? String == "a.png")
+        #expect(object["data"] as? String == "AAEC")
+        let reply = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"uploaded","path":"/u/a.png"}"#.utf8))
+        guard case .uploaded("/u/a.png") = reply else { Issue.record("uploaded"); return }
+    }
+
+    @Test func readsEntriesStraightFromTheFrame() throws {
+        let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
+        guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }
+        #expect(line == 4021)
+        #expect(entry["type"]?.string == "user")
+        #expect(entry["isMeta"]?.bool == false)
+        #expect(entry["n"]?.number == 1.5)
+        #expect(entry["message"]?["content"]?.string == "a/b \"q\"")
+        #expect(try JSONValue(json: raw) == entry)
+        // Anything else goes to the decoder.
+        #expect(Response.entry(fromFrame: Data(#"{"type":"caught_up","next_line":1}"#.utf8)) == nil)
+
+        let page = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"sessions_changed","sessions":[],"removed":["x"]}"#.utf8))
+        guard case .sessionsChanged([], let removed) = page, removed == ["x"] else { Issue.record("changed"); return }
+        let limits = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"limits","windows":[{"kind":"five_hour","used_percent":14.0,"resets_at_ms":1795619400000},{"kind":"seven_day","used_percent":27.5}],"observed_at_ms":1}"#.utf8))
+        guard case .limits(let reading) = limits else { Issue.record("limits"); return }
+        #expect(reading.session?.usedPercent == 14)
+        #expect(reading.week?.resetsAt == nil)
+        let end = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"history_end","from_line":0}"#.utf8))
+        guard case .historyEnd(0) = end else { Issue.record("history_end"); return }
+        let history = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.history(sessionId: "s", beforeLine: 9, limit: 5))) as? [String: Any]
+        #expect(history?["type"] as? String == "history")
+        #expect(history?["before_line"] as? Int == 9)
+    }
+
+    @Test func parsesPairingLinks() {
+        let id = String(repeating: "ab", count: 32)
+        let link = PairingLink("ccremote://pair?id=\(id)&token=tok&name=Sam%27s%20Mac")
+        #expect(link?.hostId == id)
+        #expect(link?.token == "tok")
+        #expect(link?.hostName == "Sam's Mac")
+        #expect(PairingLink("https://example.com") == nil)
+        #expect(PairingLink("ccremote://pair?id=short&token=t") == nil)
+    }
+}

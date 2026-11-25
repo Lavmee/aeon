@@ -1,0 +1,114 @@
+#!/usr/bin/env -S python3 -I
+"""Stand-in for the Claude Code CLI in stream-json mode, for testing cc-remoted
+and the apps without spending tokens. For every user message it asks permission
+to run a Bash command, then reports whether it was allowed. Exits when stdin closes.
+
+With FAKE_PROJECTS_DIR set, it also writes the session's JSONL transcript the way
+Claude Code does (`<dir>/<project>/<session>.jsonl`), so `subscribe` sees it live."""
+import datetime
+import json
+import os
+import sys
+import time
+import uuid
+
+args = sys.argv[1:]
+session = None
+for flag in ("--session-id", "--resume"):
+    if flag in args:
+        session = args[args.index(flag) + 1]
+assert "--permission-prompt-tool" in args and "stdio" in args, args
+
+log = open(os.environ.get("FAKE_CLAUDE_LOG", os.devnull), "a")
+delay = float(os.environ.get("FAKE_CLAUDE_DELAY", "0"))
+
+
+def transcript_path():
+    root = os.environ.get("FAKE_PROJECTS_DIR")
+    if not root or not session:
+        return None
+    for project in os.listdir(root):
+        candidate = os.path.join(root, project, session + ".jsonl")
+        if os.path.exists(candidate):
+            return candidate
+    # Like Claude Code, keep folder names within the file system's limit.
+    project = os.path.join(root, os.getcwd().replace("/", "-")[-120:])
+    os.makedirs(project, exist_ok=True)
+    return os.path.join(project, session + ".jsonl")
+
+
+TRANSCRIPT = transcript_path()
+
+
+def record(kind, content):
+    if not TRANSCRIPT:
+        return
+    entry = {
+        "type": kind, "sessionId": session, "cwd": os.getcwd(), "entrypoint": "sdk-cli",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "uuid": str(uuid.uuid4()), "message": {"role": kind, "content": content},
+    }
+    with open(TRANSCRIPT, "a") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def out(msg):
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    log.write(line)
+    log.flush()
+    return json.loads(line)
+
+
+out({"type": "system", "subtype": "init", "session_id": session, "cwd": os.getcwd(), "model": "fake", "argv": args})
+while True:
+    msg = read()
+    if msg is None:
+        break
+    if msg.get("type") == "control_request":
+        out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
+        continue
+    if msg.get("type") != "user":
+        continue
+    text = msg["message"]["content"]
+    record("user", text)
+    time.sleep(delay)
+    tool_id = "toolu_" + uuid.uuid4().hex[:8]
+    tool_input = {"command": "git status --short", "description": "Show changed files"}
+    content = [
+        {"type": "text", "text": f"Посмотрю, что изменилось в репозитории, чтобы ответить на «{text}»."},
+        {"type": "tool_use", "id": tool_id, "name": "Bash", "input": tool_input},
+    ]
+    record("assistant", content)
+    out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": content}})
+    rid = "perm-" + uuid.uuid4().hex[:8]
+    out({"type": "control_request", "request_id": rid, "request": {
+        "subtype": "can_use_tool", "tool_name": "Bash", "input": tool_input, "tool_use_id": tool_id,
+        "description": "Show changed files"}})
+    # Wait for the decision; other lines (e.g. more user messages) are ignored here.
+    while True:
+        reply = read()
+        if reply is None:
+            sys.exit(3)
+        if reply.get("type") == "control_response" and reply["response"]["request_id"] == rid:
+            break
+    decision = reply["response"]["response"]
+    allowed = decision.get("behavior") == "allow"
+    if allowed:
+        assert decision.get("updatedInput") == tool_input, decision
+    output = " M src/main.rs\n?? notes.md" if allowed else "Permission denied: " + decision.get("message", "")
+    result_block = {"type": "tool_result", "tool_use_id": tool_id, "content": output, "is_error": not allowed}
+    record("user", [result_block])
+    out({"type": "user", "session_id": session, "message": {"role": "user", "content": [result_block]}})
+    time.sleep(delay)
+    answer = ("Изменён **src/main.rs**, и появился новый файл `notes.md`." if allowed
+              else "Хорошо, не буду запускать команду.")
+    record("assistant", [{"type": "text", "text": answer}])
+    out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
+    out({"type": "result", "subtype": "success", "session_id": session, "result": answer})

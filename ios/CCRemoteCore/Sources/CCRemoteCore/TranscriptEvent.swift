@@ -1,0 +1,14 @@
+import Foundation
+
+public enum TranscriptEvent: Sendable {
+    /// One line of the session's JSONL transcript, parsed, and as sent, for keeping.
+    case entry(line: UInt64, entry: JSONValue, raw: Data)
+    /// The backlog is done; later entries are live. It began at `firstLine`.
+    case caughtUp(nextLine: UInt64, firstLine: UInt64?)
+    /// The session opened or closed in Claude on the Mac, or started or finished a turn there.
+    case desktop(DesktopPresence?)
+    /// Claude in the session open on the Mac waits for a permission; answer with `RemoteHost.desktop`.
+    case permission(PermissionRequest)
+    /// That permission is no longer waiting: answered somewhere, or abandoned.
+    case permissionResolved(requestId: String)
+}

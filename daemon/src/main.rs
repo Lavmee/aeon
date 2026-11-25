@@ -1,0 +1,291 @@
+//! `cc-remoted`: lets paired phones watch and drive Claude Code sessions on this Mac
+//! over iroh (direct QUIC with hole punching, relay fallback, mDNS on the LAN).
+
+mod changes;
+mod desktop;
+mod index;
+mod light;
+mod limits;
+mod run;
+mod server;
+mod sessions;
+mod status;
+mod store;
+mod uploads;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use cc_remote_proto::{ALPN, pair_uri};
+use clap::{Parser, Subcommand};
+use iroh::Endpoint;
+use iroh::endpoint::presets;
+use iroh_mdns_address_lookup::MdnsAddressLookup;
+
+use crate::server::Daemon;
+use crate::store::{PAIRING_TTL, Store};
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    /// Where the key, paired devices and pairing token live.
+    #[arg(long, global = true, env = "CC_REMOTED_HOME")]
+    home: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the daemon.
+    Serve {
+        /// Claude Code transcripts (default: ~/.claude/projects).
+        #[arg(long)]
+        projects_dir: Option<PathBuf>,
+        /// The `claude` executable (default: found on PATH or in the usual install places).
+        #[arg(long, env = "CLAUDE_BIN")]
+        claude_bin: Option<PathBuf>,
+        /// Let clients ask for `--permission-mode bypassPermissions`.
+        #[arg(long)]
+        allow_bypass: bool,
+        /// Don't announce or look up peers on the local network.
+        #[arg(long)]
+        no_mdns: bool,
+        /// Name shown on the phone (default: this Mac's name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Exit when stdin closes. The menu bar app holds the other end of a
+        /// pipe, so the daemon never outlives it.
+        #[arg(long)]
+        exit_with_stdin: bool,
+    },
+    /// Print a QR code a phone scans to pair. Valid for 10 minutes, once.
+    Pair {
+        #[arg(long)]
+        name: Option<String>,
+        /// Print only the pairing URI, no QR code.
+        #[arg(long)]
+        uri_only: bool,
+    },
+    /// List paired devices.
+    Devices {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a paired device by name or endpoint id prefix.
+    Revoke { device: String },
+    /// Print this daemon's endpoint id.
+    Id,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "cc_remoted=info,iroh=warn,iroh_mdns_address_lookup=warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        // When the menu bar app dies, stderr is a closed pipe. By default the
+        // subscriber then reports the failed write with eprintln!, which panics.
+        .log_internal_errors(false)
+        .init();
+
+    let cli = Cli::parse();
+    let store = Store::open(cli.home)?;
+
+    match cli.command {
+        Command::Serve { projects_dir, claude_bin, allow_bypass, no_mdns, name, exit_with_stdin } => {
+            // One daemon per home: a second one would fight over the same endpoint id.
+            let lock = std::fs::File::create(store.home().join("daemon.lock"))?;
+            if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
+                eprintln!("cc-remoted is already running for {}", store.home().display());
+                std::process::exit(EXIT_ALREADY_RUNNING);
+            }
+            let projects_dir = match projects_dir {
+                Some(p) => p,
+                None => default_projects_dir()?,
+            };
+            let claude_bin = match claude_bin {
+                Some(p) => p,
+                None => find_claude().context("can't find the `claude` executable; pass --claude-bin")?,
+            };
+            let mut builder = Endpoint::builder(presets::N0)
+                .secret_key(store.secret_key()?)
+                .alpns(vec![ALPN.to_vec()]);
+            if !no_mdns {
+                builder = builder.address_lookup(MdnsAddressLookup::builder());
+            }
+            let endpoint = builder.bind().await.context("binding iroh endpoint")?;
+
+            let devices = store.devices()?;
+            eprintln!("cc-remoted {}", env!("CARGO_PKG_VERSION"));
+            eprintln!("  endpoint id : {}", endpoint.id());
+            eprintln!("  claude      : {}", claude_bin.display());
+            eprintln!("  transcripts : {}", projects_dir.display());
+            eprintln!("  home        : {}", store.home().display());
+            eprintln!("  paired      : {} device(s)", devices.len());
+            if devices.is_empty() {
+                eprintln!("  Run `cc-remoted pair` in another terminal to pair a phone.");
+            }
+            if tokio::time::timeout(Duration::from_secs(10), endpoint.online()).await.is_err() {
+                eprintln!("  warning: no relay reachable yet; only direct/LAN connections will work");
+            }
+
+            let projects_dir_for_changes = projects_dir.clone();
+            let daemon = Arc::new(Daemon {
+                store,
+                projects_dir,
+                claude_bin,
+                host_name: name.unwrap_or_else(host_name),
+                allow_bypass,
+                running: Mutex::new(Default::default()),
+                connections: Mutex::new(Default::default()),
+                next_conn_id: Default::default(),
+                desktop: Arc::new(desktop::Desktop::default()),
+                index: Default::default(),
+                limits: Default::default(),
+                changes: changes::Changes::start(&projects_dir_for_changes),
+            });
+            // Where phones' files go; Claude is let read there before the first one comes.
+            std::fs::create_dir_all(uploads::dir(daemon.store.home()))?;
+            uploads::prune(daemon.store.home());
+            let bridge = daemon.store.home().join("bridge.sock");
+            tokio::spawn({
+                let limits = daemon.limits.clone();
+                let desktop = daemon.desktop.clone();
+                let bridge = bridge.clone();
+                async move {
+                    // Without the bridge, phones still work; sessions open at the Mac just aren't reachable.
+                    if let Err(e) = desktop::serve(desktop, limits, bridge).await {
+                        tracing::error!("desktop bridge stopped: {e:#}");
+                    }
+                }
+            });
+            let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+            let stdin_closed = async {
+                if exit_with_stdin {
+                    let mut sink = tokio::io::sink();
+                    let _ = tokio::io::copy(&mut tokio::io::stdin(), &mut sink).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::select! {
+                _ = server::serve(daemon.clone(), endpoint.clone()) => {}
+                _ = status::heartbeat(&daemon, &endpoint) => {}
+                _ = tokio::signal::ctrl_c() => tracing::info!("shutting down (SIGINT)"),
+                _ = sigterm.recv() => tracing::info!("shutting down (SIGTERM)"),
+                // stderr may be a closed pipe now: eprintln! would panic, tracing does not.
+                _ = stdin_closed => tracing::info!("shutting down (parent went away)"),
+            }
+            status::clear(&daemon);
+            let _ = std::fs::remove_file(&bridge);
+            // A graceful close waits for peers to acknowledge; a phone that
+            // vanished never does. Don't let that keep the daemon alive.
+            if tokio::time::timeout(Duration::from_secs(3), endpoint.close()).await.is_err() {
+                tracing::warn!("endpoint did not close in time");
+            }
+            drop(lock);
+            // Runs still in flight hold tasks on the runtime; exit regardless.
+            std::process::exit(0);
+        }
+        Command::Pair { name, uri_only } => {
+            let id = store.secret_key()?.public();
+            let token = store.begin_pairing()?;
+            let uri = pair_uri(&id.to_string(), &token, &name.unwrap_or_else(host_name));
+            if !uri_only {
+                print_qr(&uri)?;
+                println!("Scan with the app within {} minutes (single use).", PAIRING_TTL.as_secs() / 60);
+                println!("The daemon (`cc-remoted serve`) must be running.");
+            }
+            println!("{uri}");
+        }
+        Command::Devices { json } => {
+            if json {
+                println!("{}", serde_json::to_string_pretty(&store.devices()?)?);
+                return Ok(());
+            }
+            for d in store.devices()? {
+                println!("{}  {}  paired {}", &d.id[..16.min(d.id.len())], d.name, d.paired_at_ms);
+            }
+        }
+        Command::Revoke { device } => {
+            let n = store.revoke(&device)?;
+            println!("removed {n} device(s)");
+        }
+        Command::Id => println!("{}", store.secret_key()?.public()),
+    }
+    Ok(())
+}
+
+fn print_qr(data: &str) -> Result<()> {
+    use qrcode::render::unicode::Dense1x2;
+    let code = qrcode::QrCode::new(data.as_bytes())?;
+    let image = code
+        .render::<Dense1x2>()
+        .dark_color(Dense1x2::Light)
+        .light_color(Dense1x2::Dark)
+        .quiet_zone(true)
+        .build();
+    println!("{image}");
+    Ok(())
+}
+
+/// Exit code when another daemon already holds the lock.
+const EXIT_ALREADY_RUNNING: i32 = 75;
+
+/// The name from System Settings › General › Sharing, else the host name.
+fn host_name() -> String {
+    if let Ok(out) = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output()
+        && out.status.success()
+    {
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    gethostname::gethostname()
+        .to_string_lossy()
+        .trim_end_matches(".local")
+        .to_string()
+}
+
+fn default_projects_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR") {
+        return Ok(PathBuf::from(dir).join("projects"));
+    }
+    Ok(dirs::home_dir().context("no home dir")?.join(".claude").join("projects"))
+}
+
+/// PATH first, then the native installer's places, then the copy bundled
+/// with the Claude desktop app.
+fn find_claude() -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|dir| dir.join("claude"));
+    let home = dirs::home_dir()?;
+    let usual = [home.join(".local/bin/claude"), home.join(".claude/local/claude")];
+    if let Some(found) = on_path.chain(usual).find(|p| is_executable(p)) {
+        return Some(found);
+    }
+    // ~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude
+    let bundled = home.join("Library/Application Support/Claude/claude-code");
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(bundled)
+        .ok()?
+        .flatten()
+        .flat_map(|v| std::fs::read_dir(v.path()).into_iter().flatten().flatten())
+        .map(|h| h.path().join("claude.app/Contents/MacOS/claude"))
+        .filter(|p| is_executable(p))
+        .collect();
+    candidates.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    candidates.pop()
+}
+
+fn is_executable(p: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}

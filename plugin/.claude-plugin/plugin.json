@@ -1,0 +1,6 @@
+{
+  "name": "cc-remote",
+  "version": "0.1.0",
+  "description": "Lets the CC Remote iPhone app reach Claude Code sessions open on this Mac: messages, Stop and permission answers from the phone.",
+  "license": "MIT"
+}

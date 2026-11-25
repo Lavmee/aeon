@@ -1,0 +1,190 @@
+import CCRemoteFFI
+import Foundation
+
+/// A paired Mac.
+public final class RemoteHost: Sendable {
+    public let hostId: String
+    private let client: RemoteClient
+
+    init(client: RemoteClient, hostId: String) {
+        self.client = client
+        self.hostId = hostId
+    }
+
+    func open(_ request: Request) async throws -> FrameStream {
+        // Unescaped slashes: an upload's base64 has thousands, and escaped ones cost the Mac.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let json = String(decoding: try encoder.encode(request), as: UTF8.self)
+        do {
+            return FrameStream(try await client.open(hostId: hostId, requestJson: json))
+        } catch {
+            throw RemoteError.wrap(error)
+        }
+    }
+
+    public func hello() async throws -> HostInfo {
+        let stream = try await open(.hello)
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .hello(let version, let name, let paired):
+            return HostInfo(name: name, daemonVersion: version, paired: paired)
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
+    /// A page of sessions, newest first; with `beforeMs`, those that changed before then.
+    public func listSessions(limit: Int = 50, beforeMs: UInt64? = nil) async throws -> SessionPage {
+        let stream = try await open(.listSessions(limit: limit, beforeMs: beforeMs))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .sessions(let sessions, let more): return SessionPage(sessions: sessions, more: more)
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
+    /// Transcript entries from `fromLine`, or the last `tail` lines, then live
+    /// ones as Claude writes them. Ends when the consumer stops iterating.
+    public func subscribe(sessionId: String, fromLine: UInt64? = nil, tail: UInt64? = nil) -> AsyncThrowingStream<TranscriptEvent, any Error> {
+        let request = Request.subscribe(sessionId: sessionId, fromLine: fromLine, tail: tail)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let stream = try await self.open(request)
+                    try await withTaskCancellationHandler {
+                        while let frame = try await stream.next() {
+                            switch frame {
+                            case .entry(let line, let entry, let raw): continuation.yield(.entry(line: line, entry: entry, raw: raw))
+                            case .caughtUp(let next, let first): continuation.yield(.caughtUp(nextLine: next, firstLine: first))
+                            case .desktopState(let presence): continuation.yield(.desktop(presence))
+                            case .permissionRequest(let request): continuation.yield(.permission(request))
+                            case .permissionResolved(let id): continuation.yield(.permissionResolved(requestId: id))
+                            case .error(let message): throw RemoteError(message)
+                            default: break
+                            }
+                        }
+                    } onCancel: {
+                        stream.cancel()
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The newest `limit` sessions, then each one that changes, until the consumer stops: a list
+    /// that stays current without asking again.
+    public func watchSessions(limit: Int = 50) -> AsyncThrowingStream<SessionListEvent, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let stream = try await self.open(.watchSessions(limit: limit))
+                    try await withTaskCancellationHandler {
+                        while let frame = try await stream.next() {
+                            switch frame {
+                            case .sessions(let sessions, let more): continuation.yield(.page(SessionPage(sessions: sessions, more: more)))
+                            case .sessionsChanged(let sessions, let removed): continuation.yield(.changed(sessions, removed: removed))
+                            case .limits(let limits): continuation.yield(.limits(limits))
+                            case .error(let message): throw RemoteError(message)
+                            default: break
+                            }
+                        }
+                    } onCancel: {
+                        stream.cancel()
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The transcript lines before `beforeLine`, at most `limit` of them: an older page of a
+    /// session. `fromLine` is where the page starts; 0 is the session's start.
+    public func history(sessionId: String, beforeLine: UInt64, limit: UInt64 = 500) async throws -> HistoryPage {
+        let stream = try await open(.history(sessionId: sessionId, beforeLine: beforeLine, limit: limit))
+        defer { stream.cancel() }
+        var lines: [TranscriptLine] = []
+        while let frame = try await stream.next() {
+            switch frame {
+            case .entry(let line, let entry, let raw): lines.append(TranscriptLine(line: line, entry: entry, raw: raw))
+            case .historyEnd(let from): return HistoryPage(lines: lines, fromLine: from)
+            case .error(let message): throw RemoteError(message)
+            default: break
+            }
+        }
+        throw RemoteError("The Mac closed the history before its end")
+    }
+
+    /// Acts on a session open in Claude on the Mac, through the cc-remote mod in it.
+    public func desktop(sessionId: String, _ action: DesktopAction) async throws {
+        let stream = try await open(.desktop(sessionId: sessionId, action: action))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .done: return
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
+    /// Puts a file on the Mac and returns where it is, for a message to name on a line of its
+    /// own as `[Attached: <path>]`: Claude reads it from there, images and PDFs included.
+    public func upload(name: String, data: Data) async throws -> String {
+        let stream = try await open(.upload(name: name, data: data))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .uploaded(let path): return path
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
+    /// Starts Claude Code on the Mac. Read `RunChannel.events()` until it ends.
+    public func run(_ request: RunRequest) async throws -> RunChannel {
+        RunChannel(stream: try await open(.run(request)))
+    }
+}
+
+/// A page of the session list.
+public struct SessionPage: Sendable {
+    public let sessions: [SessionInfo]
+    /// Older sessions follow: ask with `beforeMs` the oldest one's `updatedAtMs`.
+    public let more: Bool
+}
+
+/// What a watched session list says.
+public enum SessionListEvent: Sendable {
+    /// The newest sessions, first thing.
+    case page(SessionPage)
+    /// Sessions that changed since, and the ids of those gone.
+    case changed([SessionInfo], removed: [String])
+    /// The subscription's limits, when the stream opens and whenever a figure moves.
+    case limits(AccountLimits)
+}
+
+/// One transcript line, parsed and as sent.
+public struct TranscriptLine: Sendable {
+    public let line: UInt64
+    public let entry: JSONValue
+    public let raw: Data
+
+    public init(line: UInt64, entry: JSONValue, raw: Data) {
+        self.line = line
+        self.entry = entry
+        self.raw = raw
+    }
+}
+
+/// An older page of a transcript.
+public struct HistoryPage: Sendable {
+    public let lines: [TranscriptLine]
+    /// Where the page starts; 0 is the session's start.
+    public let fromLine: UInt64
+}

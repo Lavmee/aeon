@@ -1,0 +1,15 @@
+/target/
+/dist/
+/mac/.build/
+/mac/.swiftpm/
+.DS_Store
+/ios/CCRemoteCore/cc_remote_mobileFFI.xcframework/
+/ios/build/
+/ios/CCRemoteCore/.build/
+/ios/CCRemoteCore/.swiftpm/
+xcuserdata/
+
+# Types the Claude Code engine writes for the mod
+/plugin/.claude-plugin/types/
+# Node tooling, if any
+node_modules/

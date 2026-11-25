@@ -1,0 +1,46 @@
+import CCRemoteFFI
+import Foundation
+
+/// This phone's iroh identity and connections.
+public final class RemoteNode: Sendable {
+    let client: RemoteClient
+
+    /// - Parameter secretKeyHex: the identity saved earlier, or `nil` to create one.
+    public init(secretKeyHex: String?) throws {
+        do {
+            client = try RemoteClient(secretKeyHex: secretKeyHex)
+        } catch {
+            throw RemoteError.wrap(error)
+        }
+    }
+
+    /// Store this in the Keychain: it is how the Mac recognizes the phone.
+    public var secretKeyHex: String { client.secretKeyHex() }
+
+    public var endpointId: String { client.endpointId() }
+
+    public func host(_ hostId: String) -> RemoteHost {
+        RemoteHost(client: client, hostId: hostId)
+    }
+
+    /// Exchanges the QR code's one-time token for a place on the Mac's device list.
+    /// - Returns: the Mac's name.
+    public func pair(_ link: PairingLink, deviceName: String) async throws -> String {
+        let stream = try await host(link.hostId).open(.pair(token: link.token, deviceName: deviceName))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .paired(let hostName): return hostName
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
+    /// Drops connections that may have died while the app was suspended.
+    public func resetConnections() async {
+        await client.resetConnections()
+    }
+
+    public func networkChanged() async {
+        await client.networkChanged()
+    }
+}

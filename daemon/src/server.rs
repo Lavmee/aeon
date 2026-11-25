@@ -1,0 +1,534 @@
+//! Accepts iroh connections and serves the `cc-remote/0` protocol.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use cc_remote_proto::{DesktopPresence, FrameReader, Request, Response, SessionInfo, write_entry, write_frame};
+use iroh::endpoint::{Connection, RecvStream, SendStream};
+use iroh::{Endpoint, EndpointId};
+use serde_json::Value;
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::changes::Changes;
+use crate::desktop::{Desktop, DesktopEvent, PermissionAsk};
+use crate::index::Index;
+use crate::limits::Limits;
+use crate::run::{self, PERMISSION_MODES, RunSpec};
+use crate::sessions::{self, Tail};
+use crate::store::{Store, now_ms};
+use crate::uploads;
+
+/// How often a follower looks at its file anyway, in case a file event went missing.
+const FALLBACK: Duration = Duration::from_secs(3);
+/// Lines read and sent at a time.
+const BATCH: u64 = 256;
+/// A burst of writes is one change for a list.
+const SETTLE: Duration = Duration::from_millis(250);
+
+pub struct Daemon {
+    pub store: Store,
+    pub projects_dir: PathBuf,
+    pub claude_bin: PathBuf,
+    pub host_name: String,
+    pub allow_bypass: bool,
+    /// Sessions this daemon is running Claude in right now.
+    pub running: Mutex<HashMap<String, RunInfo>>,
+    /// Open connections per device, so status can show them and revoking can drop them.
+    pub connections: Mutex<HashMap<EndpointId, Vec<(u64, Connection)>>>,
+    pub next_conn_id: AtomicU64,
+    /// Sessions open in Claude Code on this Mac, reached through the mod.
+    pub desktop: Arc<Desktop>,
+    /// What is known of each transcript, so that none is read twice.
+    pub index: Arc<Index>,
+    /// Transcripts written, runs started or ended.
+    pub changes: Changes,
+    /// The subscription's limits as Claude last saw them.
+    pub limits: Arc<Limits>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RunInfo {
+    pub cwd: PathBuf,
+    pub peer: EndpointId,
+    pub started_at_ms: u64,
+}
+
+impl Daemon {
+    /// Closes connections from devices that are no longer paired.
+    pub fn drop_revoked(&self) {
+        if self.store.pairing_open() {
+            return;
+        }
+        let mut conns = self.connections.lock().unwrap();
+        conns.retain(|peer, list| {
+            let keep = self.store.is_paired(peer).unwrap_or(true);
+            if !keep {
+                tracing::info!(peer = %peer.fmt_short(), "device revoked, closing");
+                for (_, c) in list.iter() {
+                    c.close(2u32.into(), b"revoked");
+                }
+            }
+            keep
+        });
+    }
+}
+
+pub async fn serve(daemon: Arc<Daemon>, endpoint: Endpoint) {
+    while let Some(incoming) = endpoint.accept().await {
+        let daemon = daemon.clone();
+        tokio::spawn(async move {
+            let conn = match incoming.await {
+                Ok(conn) => conn,
+                Err(e) => return tracing::debug!("handshake failed: {e:#}"),
+            };
+            let peer = conn.remote_id();
+            let paired = daemon.store.is_paired(&peer).unwrap_or(false);
+            // Strangers may only connect while a pairing token is outstanding.
+            if !paired && !daemon.store.pairing_open() {
+                tracing::info!(peer = %peer.fmt_short(), "rejected unpaired device");
+                conn.close(1u32.into(), b"not paired");
+                return;
+            }
+            tracing::info!(peer = %peer.fmt_short(), paired, "connected");
+            let conn_id = daemon.next_conn_id.fetch_add(1, Ordering::Relaxed);
+            daemon.connections.lock().unwrap().entry(peer).or_default().push((conn_id, conn.clone()));
+            handle_connection(daemon.clone(), conn, peer).await;
+            {
+                let mut conns = daemon.connections.lock().unwrap();
+                if let Some(list) = conns.get_mut(&peer) {
+                    list.retain(|(id, _)| *id != conn_id);
+                    if list.is_empty() {
+                        conns.remove(&peer);
+                    }
+                }
+            }
+            tracing::info!(peer = %peer.fmt_short(), "disconnected");
+        });
+    }
+}
+
+async fn handle_connection(daemon: Arc<Daemon>, conn: Connection, peer: EndpointId) {
+    while let Ok((send, recv)) = conn.accept_bi().await {
+        let daemon = daemon.clone();
+        tokio::spawn(async move {
+            if let Err(e) = handle_stream(&daemon, peer, send, recv).await {
+                tracing::debug!(peer = %peer.fmt_short(), "stream ended: {e:#}");
+            }
+        });
+    }
+}
+
+async fn handle_stream(daemon: &Daemon, peer: EndpointId, mut send: SendStream, recv: RecvStream) -> Result<()> {
+    let mut reader = FrameReader::new(recv);
+    let Some(request) = reader.next::<Request>().await? else { return Ok(()) };
+    let kind = request_kind(&request);
+    tracing::info!(peer = %peer.fmt_short(), request = kind, "request");
+
+    let outcome = dispatch(daemon, peer, request, &mut reader, &mut send).await;
+    if let Err(e) = &outcome {
+        tracing::info!(peer = %peer.fmt_short(), request = kind, "failed: {e:#}");
+        let _ = write_frame(&mut send, &Response::Error { message: format!("{e:#}") }).await;
+    }
+    let _ = send.finish();
+    // Give the peer a moment to read the tail before the stream is dropped.
+    let _ = tokio::time::timeout(Duration::from_secs(5), send.stopped()).await;
+    Ok(())
+}
+
+async fn dispatch(
+    daemon: &Daemon,
+    peer: EndpointId,
+    request: Request,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    let paired = daemon.store.is_paired(&peer)?;
+    match request {
+        Request::Hello => {
+            let reply = Response::Hello {
+                daemon_version: env!("CARGO_PKG_VERSION").to_string(),
+                host_name: daemon.host_name.clone(),
+                paired,
+            };
+            write_frame(send, &reply).await
+        }
+        Request::Pair { token, device_name } => {
+            daemon.store.complete_pairing(&token, &peer, &device_name)?;
+            tracing::info!(peer = %peer.fmt_short(), %device_name, "paired new device");
+            write_frame(send, &Response::Paired { host_name: daemon.host_name.clone() }).await
+        }
+        _ if !paired => bail!("this device is not paired; scan the QR code from `cc-remoted pair`"),
+        Request::ListSessions { limit, before_ms } => {
+            let (sessions, more) = list_page(daemon, limit, before_ms).await?;
+            write_frame(send, &Response::Sessions { sessions, more }).await
+        }
+        Request::WatchSessions { limit } => watch_sessions(daemon, limit, reader, send).await,
+        Request::Subscribe { session_id, from_line, tail } => {
+            let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
+            let index = daemon.index.clone();
+            let p = path.clone();
+            let (offset, line) = tokio::task::spawn_blocking(move || -> Result<(u64, u64)> {
+                let line = match (from_line, tail) {
+                    (Some(line), _) => line,
+                    (None, Some(tail)) => index.locate(&p, u64::MAX)?.1.saturating_sub(tail),
+                    (None, None) => 0,
+                };
+                let (offset, count) = index.locate(&p, line)?;
+                Ok((offset, line.min(count)))
+            })
+            .await??;
+            subscribe(daemon, &session_id, &path, offset, line, reader, send).await
+        }
+        Request::History { session_id, before_line, limit } => {
+            let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
+            let from_line = before_line.saturating_sub(limit.clamp(1, 2000));
+            let index = daemon.index.clone();
+            let entries = tokio::task::spawn_blocking(move || -> Result<Vec<(u64, Vec<u8>)>> {
+                let (offset, count) = index.locate(&path, from_line)?;
+                let mut tail = Tail::open_at(&path, offset, from_line.min(count))?;
+                tail.read_available(before_line.min(count).saturating_sub(from_line))
+            })
+            .await??;
+            for (line, entry) in &entries {
+                write_entry(send, *line, entry).await?;
+            }
+            write_frame(send, &Response::HistoryEnd { from_line }).await
+        }
+        Request::Upload { name, data } => {
+            let home = daemon.store.home().to_path_buf();
+            // Decoding megabytes is work for a blocking thread, not the runtime's.
+            let path = tokio::task::spawn_blocking(move || {
+                let bytes = data_encoding::BASE64.decode(data.as_bytes()).context("the file is not base64")?;
+                uploads::save(&home, &name, &bytes)
+            })
+            .await??;
+            tracing::info!(peer = %peer.fmt_short(), path = %path.display(), "file uploaded");
+            write_frame(send, &Response::Uploaded { path: path.display().to_string() }).await
+        }
+        Request::Desktop { session_id, action } => {
+            daemon.desktop.act(&session_id, action)?;
+            write_frame(send, &Response::Done).await
+        }
+        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking } => {
+            if let Some(mode) = &permission_mode {
+                if !PERMISSION_MODES.contains(&mode.as_str()) {
+                    bail!("unknown permission mode {mode}");
+                }
+                if mode == "bypassPermissions" && !daemon.allow_bypass {
+                    bail!("bypassPermissions is disabled (start the daemon with --allow-bypass)");
+                }
+            }
+            if let Some(model) = &model {
+                run::validate_model(model)?;
+            }
+            if prompt.trim().is_empty() {
+                bail!("empty prompt");
+            }
+            let (session_id, cwd, new_session) = match session_id {
+                Some(id) => {
+                    // A second Claude in a session open at the Mac would fork its history.
+                    if daemon.desktop.presence(&id).is_some() {
+                        bail!("this session is open in Claude on the Mac; send the message there instead");
+                    }
+                    let path = sessions::find_session_file(&daemon.projects_dir, &id)?;
+                    let cwd = tokio::task::spawn_blocking(move || sessions::cwd_of(&path)).await??;
+                    (id, cwd, false)
+                }
+                None => {
+                    let cwd = PathBuf::from(cwd.context("cwd is required for a new session")?);
+                    (new_uuid()?, cwd, true)
+                }
+            };
+            if !cwd.is_absolute() || !cwd.is_dir() {
+                bail!("working directory {} does not exist", cwd.display());
+            }
+            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms() };
+            let _guard = RunningGuard::claim(daemon, &session_id, info)?;
+            let spec = RunSpec {
+                claude_bin: daemon.claude_bin.clone(),
+                cwd,
+                read_dirs: vec![uploads::dir(daemon.store.home())],
+                limits: daemon.limits.clone(),
+                session_id,
+                new_session,
+                prompt,
+                permission_mode,
+                model,
+                thinking,
+            };
+            run::run(spec, reader, send).await
+        }
+    }
+}
+
+/// Sends the backlog, then follows the file until the client closes its side.
+/// Meanwhile the phone counts as watching the session: permission requests of a
+/// session open at the Mac come here, with the session's state.
+async fn subscribe(
+    daemon: &Daemon,
+    session_id: &str,
+    path: &Path,
+    offset: u64,
+    first_line: u64,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    // Listen first, so nothing between the catch-up and the live part is missed.
+    let mut events = daemon.desktop.events();
+    let mut changes = daemon.changes.subscribe();
+    let _watch = daemon.desktop.watch(session_id);
+    let mut tail = Some(Tail::open_at(path, offset, first_line)?);
+    loop {
+        let batch = read(&mut tail, BATCH).await?;
+        let done = (batch.len() as u64) < BATCH;
+        for (line, entry) in &batch {
+            write_entry(send, *line, entry).await?;
+        }
+        if done {
+            break;
+        }
+    }
+    let next_line = tail.as_ref().map_or(first_line, Tail::next_line);
+    write_frame(send, &Response::CaughtUp { next_line, first_line: Some(first_line) }).await?;
+    write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+    for ask in daemon.desktop.pending(session_id) {
+        write_frame(send, &permission_request(&ask)).await?;
+    }
+
+    let mut fallback = tokio::time::interval(FALLBACK);
+    fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let look = tokio::select! {
+            changed = changes.changed() => changed.is_ok(),
+            _ = fallback.tick() => true,
+            frame = reader.next::<Value>() => {
+                if !matches!(frame, Ok(Some(_))) {
+                    return Ok(());
+                }
+                false
+            }
+            event = events.recv() => {
+                match event {
+                    Ok(event) if event.session() == session_id => {
+                        let response = match &*event {
+                            DesktopEvent::State { presence, .. } => desktop_state(presence.clone()),
+                            DesktopEvent::Permission { ask, .. } => permission_request(ask),
+                            DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
+                        };
+                        write_frame(send, &response).await?;
+                    }
+                    Ok(_) => {}
+                    // Too far behind: say where things stand now.
+                    Err(RecvError::Lagged(_)) => {
+                        write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+                        for ask in daemon.desktop.pending(session_id) {
+                            write_frame(send, &permission_request(&ask)).await?;
+                        }
+                    }
+                    Err(RecvError::Closed) => return Ok(()),
+                }
+                false
+            }
+        };
+        if look {
+            for (line, entry) in read(&mut tail, u64::MAX).await? {
+                write_entry(send, line, &entry).await?;
+            }
+        }
+    }
+}
+
+/// Reads on a blocking thread, the tail going there and back.
+async fn read(tail: &mut Option<Tail>, max: u64) -> Result<Vec<(u64, Vec<u8>)>> {
+    let mut t = tail.take().context("tail lost")?;
+    let (t, batch) = tokio::task::spawn_blocking(move || {
+        let batch = t.read_available(max);
+        (t, batch)
+    })
+    .await?;
+    *tail = Some(t);
+    batch
+}
+
+/// A page of the session list, newest first, and whether older ones follow; what is running and
+/// open on the Mac filled in.
+async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>) -> Result<(Vec<SessionInfo>, bool)> {
+    let limit = limit.unwrap_or(50).clamp(1, 500);
+    let dir = daemon.projects_dir.clone();
+    let index = daemon.index.clone();
+    let (mut sessions, more) = tokio::task::spawn_blocking(move || -> Result<(Vec<SessionInfo>, bool)> {
+        let files = Index::files(&dir)?;
+        index.retain(&files);
+        let mut out = Vec::with_capacity(limit);
+        let mut candidates = files.iter().filter(|f| before_ms.is_none_or(|b| f.modified_ms() < b)).peekable();
+        while out.len() < limit {
+            let Some(file) = candidates.next() else { break };
+            match index.summary(file) {
+                Ok(Some(info)) => out.push(info),
+                Ok(None) => {}
+                Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
+            }
+        }
+        Ok((out, candidates.peek().is_some()))
+    })
+    .await??;
+    let desktop = daemon.desktop.presences();
+    let busy_since = daemon.desktop.busy_since();
+    let running = daemon.running.lock().unwrap();
+    for s in &mut sessions {
+        let run = running.get(&s.id);
+        s.running = run.is_some();
+        s.desktop = desktop.get(&s.id).cloned();
+        s.busy_since_ms = run.map(|r| r.started_at_ms).or_else(|| busy_since.get(&s.id).copied());
+    }
+    Ok((sessions, more))
+}
+
+/// The newest sessions, then each one that changes, until the phone closes the stream.
+async fn watch_sessions(
+    daemon: &Daemon,
+    limit: Option<usize>,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    let mut changes = daemon.changes.subscribe();
+    let mut events = daemon.desktop.events();
+    let mut limits = daemon.limits.subscribe();
+    let (sessions, more) = list_page(daemon, limit, None).await?;
+    let mut sent: HashMap<String, SessionInfo> = sessions.iter().map(|s| (s.id.clone(), s.clone())).collect();
+    write_frame(send, &Response::Sessions { sessions, more }).await?;
+    let reading = limits.borrow_and_update().clone();
+    if let Some(reading) = reading {
+        write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms }).await?;
+    }
+    loop {
+        tokio::select! {
+            changed = changes.changed() => if changed.is_err() { return Ok(()) },
+            changed = limits.changed() => {
+                if changed.is_err() {
+                    return Ok(());
+                }
+                let reading = limits.borrow_and_update().clone();
+                if let Some(reading) = reading {
+                    write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms }).await?;
+                }
+                continue;
+            }
+            event = events.recv() => match event {
+                Ok(event) if matches!(*event, DesktopEvent::State { .. }) => {}
+                Ok(_) => continue,
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return Ok(()),
+            },
+            frame = reader.next::<Value>() => {
+                if !matches!(frame, Ok(Some(_))) {
+                    return Ok(());
+                }
+                continue;
+            }
+        }
+        tokio::time::sleep(SETTLE).await;
+        changes.borrow_and_update();
+        let (page, _) = list_page(daemon, limit, None).await?;
+        let changed: Vec<SessionInfo> = page.iter().filter(|s| sent.get(&s.id) != Some(*s)).cloned().collect();
+        // Gone from the page is not gone: only a file that went away is.
+        let on_page: std::collections::HashSet<&str> = page.iter().map(|s| s.id.as_str()).collect();
+        let removed: Vec<String> = sent
+            .keys()
+            .filter(|id| !on_page.contains(id.as_str()) && sessions::find_session_file(&daemon.projects_dir, id).is_err())
+            .cloned()
+            .collect();
+        if changed.is_empty() && removed.is_empty() {
+            continue;
+        }
+        for s in &changed {
+            sent.insert(s.id.clone(), s.clone());
+        }
+        for id in &removed {
+            sent.remove(id);
+        }
+        write_frame(send, &Response::SessionsChanged { sessions: changed, removed }).await?;
+    }
+}
+
+fn desktop_state(presence: Option<DesktopPresence>) -> Response {
+    match presence {
+        Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface },
+        None => Response::DesktopState { open: false, busy: false, surface: None },
+    }
+}
+
+fn permission_request(ask: &PermissionAsk) -> Response {
+    Response::PermissionRequest {
+        request_id: ask.request_id.clone(),
+        tool_name: ask.tool_name.clone(),
+        input: ask.input.clone(),
+        tool_use_id: ask.tool_use_id.clone(),
+        description: None,
+    }
+}
+
+fn new_uuid() -> Result<String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = data_encoding::HEXLOWER.encode(&b);
+    Ok(format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32]))
+}
+
+/// A session this daemon runs Claude in: listed as running until dropped, phones told both times.
+struct RunningGuard<'a> {
+    daemon: &'a Daemon,
+    id: String,
+}
+
+impl<'a> RunningGuard<'a> {
+    fn claim(daemon: &'a Daemon, id: &str, info: RunInfo) -> Result<Self> {
+        {
+            let mut running = daemon.running.lock().unwrap();
+            if running.contains_key(id) {
+                bail!("Claude is already running in this session");
+            }
+            running.insert(id.to_string(), info);
+        }
+        daemon.changes.touch();
+        Ok(Self { daemon, id: id.to_string() })
+    }
+}
+
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) {
+        self.daemon.running.lock().unwrap().remove(&self.id);
+        self.daemon.changes.touch();
+    }
+}
+
+fn request_kind(r: &Request) -> &'static str {
+    match r {
+        Request::Hello => "hello",
+        Request::Pair { .. } => "pair",
+        Request::ListSessions { .. } => "list_sessions",
+        Request::WatchSessions { .. } => "watch_sessions",
+        Request::Subscribe { .. } => "subscribe",
+        Request::History { .. } => "history",
+        Request::Run { .. } => "run",
+        Request::Desktop { .. } => "desktop",
+        Request::Upload { .. } => "upload",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn uuid_shape() {
+        let id = super::new_uuid().unwrap();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+        assert!(crate::sessions::is_valid_session_id(&id));
+    }
+}

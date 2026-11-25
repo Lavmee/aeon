@@ -1,0 +1,370 @@
+//! `cc-remote`: a terminal stand-in for the phone app, for testing `cc-remoted`.
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use cc_remote_proto::{
+    ALPN, DesktopAction, DesktopDecision, FrameReader, Request, Response, RunInput, parse_pair_uri, truncate, write_frame,
+};
+use clap::{Parser, Subcommand};
+use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::{Endpoint, EndpointId, SecretKey};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::io::AsyncBufReadExt;
+
+#[derive(Parser)]
+#[command(about)]
+struct Cli {
+    /// Where this client keeps its key and the paired host.
+    #[arg(long, global = true)]
+    home: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Pair using the URI printed by `cc-remoted pair`.
+    Pair {
+        uri: String,
+        #[arg(long, default_value = "cc-remote CLI")]
+        device_name: String,
+    },
+    Hello,
+    /// List recent sessions.
+    Ls {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// Keep the list open and print each session that changes.
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Print a session's transcript and follow it.
+    Tail {
+        session_id: String,
+        #[arg(long, default_value_t = 0)]
+        from: u64,
+        /// Stop once the backlog has been printed.
+        #[arg(long)]
+        no_follow: bool,
+        /// Answer permission requests of a session open at the Mac: allow | deny | ask.
+        #[arg(long)]
+        answer: Option<String>,
+    },
+    /// Send a message to a session open in Claude on the Mac (through the mod).
+    Say { session_id: String, text: String },
+    /// Stop the running turn of a session open in Claude on the Mac.
+    Stop { session_id: String },
+    /// Put a file on the Mac, as the phone's + does, and print where it went; a message names it
+    /// on a line of its own as `[Attached: <path>]`.
+    Upload { file: PathBuf },
+    /// Send a prompt: resume a session, or start a new one in --cwd.
+    Run {
+        prompt: String,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long)]
+        mode: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        /// Answer permission prompts automatically: allow | deny.
+        #[arg(long)]
+        auto: Option<String>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Host {
+    id: String,
+    name: Option<String>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+        .with_writer(std::io::stderr)
+        .init();
+    let cli = Cli::parse();
+    let home = match cli.home {
+        Some(h) => h,
+        None => dirs::config_dir().context("no config dir")?.join("cc-remote-client"),
+    };
+    std::fs::create_dir_all(&home)?;
+    let endpoint = Endpoint::builder(presets::N0).secret_key(load_key(&home)?).bind().await?;
+
+    match cli.command {
+        Command::Pair { uri, device_name } => {
+            let info = parse_pair_uri(&uri)?;
+            let id: EndpointId = info.endpoint_id.parse().context("bad endpoint id")?;
+            let conn = endpoint.connect(id, ALPN).await.context("connecting to the Mac")?;
+            let (mut send, mut recv) = request(&conn, &Request::Pair { token: info.token, device_name }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Paired { host_name }) => {
+                    let host = Host { id: info.endpoint_id, name: Some(host_name.clone()) };
+                    std::fs::write(home.join("host.json"), serde_json::to_vec_pretty(&host)?)?;
+                    println!("paired with {host_name}");
+                }
+                other => bail!("pairing failed: {other:?}"),
+            }
+        }
+        Command::Hello => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::Hello).await?;
+            send.finish()?;
+            println!("{:?}", recv.next::<Response>().await?);
+            print_path(&endpoint, &conn).await;
+        }
+        Command::Ls { limit, watch } => {
+            let conn = connect(&endpoint, &home).await?;
+            let ask = if watch { Request::WatchSessions { limit: Some(limit) } } else { Request::ListSessions { limit: Some(limit), before_ms: None } };
+            let (mut send, mut recv) = request(&conn, &ask).await?;
+            if !watch {
+                send.finish()?;
+            }
+            let print = |s: &cc_remote_proto::SessionInfo| {
+                println!(
+                    "{}  {:<14} {}{}{}  [{}]",
+                    s.id,
+                    s.entrypoint.as_deref().unwrap_or("-"),
+                    if s.running { "▶ " } else { "" },
+                    if s.desktop.as_ref().is_some_and(|d| d.busy) { "◆ " } else { "" },
+                    truncate(s.title.as_deref().unwrap_or("(untitled)"), 60),
+                    s.cwd.as_deref().map(short_path).unwrap_or_default(),
+                );
+            };
+            while let Some(frame) = recv.next::<Response>().await? {
+                match frame {
+                    Response::Sessions { sessions, more } => {
+                        sessions.iter().for_each(print);
+                        if more {
+                            eprintln!("… older sessions follow");
+                        }
+                        if !watch {
+                            break;
+                        }
+                        eprintln!("── watching ──");
+                    }
+                    Response::Limits { windows, .. } => {
+                        let parts: Vec<String> = windows.iter().map(|w| format!("{} {:.0}%", w.kind, w.used_percent)).collect();
+                        eprintln!("limits: {}", parts.join(", "));
+                    }
+                    Response::SessionsChanged { sessions, removed } => {
+                        sessions.iter().for_each(|s| {
+                            print!("changed  ");
+                            print(s);
+                        });
+                        removed.iter().for_each(|id| println!("removed  {id}"));
+                    }
+                    Response::Error { message } => bail!(message),
+                    other => bail!("{other:?}"),
+                }
+            }
+        }
+        Command::Tail { session_id, from, no_follow, answer } => {
+            let conn = connect(&endpoint, &home).await?;
+            let subscribe = Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None };
+            let (mut send, mut recv) = request(&conn, &subscribe).await?;
+            while let Some(resp) = recv.next::<Response>().await? {
+                match resp {
+                    Response::Entry { line, entry } => {
+                        if let Some(text) = describe_entry(&entry) {
+                            println!("{line:>5} {text}");
+                        }
+                    }
+                    Response::CaughtUp { next_line, .. } => {
+                        eprintln!("── caught up at line {next_line} ──");
+                        if no_follow {
+                            send.finish()?;
+                        }
+                    }
+                    Response::PermissionRequest { request_id, tool_name, input, .. } => {
+                        println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                        let decision = match answer.as_deref() {
+                            Some("allow") => DesktopDecision::Allow,
+                            Some("deny") => DesktopDecision::Deny,
+                            Some("ask") => DesktopDecision::Ask,
+                            _ => continue,
+                        };
+                        println!("  → {decision:?}");
+                        let action = DesktopAction::Decide {
+                            request_id,
+                            decision,
+                            message: Some("denied from cc-remote CLI".into()),
+                            updated_input: None,
+                            updated_permissions: None,
+                        };
+                        desktop(&conn, &session_id, action).await?;
+                    }
+                    Response::Error { message } => bail!(message),
+                    other => println!("{other:?}"),
+                }
+            }
+        }
+        Command::Say { session_id, text } => {
+            let conn = connect(&endpoint, &home).await?;
+            desktop(&conn, &session_id, DesktopAction::Message { text }).await?;
+            println!("sent");
+        }
+        Command::Upload { file } => {
+            let data = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+            let conn = connect(&endpoint, &home).await?;
+            let upload = Request::Upload { name, data: data_encoding::BASE64.encode(&data) };
+            let (mut send, mut recv) = request(&conn, &upload).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Uploaded { path }) => println!("[Attached: {path}]"),
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Stop { session_id } => {
+            let conn = connect(&endpoint, &home).await?;
+            desktop(&conn, &session_id, DesktopAction::Interrupt).await?;
+            println!("stop sent");
+        }
+        Command::Run { prompt, session, cwd, mode, model, auto } => {
+            let conn = connect(&endpoint, &home).await?;
+            let req = Request::Run { session_id: session, cwd, prompt, permission_mode: mode, model, thinking: None };
+            let (mut send, mut recv) = request(&conn, &req).await?;
+            let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+            while let Some(resp) = recv.next::<Response>().await? {
+                match resp {
+                    Response::Claude { event } => {
+                        if let Some(text) = describe_event(&event) {
+                            println!("{text}");
+                        }
+                        if event.get("type").and_then(Value::as_str) == Some("result") {
+                            // One turn is enough for this tool: close our side, Claude exits.
+                            send.finish()?;
+                        }
+                    }
+                    Response::PermissionRequest { request_id, tool_name, input, description, .. } => {
+                        println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                        if let Some(d) = description {
+                            println!("  ({d})");
+                        }
+                        let allow = match auto.as_deref() {
+                            Some("allow") => true,
+                            Some("deny") => false,
+                            _ => {
+                                print!("  allow? [y/N] ");
+                                std::io::stdout().flush()?;
+                                matches!(stdin.next_line().await?.as_deref().map(str::trim), Some("y" | "Y" | "yes"))
+                            }
+                        };
+                        println!("  → {}", if allow { "allowed" } else { "denied" });
+                        let decision = RunInput::PermissionDecision { request_id, allow, message: None, updated_input: None, updated_permissions: None };
+                        write_frame(&mut send, &decision).await?;
+                    }
+                    Response::RunFinished { session_id, exit_code } => {
+                        println!("■ finished: session {} exit {:?}", session_id.unwrap_or_default(), exit_code);
+                    }
+                    Response::Error { message } => eprintln!("error: {message}"),
+                    other => println!("{other:?}"),
+                }
+            }
+        }
+    }
+    endpoint.close().await;
+    Ok(())
+}
+
+async fn connect(endpoint: &Endpoint, home: &std::path::Path) -> Result<Connection> {
+    let host: Host = serde_json::from_slice(&std::fs::read(home.join("host.json")).context("not paired yet: run `cc-remote pair <uri>`")?)?;
+    let id: EndpointId = host.id.parse()?;
+    endpoint.connect(id, ALPN).await.context("connecting to the Mac")
+}
+
+async fn request(conn: &Connection, req: &Request) -> Result<(SendStream, FrameReader<RecvStream>)> {
+    let (mut send, recv) = conn.open_bi().await?;
+    write_frame(&mut send, req).await?;
+    Ok((send, FrameReader::new(recv)))
+}
+
+async fn desktop(conn: &Connection, session_id: &str, action: DesktopAction) -> Result<()> {
+    let (mut send, mut recv) = request(conn, &Request::Desktop { session_id: session_id.to_string(), action }).await?;
+    send.finish()?;
+    match recv.next::<Response>().await? {
+        Some(Response::Done) => Ok(()),
+        Some(Response::Error { message }) => bail!(message),
+        other => bail!("unexpected answer: {other:?}"),
+    }
+}
+
+async fn print_path(endpoint: &Endpoint, conn: &Connection) {
+    if let Some(info) = endpoint.remote_info(conn.remote_id()).await {
+        println!("path: {info:?}");
+    }
+}
+
+fn load_key(home: &std::path::Path) -> Result<SecretKey> {
+    let path = home.join("secret.key");
+    if let Ok(hex) = std::fs::read_to_string(&path) {
+        let bytes: [u8; 32] = data_encoding::HEXLOWER.decode(hex.trim().as_bytes())?.try_into().ok().context("bad key")?;
+        return Ok(SecretKey::from_bytes(&bytes));
+    }
+    let key = SecretKey::generate();
+    std::fs::write(&path, data_encoding::HEXLOWER.encode(&key.to_bytes()))?;
+    Ok(key)
+}
+
+fn short_path(p: &str) -> String {
+    let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
+    p.replacen(&home, "~", 1)
+}
+
+/// One line for a transcript entry, or None for bookkeeping entries.
+fn describe_entry(e: &Value) -> Option<String> {
+    let kind = e.get("type")?.as_str()?;
+    match kind {
+        "user" | "assistant" => {
+            let content = e.get("message")?.get("content")?;
+            let text = content_text(content);
+            (!text.is_empty()).then(|| format!("{:<9} {}", kind, truncate(&text.replace('\n', " "), 160)))
+        }
+        "custom-title" => Some(format!("title     {}", e.get("customTitle")?.as_str()?)),
+        _ => None,
+    }
+}
+
+fn describe_event(e: &Value) -> Option<String> {
+    let kind = e.get("type")?.as_str()?;
+    match kind {
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("init") => {
+            Some(format!("● session {} ({})", e.get("session_id")?.as_str()?, e.get("model").and_then(Value::as_str).unwrap_or("?")))
+        }
+        "assistant" | "user" => {
+            let text = content_text(e.get("message")?.get("content")?);
+            (!text.is_empty()).then(|| format!("{kind} {}", truncate(&text, 400)))
+        }
+        "result" => Some(format!(
+            "✓ result: {}",
+            truncate(e.get("result").and_then(Value::as_str).unwrap_or(""), 400)
+        )),
+        _ => None,
+    }
+}
+
+fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|b| match b.get("type")?.as_str()? {
+                "text" => Some(b.get("text")?.as_str()?.to_string()),
+                "tool_use" => Some(format!("[tool_use {} {}]", b.get("name")?.as_str()?, truncate(&b.get("input")?.to_string(), 120))),
+                "tool_result" => Some(format!("[tool_result {}]", truncate(&content_text(b.get("content").unwrap_or(&Value::Null)), 120))),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    }
+}

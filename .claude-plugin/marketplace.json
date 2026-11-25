@@ -1,0 +1,11 @@
+{
+  "name": "cc-remote",
+  "owner": { "name": "CC Remote" },
+  "plugins": [
+    {
+      "name": "cc-remote",
+      "source": "./plugin",
+      "description": "Lets the CC Remote iPhone app reach Claude Code sessions open on this Mac."
+    }
+  ]
+}

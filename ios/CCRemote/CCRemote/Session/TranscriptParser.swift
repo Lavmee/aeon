@@ -1,0 +1,194 @@
+import CCRemoteCore
+import Foundation
+
+/// Turns Claude Code's JSONL transcript entries into chat pieces, skipping
+/// bookkeeping entries, meta messages, system reminders and subagent chatter. What Claude Code
+/// itself puts in the user's turn (a background task ending, another session's message) is a
+/// quiet line, not your message.
+enum TranscriptParser {
+    static func pieces(of entry: JSONValue) -> [TranscriptPiece] {
+        guard let type = entry["type"]?.string,
+              entry["isSidechain"]?.bool != true,
+              entry["isMeta"]?.bool != true,
+              // The summary a compaction leaves for Claude: "Контекст сжат" says it.
+              entry["isCompactSummary"]?.bool != true
+        else { return [] }
+
+        switch type {
+        case "user":
+            // Who put it in the turn: you (`human`, or the phone through the mod), or Claude Code.
+            switch entry["origin"]?["kind"]?.string {
+            case "task-notification":
+                return [.notice(taskNotice(text(of: entry["message"]?["content"])))]
+            case "peer":
+                return [.notice(peerNotice(entry["origin"]))]
+            default:
+                return userPieces(entry["message"]?["content"], result: entry["toolUseResult"])
+            }
+        case "assistant":
+            return assistantPieces(entry["message"]?["content"])
+        case "system" where entry["subtype"]?.string == "compact_boundary":
+            return [.notice("Контекст сжат")]
+        case "attachment" where entry["attachment"]?["type"]?.string == "queued_command":
+            return queuedPieces(entry["attachment"])
+        default:
+            return []
+        }
+    }
+
+    static func date(of entry: JSONValue) -> Date? {
+        guard let stamp = entry["timestamp"]?.string else { return nil }
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(stamp) {
+            return date
+        }
+        return try? Date.ISO8601FormatStyle().parse(stamp)
+    }
+
+    /// - Parameter result: the line's `toolUseResult`, which tells of its one tool result: for an
+    ///   edit, its hunks.
+    private static func userPieces(_ content: JSONValue?, result: JSONValue?) -> [TranscriptPiece] {
+        switch content {
+        case .string(let text):
+            if text.hasPrefix("[Request interrupted") { return [.notice("Прервано")] }
+            // Older transcripts don't say where a turn came from.
+            if isTaskNotification(text) { return [.notice(taskNotice(text))] }
+            return visibleText(text).map { [.userText($0)] } ?? []
+        case .array(let blocks):
+            let results = blocks.filter { $0["type"]?.string == "tool_result" }.count
+            let hunks = results == 1 ? result?["structuredPatch"].flatMap(FileEdit.hunks(patch:)) : nil
+            var pieces: [TranscriptPiece] = []
+            var texts: [String] = []
+            for block in blocks {
+                switch block["type"]?.string {
+                case "text":
+                    if block["text"]?.string?.hasPrefix("[Request interrupted") == true {
+                        pieces.append(.notice("Прервано"))
+                    } else if let text = block["text"]?.string, isTaskNotification(text) {
+                        pieces.append(.notice(taskNotice(text)))
+                    } else if let text = block["text"]?.string.flatMap(visibleText) {
+                        texts.append(text)
+                    }
+                case "image":
+                    texts.append("🖼 Изображение")
+                case "tool_result":
+                    if let id = block["tool_use_id"]?.string {
+                        pieces.append(.toolResult(
+                            toolUseId: id,
+                            isError: block["is_error"]?.bool == true,
+                            output: resultText(block["content"]),
+                            hunks: hunks
+                        ))
+                    }
+                default:
+                    break
+                }
+            }
+            if !texts.isEmpty {
+                pieces.insert(.userText(texts.joined(separator: "\n\n")), at: 0)
+            }
+            return pieces
+        default:
+            return []
+        }
+    }
+
+    private static func assistantPieces(_ content: JSONValue?) -> [TranscriptPiece] {
+        guard let blocks = content?.array else {
+            return content?.string.map { [.assistantText($0)] } ?? []
+        }
+        return blocks.compactMap { block in
+            switch block["type"]?.string {
+            case "text":
+                guard let text = block["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+                return .assistantText(text)
+            case "tool_use":
+                guard let id = block["id"]?.string, let name = block["name"]?.string else { return nil }
+                return .toolUse(id: id, name: name, input: block["input"] ?? .null)
+            case "thinking":
+                return .thinking(block["thinking"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            case "redacted_thinking":
+                return .thinking("")
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// Wrappers Claude Code adds around user turns that nobody typed.
+    private static let hiddenPrefixes = [
+        "<system-reminder", "<command-", "<local-command-", "<user-memory-input", "<bash-", "Caveat: The messages below",
+    ]
+
+    /// Text a person typed; `nil` for wrappers such as `<system-reminder>` or `<command-name>`.
+    /// What was pasted shows without the `<pasted_content>` marks around it.
+    private static func visibleText(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !hiddenPrefixes.contains(where: trimmed.hasPrefix) else { return nil }
+        guard trimmed.contains("<pasted_content") else { return trimmed }
+        let unwrapped = trimmed.replacing(/<\/?pasted_content[^>]*>/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return unwrapped.isEmpty ? nil : unwrapped
+    }
+
+    /// What reached Claude while it worked, joined to the turn rather than a turn of its own: your
+    /// message, a background task ending, another session's message.
+    private static func queuedPieces(_ queued: JSONValue?) -> [TranscriptPiece] {
+        let prompt = queued?["prompt"]
+        if queued?["commandMode"]?.string == "task-notification" || queued?["origin"]?["kind"]?.string == "task-notification" {
+            return [.notice(taskNotice(text(of: prompt)))]
+        }
+        if queued?["origin"]?["kind"]?.string == "peer" {
+            return [.notice(peerNotice(queued?["origin"]))]
+        }
+        // `bash` and other modes are commands of the Mac's own, not words to Claude.
+        guard queued?["commandMode"]?.string ?? "prompt" == "prompt" else { return [] }
+        return userPieces(prompt, result: nil)
+    }
+
+    /// `Отчёт агента «general-purpose»`, or another session's message.
+    private static func peerNotice(_ origin: JSONValue?) -> String {
+        origin?["name"]?.string.map { "Отчёт агента «\($0)»" } ?? "Сообщение от другой сессии"
+    }
+
+    private static func isTaskNotification(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<task-notification")
+    }
+
+    /// `Фоновая задача «Собрать InAppStore» завершилась`, from the notification's summary and status.
+    static func taskNotice(_ text: String) -> String {
+        func tag(_ name: String) -> String? {
+            guard let start = text.range(of: "<\(name)>"), let end = text.range(of: "</\(name)>", range: start.upperBound..<text.endIndex)
+            else { return nil }
+            return String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // `Background command "Wait for the build" completed (exit code 0)`: what is quoted is its name.
+        let summary = tag("summary") ?? ""
+        let parts = summary.split(separator: "\"", omittingEmptySubsequences: false)
+        let name = parts.count >= 3 ? String(parts[1]) : nil
+        let task = name.map { "Фоновая задача «\($0)»" } ?? "Фоновая задача"
+        switch tag("status")?.lowercased() {
+        case "failed", "error": return "\(task) завершилась с ошибкой"
+        case "killed", "stopped", "cancelled", "canceled": return "\(task) остановлена"
+        default: return "\(task) завершилась"
+        }
+    }
+
+    /// The text of a turn, whether it is one string or text blocks.
+    private static func text(of content: JSONValue?) -> String {
+        switch content {
+        case .string(let text): text
+        case .array(let blocks): blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
+        default: ""
+        }
+    }
+
+    private static func resultText(_ content: JSONValue?) -> String {
+        switch content {
+        case .string(let text):
+            text
+        case .array(let blocks):
+            blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
+        default:
+            ""
+        }
+    }
+}

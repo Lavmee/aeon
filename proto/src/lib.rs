@@ -1,0 +1,507 @@
+//! Wire protocol between a phone (or any client) and `cc-remoted` on the Mac.
+//!
+//! Transport: one iroh QUIC connection with ALPN [`ALPN`]. Every request opens its
+//! own bidirectional stream. Each stream carries newline-delimited JSON: the client
+//! writes one [`Request`] first, then the daemon answers with [`Response`] frames.
+//! A `Run` stream stays open in both directions: the client may keep sending
+//! [`RunInput`] frames (permission decisions, follow-up messages, interrupt).
+//! Closing the client's send side ends the stream.
+//!
+//! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
+//! reached through the `cc-remote` mod inside them instead of a second Claude:
+//! a `Subscribe` stream also carries their state and permission requests, and
+//! `Request::Desktop` sends messages, stops turns and answers permissions.
+
+use anyhow::{Context, Result};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio_util::codec::{FramedRead, LinesCodec};
+
+pub const ALPN: &[u8] = b"cc-remote/0";
+
+/// Largest single frame. Transcript lines with screenshots can be several MB.
+pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+/// The largest file a phone may put on the Mac (`Request::Upload`).
+pub const MAX_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
+
+/// URI scheme encoded in the pairing QR code:
+/// `ccremote://pair?id=<endpoint id>&token=<one-time token>&name=<host name>`
+pub const PAIR_SCHEME: &str = "ccremote://pair";
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    /// Allowed for anyone. Tells the client whether it is already paired.
+    Hello,
+    /// Allowed for anyone. Exchanges a one-time token from the QR code for a
+    /// permanent place on the daemon's device allowlist.
+    Pair { token: String, device_name: String },
+    /// Recent sessions, newest first; with `before_ms`, the page of those that changed before
+    /// then. Answered with `Sessions`.
+    ListSessions {
+        limit: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_ms: Option<u64>,
+    },
+    /// The newest `limit` sessions as `Sessions`, then `SessionsChanged` with each session that
+    /// changed (its transcript, whether it runs, whether it is open on the Mac) until the client
+    /// closes the stream: a list that stays current without asking again.
+    WatchSessions { limit: Option<usize> },
+    /// The transcript lines before `before_line`, at most `limit` of them, as `Entry` frames,
+    /// then `HistoryEnd`: older pages of a session already followed with `Subscribe`.
+    History { session_id: String, before_line: u64, limit: u64 },
+    /// Streams transcript entries from `from_line` (0-based), then keeps
+    /// streaming new entries as they are appended. Without `from_line`,
+    /// `tail` starts that many lines before the end (default: from the start).
+    Subscribe {
+        session_id: String,
+        from_line: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail: Option<u64>,
+    },
+    /// Runs Claude Code headless. With `session_id` it resumes that session in
+    /// the session's own working directory; without it, it starts a new
+    /// session in `cwd`.
+    Run {
+        session_id: Option<String>,
+        cwd: Option<String>,
+        prompt: String,
+        permission_mode: Option<String>,
+        model: Option<String>,
+        /// Whether Claude thinks before it answers; the Mac's settings decide when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thinking: Option<bool>,
+    },
+    /// Acts on a session that is open in an interactive Claude Code on the Mac
+    /// (the desktop app, a terminal) through the `cc-remote` mod running inside
+    /// it. Answered with `Done` or `Error`.
+    Desktop { session_id: String, action: DesktopAction },
+    /// Puts a file from the phone on the Mac, for a message to name: Claude
+    /// reads it from there, images and PDFs included. Answered with `Uploaded`.
+    /// A message names each file on a line of its own, `[Attached: <path>]`.
+    Upload {
+        /// The file's name on the phone; the daemon keeps a safe form of it.
+        name: String,
+        /// The bytes, base64; at most `MAX_UPLOAD_BYTES` of them.
+        data: String,
+    },
+}
+
+/// What a phone can do to a session open on the Mac (`Request::Desktop`).
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DesktopAction {
+    /// A message, submitted as if typed in that session.
+    Message { text: String },
+    /// Stops the running turn.
+    Interrupt,
+    /// Answers a `PermissionRequest` that came on a `Subscribe` stream.
+    Decide {
+        request_id: String,
+        decision: DesktopDecision,
+        /// Shown to Claude when denying.
+        message: Option<String>,
+        /// Replaces the tool input when allowing: the answers to Claude's questions
+        /// (`AskUserQuestion` with `answers`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_input: Option<Value>,
+        /// Claude Code's `PermissionUpdate` list to apply when allowing: the mode a
+        /// plan goes on in (`setMode` after `ExitPlanMode`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_permissions: Option<Value>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopDecision {
+    Allow,
+    Deny,
+    /// Leave it to the person at the Mac: the session shows its own dialog.
+    Ask,
+}
+
+/// Frames a client may send on an open `Run` stream after the request.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunInput {
+    PermissionDecision {
+        request_id: String,
+        allow: bool,
+        /// Shown to Claude when denying.
+        message: Option<String>,
+        /// Replaces the tool input when allowing (defaults to the original).
+        updated_input: Option<Value>,
+        /// Claude Code's `PermissionUpdate` list to apply when allowing: the mode a
+        /// plan goes on in (`setMode` after `ExitPlanMode`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_permissions: Option<Value>,
+    },
+    /// A follow-up user message in the same run.
+    Message { text: String },
+    /// Stops the current turn.
+    Interrupt,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    Hello {
+        daemon_version: String,
+        host_name: String,
+        paired: bool,
+    },
+    Paired {
+        host_name: String,
+    },
+    Sessions {
+        sessions: Vec<SessionInfo>,
+        /// Older sessions follow: ask for them with `before_ms`.
+        #[serde(default)]
+        more: bool,
+    },
+    /// Sessions that changed since the last frame of a `WatchSessions` stream, and those gone.
+    SessionsChanged {
+        sessions: Vec<SessionInfo>,
+        #[serde(default)]
+        removed: Vec<String>,
+    },
+    /// The account's subscription limits as Claude last saw them (`WatchSessions`): sent when the
+    /// stream opens, if known, and again whenever a figure moves.
+    Limits {
+        windows: Vec<LimitWindow>,
+        /// When they were read, in ms since the epoch: they come with Claude's requests, so they
+        /// age while nothing runs.
+        observed_at_ms: u64,
+    },
+    /// A `History` page was sent: its first line, `0` when it reached the start.
+    HistoryEnd {
+        from_line: u64,
+    },
+    /// One raw transcript line (`Subscribe`).
+    Entry {
+        line: u64,
+        entry: Value,
+    },
+    /// The backlog has been sent; what follows is live (`Subscribe`).
+    CaughtUp {
+        next_line: u64,
+        /// The first line the backlog had: older ones are there for `History`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_line: Option<u64>,
+    },
+    /// One raw `stream-json` message from the Claude Code CLI (`Run`).
+    Claude {
+        event: Value,
+    },
+    /// Claude wants to use a tool and is waiting for an answer: a
+    /// `PermissionDecision` on a `Run` stream, or `DesktopAction::Decide` for
+    /// one that came on a `Subscribe` stream (a session open on the Mac).
+    PermissionRequest {
+        request_id: String,
+        tool_name: String,
+        input: Value,
+        tool_use_id: Option<String>,
+        /// Human-readable summary from the CLI, when it gives one.
+        description: Option<String>,
+    },
+    RunFinished {
+        session_id: Option<String>,
+        exit_code: Option<i32>,
+    },
+    /// Whether the session is open in Claude Code on the Mac and working
+    /// (`Subscribe`): sent once caught up, then on every change.
+    DesktopState {
+        open: bool,
+        busy: bool,
+        surface: Option<String>,
+    },
+    /// A `PermissionRequest` from a `Subscribe` stream is no longer waiting:
+    /// answered (here, by another phone, or at the Mac) or abandoned.
+    PermissionResolved {
+        request_id: String,
+    },
+    /// `Request::Desktop` was carried out.
+    Done,
+    /// Where `Request::Upload` put the file on the Mac.
+    Uploaded {
+        path: String,
+    },
+    Error {
+        message: String,
+    },
+}
+
+/// One window of the subscription's limits.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct LimitWindow {
+    /// `five_hour`, `seven_day`, or another the account has.
+    pub kind: String,
+    /// How much of it is used, 0 to 100.
+    pub used_percent: f64,
+    /// When it starts over, in ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct SessionInfo {
+    pub id: String,
+    /// Folder name under `~/.claude/projects`.
+    pub project: String,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    pub last_prompt: Option<String>,
+    pub git_branch: Option<String>,
+    /// `claude-desktop`, `cli`, `sdk-…` — who created the session.
+    pub entrypoint: Option<String>,
+    pub updated_at_ms: u64,
+    pub size_bytes: u64,
+    /// True while this daemon is running Claude in this session.
+    pub running: bool,
+    /// Set while the session is open in Claude Code on the Mac (the desktop
+    /// app, a terminal) with the `cc-remote` mod loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<DesktopPresence>,
+    /// When the turn Claude is in started (a run of the daemon's, or a turn of the session open
+    /// on the Mac), in ms since the epoch; none while idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy_since_ms: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DesktopPresence {
+    /// Where it is drawn: `desktop`, `terminal`, …
+    pub surface: Option<String>,
+    /// A turn is running.
+    pub busy: bool,
+}
+
+/// Reads newline-delimited JSON frames.
+pub struct FrameReader<R> {
+    inner: FramedRead<R, LinesCodec>,
+}
+
+impl<R: AsyncRead + Unpin> FrameReader<R> {
+    pub fn new(reader: R) -> Self {
+        Self {
+            inner: FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
+        }
+    }
+
+    /// `Ok(None)` when the peer closed its side cleanly.
+    pub async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<T>> {
+        let Some(line) = self.next_raw().await? else { return Ok(None) };
+        serde_json::from_str(&line)
+            .with_context(|| format!("bad frame: {}", truncate(&line, 200)))
+            .map(Some)
+    }
+
+    /// The next non-empty frame as raw JSON text.
+    pub async fn next_raw(&mut self) -> Result<Option<String>> {
+        loop {
+            match self.inner.next().await {
+                None => return Ok(None),
+                Some(line) => {
+                    let line = line.context("reading frame")?;
+                    if !line.trim().is_empty() {
+                        return Ok(Some(line));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Writes an `Entry` frame around a transcript line that is JSON already, without parsing it
+/// into a tree and writing it out again.
+pub async fn write_entry<W: AsyncWrite + Unpin>(w: &mut W, line: u64, entry: &[u8]) -> Result<()> {
+    let mut buf = Vec::with_capacity(entry.len() + 48);
+    buf.extend_from_slice(format!(r#"{{"type":"entry","line":{line},"entry":"#).as_bytes());
+    buf.extend_from_slice(entry);
+    buf.extend_from_slice(b"}\n");
+    w.write_all(&buf).await.context("writing frame")?;
+    Ok(())
+}
+
+pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> Result<()> {
+    let mut buf = serde_json::to_vec(msg)?;
+    buf.push(b'\n');
+    w.write_all(&buf).await.context("writing frame")?;
+    Ok(())
+}
+
+pub fn truncate(s: &str, max_chars: usize) -> String {
+    let mut out: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        out.push('…');
+    }
+    out
+}
+
+/// Pairing URI shown as a QR code by `cc-remoted pair`.
+pub fn pair_uri(endpoint_id: &str, token: &str, host_name: &str) -> String {
+    format!(
+        "{PAIR_SCHEME}?id={endpoint_id}&token={token}&name={}",
+        percent_encode(host_name)
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PairInfo {
+    pub endpoint_id: String,
+    pub token: String,
+    pub host_name: Option<String>,
+}
+
+pub fn parse_pair_uri(uri: &str) -> Result<PairInfo> {
+    let query = uri
+        .strip_prefix(PAIR_SCHEME)
+        .and_then(|rest| rest.strip_prefix('?'))
+        .with_context(|| format!("not a {PAIR_SCHEME} URI"))?;
+    let (mut id, mut token, mut name) = (None, None, None);
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        match k {
+            "id" => id = Some(v.to_string()),
+            "token" => token = Some(v.to_string()),
+            "name" => name = Some(percent_decode(v)),
+            _ => {}
+        }
+    }
+    Ok(PairInfo {
+        endpoint_id: id.context("missing id")?,
+        token: token.context("missing token")?,
+        host_name: name,
+    })
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pair_uri_roundtrip() {
+        let uri = pair_uri("abc123", "tok", "Sam's MacBook Pro");
+        let info = parse_pair_uri(&uri).unwrap();
+        assert_eq!(info.endpoint_id, "abc123");
+        assert_eq!(info.token, "tok");
+        assert_eq!(info.host_name.as_deref(), Some("Sam's MacBook Pro"));
+    }
+
+    #[test]
+    fn request_json_shape() {
+        let json = serde_json::to_string(&Request::Subscribe {
+            session_id: "s".into(),
+            from_line: Some(3),
+            tail: None,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"type":"subscribe","session_id":"s","from_line":3}"#);
+    }
+
+    #[test]
+    fn run_says_thinking_only_when_chosen() {
+        let run = |thinking| Request::Run {
+            session_id: Some("s".into()),
+            cwd: None,
+            prompt: "p".into(),
+            permission_mode: None,
+            model: None,
+            thinking,
+        };
+        assert!(!serde_json::to_string(&run(None)).unwrap().contains("thinking"));
+        assert!(serde_json::to_string(&run(Some(false))).unwrap().contains(r#""thinking":false"#));
+        let old: Request = serde_json::from_str(r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#).unwrap();
+        assert!(matches!(old, Request::Run { thinking: None, .. }));
+    }
+
+    #[test]
+    fn desktop_json_shape() {
+        let json = serde_json::to_string(&Request::Desktop {
+            session_id: "s".into(),
+            action: DesktopAction::Decide {
+                request_id: "r".into(),
+                decision: DesktopDecision::Ask,
+                message: None,
+                updated_input: None,
+                updated_permissions: None,
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"desktop","session_id":"s","action":{"type":"decide","request_id":"r","decision":"ask","message":null}}"#
+        );
+        let info: SessionInfo = serde_json::from_str(
+            r#"{"id":"s","project":"p","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":0,"size_bytes":0,"running":false}"#,
+        )
+        .unwrap();
+        assert_eq!(info.desktop, None, "older daemons send no desktop field");
+    }
+
+    #[test]
+    fn decide_carries_answers_and_mode() {
+        let older: DesktopAction = serde_json::from_str(r#"{"type":"decide","request_id":"r","decision":"allow","message":null}"#).unwrap();
+        assert!(matches!(older, DesktopAction::Decide { updated_input: None, updated_permissions: None, .. }));
+        let newer: RunInput = serde_json::from_str(
+            r#"{"type":"permission_decision","request_id":"r","allow":true,"updated_input":{"answers":{"Q":"A"}},"updated_permissions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}"#,
+        )
+        .unwrap();
+        let RunInput::PermissionDecision { updated_input, updated_permissions, .. } = newer else { panic!("not a decision") };
+        assert_eq!(updated_input.unwrap()["answers"]["Q"], "A");
+        assert_eq!(updated_permissions.unwrap()[0]["mode"], "acceptEdits");
+    }
+
+    #[test]
+    fn upload_json_shape() {
+        let json = serde_json::to_string(&Request::Upload { name: "a.png".into(), data: "AAEC".into() }).unwrap();
+        assert_eq!(json, r#"{"type":"upload","name":"a.png","data":"AAEC"}"#);
+        let reply: Response = serde_json::from_str(r#"{"type":"uploaded","path":"/tmp/a.png"}"#).unwrap();
+        assert!(matches!(reply, Response::Uploaded { path } if path == "/tmp/a.png"));
+    }
+
+    #[tokio::test]
+    async fn frames_roundtrip() {
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &Request::Hello).await.unwrap();
+        write_frame(&mut buf, &RunInput::Interrupt).await.unwrap();
+        let mut r = FrameReader::new(&buf[..]);
+        assert!(matches!(r.next::<Request>().await.unwrap(), Some(Request::Hello)));
+        assert!(matches!(r.next::<RunInput>().await.unwrap(), Some(RunInput::Interrupt)));
+        assert!(r.next::<Request>().await.unwrap().is_none());
+    }
+}

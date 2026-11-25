@@ -1,0 +1,117 @@
+//! `status.json` in the daemon's home: a snapshot the menu bar app reads.
+//! Rewritten every [`HEARTBEAT`]; removed on clean shutdown. A file whose
+//! `updated_at_ms` is older than a few heartbeats means the daemon is gone.
+
+use std::time::Duration;
+
+use iroh::{Endpoint, Watcher};
+use serde::Serialize;
+
+use crate::server::Daemon;
+use crate::store::{now_ms, write_snapshot};
+
+pub const HEARTBEAT: Duration = Duration::from_secs(2);
+
+#[derive(Serialize)]
+struct Status {
+    pid: u32,
+    version: &'static str,
+    endpoint_id: String,
+    host_name: String,
+    /// Connected to a home relay, so reachable from outside the LAN.
+    online: bool,
+    relay_url: Option<String>,
+    claude_bin: String,
+    pairing_open: bool,
+    devices: Vec<DeviceStatus>,
+    running: Vec<RunStatus>,
+    /// Sessions open in Claude Code on this Mac with the cc-remote mod loaded.
+    desktop: Vec<DesktopStatus>,
+    updated_at_ms: u64,
+}
+
+#[derive(Serialize)]
+struct DeviceStatus {
+    id: String,
+    name: String,
+    paired_at_ms: u64,
+    connected: bool,
+}
+
+#[derive(Serialize)]
+struct RunStatus {
+    session_id: String,
+    cwd: String,
+    device: String,
+    started_at_ms: u64,
+}
+
+#[derive(Serialize)]
+struct DesktopStatus {
+    session_id: String,
+    surface: Option<String>,
+    busy: bool,
+}
+
+pub async fn heartbeat(daemon: &Daemon, endpoint: &Endpoint) {
+    let mut relay = endpoint.home_relay_status();
+    let mut tick = tokio::time::interval(HEARTBEAT);
+    loop {
+        tick.tick().await;
+        daemon.drop_revoked();
+        if let Err(e) = write(daemon, endpoint, relay.get()) {
+            tracing::warn!("writing status.json: {e:#}");
+        }
+    }
+}
+
+fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::RelayStatus>) -> anyhow::Result<()> {
+    let connected: Vec<String> = daemon.connections.lock().unwrap().keys().map(|k| k.to_string()).collect();
+    let devices = daemon.store.devices()?;
+    let name_of = |id: &str| devices.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
+    let running = daemon
+        .running
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, info)| RunStatus {
+            session_id: id.clone(),
+            cwd: info.cwd.display().to_string(),
+            device: name_of(&info.peer.to_string()),
+            started_at_ms: info.started_at_ms,
+        })
+        .collect();
+    let home_relay = relays.iter().find(|r| r.is_connected());
+    let status = Status {
+        pid: std::process::id(),
+        version: env!("CARGO_PKG_VERSION"),
+        endpoint_id: endpoint.id().to_string(),
+        host_name: daemon.host_name.clone(),
+        online: home_relay.is_some(),
+        relay_url: home_relay.map(|r| r.url().to_string()),
+        claude_bin: daemon.claude_bin.display().to_string(),
+        pairing_open: daemon.store.pairing_open(),
+        devices: devices
+            .iter()
+            .map(|d| DeviceStatus {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                paired_at_ms: d.paired_at_ms,
+                connected: connected.contains(&d.id),
+            })
+            .collect(),
+        running,
+        desktop: daemon
+            .desktop
+            .presences()
+            .into_iter()
+            .map(|(session_id, p)| DesktopStatus { session_id, surface: p.surface, busy: p.busy })
+            .collect(),
+        updated_at_ms: now_ms(),
+    };
+    write_snapshot(&daemon.store.home().join("status.json"), &serde_json::to_vec(&status)?)
+}
+
+pub fn clear(daemon: &Daemon) {
+    let _ = std::fs::remove_file(daemon.store.home().join("status.json"));
+}
