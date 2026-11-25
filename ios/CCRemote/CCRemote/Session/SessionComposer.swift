@@ -174,11 +174,20 @@ private struct RunStatusBar: View {
         // Claude's plan, while it works on it; what it does now is the chat's last row. Without the
         // Mac the banner over the field says so instead.
         if let status = model.status(now: now), status.kind != .waiting, status.kind != .offline, showsPlan {
-            VStack(spacing: 6) {
-                if showsPlan, isPlanOpen {
+            // The plan stays laid out, closed as well, and opens and closes by its height (see
+            // `Unfolding`): a view inserted or removed with a transition changes the composer's
+            // height in one step. No spacing of the stack's: the plan brings its own gap, so
+            // closed it takes no room at all.
+            VStack(spacing: 0) {
+                Unfolding(fraction: isPlanOpen ? 1 : 0) {
                     PlanList(plan: plan)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .padding(.bottom, 6)
                 }
+                .clipped()
+                .opacity(isPlanOpen ? 1 : 0)
+                // Closed, it is still laid out under the bar and the field, only cut off.
+                .allowsHitTesting(isPlanOpen)
+                .accessibilityHidden(!isPlanOpen)
                 Button {
                     guard showsPlan else { return }
                     withAnimation(.smooth(duration: 0.3)) { isPlanOpen.toggle() }
@@ -198,9 +207,12 @@ private struct RunStatusBar: View {
                             .foregroundStyle(.inkSecondary)
                             .monospacedDigit()
                         if showsPlan {
-                            Image(systemName: isPlanOpen ? "chevron.down" : "chevron.up")
+                            // Turned rather than swapped: the old symbol, fading out, was left
+                            // where it stood in the composer's host, and rose with its top edge.
+                            Image(systemName: "chevron.up")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.inkSecondary)
+                                .rotationEffect(.degrees(isPlanOpen ? 180 : 0))
                         }
                     }
                     .padding(.horizontal, 14)
@@ -226,8 +238,38 @@ private struct RunStatusBar: View {
     }
 }
 
+/// Its one view, as tall as `fraction` of it: the top of the view, the rest cut off below, so the
+/// plan comes up out of the bar under it and goes back down into it.
+///
+/// The composer is the chat's accessory: the SDK measures it and sets that height on its UIKit
+/// host at once, with no animation, and moves the history and its fade with it. A height changed
+/// in one step — the plan inserted or removed with a transition — moved them in one step: the
+/// history jumped, the field and the bar jumped up and slid back down as SwiftUI animated inside
+/// a host already grown, and a closing plan fell behind the field. Animatable, this layout is laid
+/// out again on every frame of the animation, and the SDK follows the height frame by frame.
+private struct Unfolding: Layout {
+    var fraction: CGFloat
+
+    var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? size.width, height: size.height * max(0, fraction))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let view = subviews.first else { return }
+        let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        view.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: size.height))
+    }
+}
+
 /// Claude's plan: done, under way, ahead.
-private struct PlanList: View {
+struct PlanList: View {
     let plan: [PlanItem]
 
     var body: some View {

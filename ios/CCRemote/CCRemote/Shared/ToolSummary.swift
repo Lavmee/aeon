@@ -10,6 +10,20 @@ enum ToolSummary {
 
     /// - Parameter cwd: the session's folder; paths inside it are shown relative to it.
     static func text(tool: String, input: JSONValue, cwd: String? = nil) -> String {
+        switch tool {
+        case "Bash":
+            if let command = input["command"]?.string {
+                return withoutCd(command.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? command)
+            }
+        case "TaskStop", "TaskOutput", "KillShell", "BashOutput":
+            // Its words say what it did; the id of the task says nothing.
+            return ""
+        case "Artifact":
+            let what = input["path"]?.string ?? input["title"]?.string ?? input["file_path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent }
+            return what ?? ""
+        default:
+            break
+        }
         if tool == "Task" || tool == "Agent" {
             let kind = input["subagent_type"]?.string
             let what = input["description"]?.string
@@ -24,8 +38,48 @@ enum ToolSummary {
         if tool == "TodoWrite", let todos = input["todos"]?.array {
             return "Задач: \(todos.count)"
         }
-        let json = input.compactText
-        return json == "{}" ? "" : String(json.prefix(160))
+        // Something short it was given to name the call, rather than its raw JSON.
+        for key in ["title", "name", "action", "id"] {
+            if let value = input[key]?.string, !value.isEmpty, !value.contains("\n") {
+                return String(value.prefix(120))
+            }
+        }
+        return ""
+    }
+
+    /// The tools that only serve Claude itself, not steps of its work: the desktop app's own
+    /// interface, the loading of other tools' definitions.
+    static func isHidden(_ tool: String) -> Bool {
+        isDesktopApp(tool) || tool == "ToolSearch"
+    }
+
+    /// `swift build` of `cd /Users/me/app && swift build`: the folder it goes to says little.
+    static func withoutCd(_ command: String) -> String {
+        guard let match = command.firstMatch(of: /^\s*cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/) else { return command }
+        let rest = String(command[match.range.upperBound...])
+        return rest.isEmpty ? command : withoutCd(rest)
+    }
+
+    /// What one tool of the others did, in the past: `остановил фоновую задачу`.
+    private static func pastTense(_ tool: String) -> String? {
+        switch tool {
+        case "TaskStop", "KillShell": "остановил фоновую задачу"
+        case "TaskOutput", "BashOutput": "посмотрел вывод задачи"
+        case "Skill": "открыл навык"
+        case "Artifact": "открыл артефакт"
+        case "SendMessage": "написал агенту"
+        default: nil
+        }
+    }
+
+    /// The desktop app's task list, kept by Claude in the app.
+    static let taskListTool = "mcp__ccd_turn__update_plan"
+    /// The desktop app's next-step box, which also checks the task list off.
+    static let wrapUpTool = "mcp__ccd_turn__wrap_up"
+
+    /// A tool of the desktop app's own interface, not a step of Claude's work.
+    static func isDesktopApp(_ tool: String) -> Bool {
+        tool.hasPrefix("mcp__ccd_turn__")
     }
 
     static func symbol(tool: String) -> String {
@@ -91,6 +145,9 @@ enum ToolSummary {
         case "WebSearch": return "Ищет в интернете"
         case "Task", "Agent": return "Работает агент"
         case "TodoWrite": return "Составляет план"
+        case "TaskStop": return "Останавливает задачу"
+        case "TaskOutput": return "Смотрит вывод задачи"
+        case "Artifact": return "Открывает артефакт"
         case "ExitPlanMode": return "Предлагает план"
         case "AskUserQuestion": return "Задаёт вопрос"
         default: return "Вызывает \(displayName(tool: call.tool))"
@@ -143,7 +200,7 @@ enum ToolSummary {
             return count == 1 ? "запустил агента" : "запустил \(count) \(Russian.plural(count, "агента", "агента", "агентов"))"
         case .other:
             let names = Set(calls.map(\.tool))
-            if names.count == 1, let name = names.first { return "вызвал \(displayName(tool: name))" }
+            if names.count == 1, let name = names.first { return pastTense(name) ?? "вызвал \(displayName(tool: name))" }
             return "вызвал \(names.count) \(Russian.plural(names.count, "инструмент", "инструмента", "инструментов"))"
         }
     }

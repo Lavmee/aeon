@@ -11,4 +11,7 @@ enum TranscriptPiece: Equatable {
     /// `hunks`: what an edit changed, with line numbers, when the line says (`[]` for a new file).
     case toolResult(toolUseId: String, isError: Bool, output: String, hunks: [FileEdit.Hunk]? = nil)
     case notice(String)
+    /// A task Claude left running in the background (a command, an agent) ended: the call that
+    /// started it, how (`completed`, `failed`, `killed`), and a command's exit code when told.
+    case taskEnded(toolUseId: String, status: String, exitCode: Int?)
 }

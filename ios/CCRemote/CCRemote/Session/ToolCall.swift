@@ -112,7 +112,39 @@ struct Thought: Hashable, Sendable {
     }
 }
 
-/// One item of the plan Claude keeps with TodoWrite.
+/// Something Claude set going that works beside the chat: a command left running in the
+/// background, or an agent.
+struct BackgroundTask: Hashable, Sendable, Identifiable {
+    enum Kind: Hashable, Sendable {
+        case command
+        case agent
+    }
+
+    enum State: Hashable, Sendable {
+        case running
+        case done
+        case failed
+        case stopped
+    }
+
+    /// The call that started it.
+    let id: String
+    let kind: Kind
+    /// What it is for: the agent's or the command's description, or the command itself.
+    let title: String
+    /// Under the title: the agent's type, or the command when the title describes it.
+    let detail: String?
+    /// Left running when the call answered: its end comes later, as a notification.
+    var inBackground: Bool
+    var state: State
+    let started: Date?
+    /// When its end reached the transcript.
+    var ended: Date?
+    /// A command's exit code, when its end told it.
+    var exitCode: Int?
+}
+
+/// One item of the plan Claude keeps with TodoWrite, or of the task list the desktop app shows.
 struct PlanItem: Hashable, Sendable {
     enum Status: Hashable, Sendable {
         case pending
@@ -124,6 +156,10 @@ struct PlanItem: Hashable, Sendable {
     /// How it reads while under way: `Проверяет сборку`.
     let activeText: String
     let status: Status
+
+    func with(_ status: Status) -> PlanItem {
+        PlanItem(text: text, activeText: activeText, status: status)
+    }
 }
 
 /// One of Claude's questions, and what the person answered.

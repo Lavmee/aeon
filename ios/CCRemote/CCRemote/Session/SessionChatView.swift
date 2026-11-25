@@ -7,6 +7,7 @@ struct SessionChatView: View {
     let title: String
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openSessionPanel) private var openPanel
     @State private var scheme = ChatScheme()
     /// The chat has followed the session before: coming back to the front, it is not opened anew.
     @State private var hasFollowed = false
@@ -57,7 +58,13 @@ struct SessionChatView: View {
             SessionMenu(model: model)
         }
         .toolbar {
-            if model.diffTotal.added + model.diffTotal.removed > 0 {
+            // On the right, the session's panel, which has the changes too; where there is no
+            // panel, the changes themselves.
+            if let openPanel {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Панель сессии", systemImage: "sidebar.right") { openPanel() }
+                }
+            } else if model.diffTotal.added + model.diffTotal.removed > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.showsChanges = true
@@ -107,6 +114,7 @@ struct SessionChatView: View {
 /// leaving its questions to it.
 private struct SessionMenu: View {
     @Bindable var model: SessionModel
+    @Environment(\.openSessionPanel) private var openPanel
 
     var body: some View {
         Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
@@ -117,8 +125,11 @@ private struct SessionMenu: View {
             Label("Подробный вид", systemImage: "list.bullet.indent")
             Text("Каждый шаг открыт")
         }
+        Divider()
+        if let openPanel {
+            Button("Панель сессии", systemImage: "sidebar.right") { openPanel() }
+        }
         if model.diffTotal.added + model.diffTotal.removed > 0 {
-            Divider()
             Button("Изменения", systemImage: "plus.forwardslash.minus") { model.showsChanges = true }
         }
         if model.desktop != nil {

@@ -73,6 +73,8 @@ final class SessionModel {
     private(set) var openPrompts: [PermissionRequest] = []
     /// The plan Claude last wrote, for the line over the composer.
     private(set) var plan: [PlanItem] = []
+    /// Commands left running and agents, for the session's panel.
+    private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, for the chip over the chat.
     private(set) var diffTotal = DiffStat(added: 0, removed: 0)
     /// Every group of steps open, as the desktop app's detailed view: for every session.
@@ -527,6 +529,7 @@ final class SessionModel {
         if replyStarted != transcript.replyStarted { replyStarted = transcript.replyStarted }
         if thinksFirst != transcript.thinksFirst { thinksFirst = transcript.thinksFirst }
         if plan != transcript.plan { plan = transcript.plan }
+        if background != transcript.background { background = transcript.background }
         if diffTotal != transcript.diffTotal { diffTotal = transcript.diffTotal }
     }
 

@@ -2,22 +2,37 @@ import SwiftUI
 
 /// The open chat over the list of sessions, as in NewChat and ChatGPT: a sideways drag or the menu
 /// button moves the chat aside, and a tap on what is left of it, or a drag back, brings it back.
-/// The keyboard goes down as the list opens.
+/// The keyboard goes down as the list opens. The other way, a session's own panel: a drag to the
+/// left or the button in the chat's bar.
 ///
-/// The drag lives in an object only the two sliding layers read: while it moves, the list and the
-/// chat are moved, not drawn again.
+/// The drag lives in an object only the sliding layers read: while it moves, the list, the panel
+/// and the chat are moved, not drawn again.
 struct SessionDrawer: View {
     @Binding var chat: OpenChat
+    @Environment(AppModel.self) private var app
     @State private var drawer = DrawerState()
 
     var body: some View {
         GeometryReader { screen in
             let width = screen.size.width * 0.75
+            let panelWidth = screen.size.width * 0.82
+            let session = chat.route.flatMap { app.sessionModel(for: $0) }
             ZStack(alignment: .leading) {
                 DrawerList(drawer: drawer, width: width) {
                     NavigationStack {
                         SessionListMenu(current: chat, open: open, isVisible: drawer.isOpen)
                     }
+                }
+                if let session {
+                    DrawerPanel(drawer: drawer, width: panelWidth) {
+                        NavigationStack {
+                            SessionPanel(model: session) {
+                                drawer.show(nil)
+                                session.showsChanges = true
+                            }
+                        }
+                    }
+                    .id(chat.id)
                 }
                 DrawerChat(drawer: drawer, width: width) {
                     NavigationStack {
@@ -28,13 +43,16 @@ struct SessionDrawer: View {
                                 }
                             }
                     }
+                    .environment(\.openSessionPanel, session == nil ? nil : OpenSessionPanel { drawer.show(.session) })
                     .id(chat.id)
                 }
             }
             .gesture(DrawerPan(drawer: drawer))
             .onChange(of: width, initial: true) { _, width in drawer.width = width }
+            .onChange(of: panelWidth, initial: true) { _, width in drawer.panelWidth = width }
+            .onChange(of: session != nil, initial: true) { _, has in drawer.hasPanel = has }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: drawer.isOpen)
+        .sensoryFeedback(.impact(weight: .light), trigger: drawer.side)
     }
 
     private func open(_ chat: OpenChat) {
@@ -43,40 +61,93 @@ struct SessionDrawer: View {
     }
 }
 
-/// Where the drawer stands.
+/// Opens the open session's panel, for the button in the chat's bar; absent where there is none.
+struct OpenSessionPanel {
+    let action: @MainActor () -> Void
+
+    @MainActor func callAsFunction() { action() }
+}
+
+extension EnvironmentValues {
+    @Entry var openSessionPanel: OpenSessionPanel?
+}
+
+/// Where the drawer stands: the sessions out on the left, the session's panel on the right, or
+/// neither.
 @Observable
 @MainActor
 final class DrawerState {
-    private(set) var isOpen = false
-    var drag: CGFloat = 0
-    /// How far the chat moves aside when the drawer is open.
-    var width: CGFloat = 0
+    enum Side: Hashable {
+        /// The list of sessions, on the left.
+        case sessions
+        /// The open session's panel, on the right.
+        case session
+    }
 
-    /// How far open the drawer is, from 0 to 1.
+    private(set) var side: Side?
+    var drag: CGFloat = 0
+    /// How far the chat moves aside for the list, and for the panel.
+    var width: CGFloat = 0
+    var panelWidth: CGFloat = 0
+    /// A session is open, with a panel to show.
+    var hasPanel = false
+
+    /// The list of sessions is out.
+    var isOpen: Bool { side == .sessions }
+
+    /// How far the chat stands from its place: to the right for the list, to the left for the panel.
+    var offset: CGFloat {
+        let resting: CGFloat = switch side {
+        case .sessions: width
+        case .session: -panelWidth
+        case nil: 0
+        }
+        return min(max(resting + drag, hasPanel ? -panelWidth : 0), width)
+    }
+
+    /// How far out the list is, from 0 to 1.
     var progress: CGFloat {
-        width > 0 ? offset(width: width) / width : 0
+        width > 0 ? max(offset, 0) / width : 0
+    }
+
+    /// How far out the panel is, from 0 to 1.
+    var panelProgress: CGFloat {
+        panelWidth > 0 ? max(-offset, 0) / panelWidth : 0
     }
 
     func setOpen(_ open: Bool) {
-        if open { Self.endEditing() }
-        withAnimation(.smooth(duration: 0.35)) { isOpen = open }
+        show(open ? .sessions : nil)
+    }
+
+    func show(_ side: Side?) {
+        if side != nil { Self.endEditing() }
+        withAnimation(.smooth(duration: 0.35)) { self.side = side }
     }
 
     func began() {
-        if !isOpen { Self.endEditing() }
+        if side == nil { Self.endEditing() }
     }
 
     /// `translation` is where the drag would come to rest with its speed.
     func ended(_ translation: CGFloat) {
-        let open = isOpen ? translation > -100 : translation > 100
+        let next: Side? = switch side {
+        case .sessions: translation > -100 ? .sessions : nil
+        case .session: translation < 100 ? .session : nil
+        case nil: translation > 100 ? .sessions : translation < -100 && hasPanel ? .session : nil
+        }
         withAnimation(.smooth(duration: 0.35)) {
-            isOpen = open
+            side = next
             drag = 0
         }
     }
 
-    func offset(width: CGFloat) -> CGFloat {
-        min(max((isOpen ? width : 0) + drag, 0), width)
+    /// Which ways a drag may move the drawer from where it stands.
+    func accepts(rightward: Bool) -> Bool {
+        switch side {
+        case .sessions: !rightward
+        case .session: rightward
+        case nil: rightward || hasPanel
+        }
     }
 
     private static func endEditing() {
@@ -106,6 +177,27 @@ private struct DrawerList<Content: View>: View {
     }
 }
 
+/// The session's panel under the chat, on the right: it comes out of the page's background as the
+/// chat moves left, and is not there at all while the list is out on the left.
+private struct DrawerPanel<Content: View>: View {
+    let drawer: DrawerState
+    let width: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(width: width)
+            .overlay {
+                Color(.systemBackground)
+                    .opacity(1 - min(drawer.panelProgress / 0.6, 1))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .opacity(drawer.offset < 0 ? 1 : 0)
+    }
+}
+
 /// The chat, moved aside with its corners rounding; a tap on what is left of it brings it back.
 private struct DrawerChat<Content: View>: View {
     let drawer: DrawerState
@@ -113,13 +205,13 @@ private struct DrawerChat<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let offset = drawer.offset(width: width)
-        let progress = offset / width
+        let offset = drawer.offset
+        let progress = max(drawer.progress, drawer.panelProgress)
         content
             .overlay {
                 Color.primary.opacity(0.1 * progress)
-                    .allowsHitTesting(drawer.isOpen)
-                    .onTapGesture { drawer.setOpen(false) }
+                    .allowsHitTesting(drawer.side != nil)
+                    .onTapGesture { drawer.show(nil) }
             }
             .clipShape(.rect(cornerRadius: 48 * progress, style: .continuous))
             .ignoresSafeArea()
@@ -127,7 +219,7 @@ private struct DrawerChat<Content: View>: View {
     }
 }
 
-/// The drawer's drag. It starts only sideways and the way the drawer can go, and leaves code,
+/// The drawer's drag. It starts only sideways and a way the drawer can go, and leaves code,
 /// diffs, the chips and other sideways scrolling to themselves.
 private struct DrawerPan: UIGestureRecognizerRepresentable {
     let drawer: DrawerState
@@ -161,7 +253,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y) && (velocity.x > 0) != (drawer?.isOpen ?? false)
+            return abs(velocity.x) > abs(velocity.y) && drawer?.accepts(rightward: velocity.x > 0) == true
         }
 
         func gestureRecognizer(

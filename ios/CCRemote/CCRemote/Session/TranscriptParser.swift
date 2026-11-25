@@ -19,7 +19,7 @@ enum TranscriptParser {
             // Who put it in the turn: you (`human`, or the phone through the mod), or Claude Code.
             switch entry["origin"]?["kind"]?.string {
             case "task-notification":
-                return [.notice(taskNotice(text(of: entry["message"]?["content"])))]
+                return taskPieces(text(of: entry["message"]?["content"]))
             case "peer":
                 return [.notice(peerNotice(entry["origin"]))]
             default:
@@ -51,7 +51,7 @@ enum TranscriptParser {
         case .string(let text):
             if text.hasPrefix("[Request interrupted") { return [.notice("Прервано")] }
             // Older transcripts don't say where a turn came from.
-            if isTaskNotification(text) { return [.notice(taskNotice(text))] }
+            if isTaskNotification(text) { return taskPieces(text) }
             return visibleText(text).map { [.userText($0)] } ?? []
         case .array(let blocks):
             let results = blocks.filter { $0["type"]?.string == "tool_result" }.count
@@ -64,7 +64,7 @@ enum TranscriptParser {
                     if block["text"]?.string?.hasPrefix("[Request interrupted") == true {
                         pieces.append(.notice("Прервано"))
                     } else if let text = block["text"]?.string, isTaskNotification(text) {
-                        pieces.append(.notice(taskNotice(text)))
+                        pieces += taskPieces(text)
                     } else if let text = block["text"]?.string.flatMap(visibleText) {
                         texts.append(text)
                     }
@@ -134,7 +134,7 @@ enum TranscriptParser {
     private static func queuedPieces(_ queued: JSONValue?) -> [TranscriptPiece] {
         let prompt = queued?["prompt"]
         if queued?["commandMode"]?.string == "task-notification" || queued?["origin"]?["kind"]?.string == "task-notification" {
-            return [.notice(taskNotice(text(of: prompt)))]
+            return taskPieces(text(of: prompt))
         }
         if queued?["origin"]?["kind"]?.string == "peer" {
             return [.notice(peerNotice(queued?["origin"]))]
@@ -153,13 +153,29 @@ enum TranscriptParser {
         text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<task-notification")
     }
 
+    /// A background task's end: the line in the chat, and the end of the task the call started.
+    private static func taskPieces(_ text: String) -> [TranscriptPiece] {
+        var pieces: [TranscriptPiece] = [.notice(taskNotice(text))]
+        if let toolUseId = tag("tool-use-id", in: text) {
+            // `Background command "Build" failed (exit code 2)`
+            let exitCode = tag("summary", in: text)
+                .flatMap { $0.firstMatch(of: /exit code (\d+)/) }
+                .flatMap { Int($0.1) }
+            pieces.append(.taskEnded(toolUseId: toolUseId, status: tag("status", in: text)?.lowercased() ?? "completed", exitCode: exitCode))
+        }
+        return pieces
+    }
+
+    /// What `<name>…</name>` holds in a notification.
+    private static func tag(_ name: String, in text: String) -> String? {
+        guard let start = text.range(of: "<\(name)>"), let end = text.range(of: "</\(name)>", range: start.upperBound..<text.endIndex)
+        else { return nil }
+        return String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// `Фоновая задача «Собрать InAppStore» завершилась`, from the notification's summary and status.
     static func taskNotice(_ text: String) -> String {
-        func tag(_ name: String) -> String? {
-            guard let start = text.range(of: "<\(name)>"), let end = text.range(of: "</\(name)>", range: start.upperBound..<text.endIndex)
-            else { return nil }
-            return String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        func tag(_ name: String) -> String? { Self.tag(name, in: text) }
         // `Background command "Wait for the build" completed (exit code 0)`: what is quoted is its name.
         let summary = tag("summary") ?? ""
         let parts = summary.split(separator: "\"", omittingEmptySubsequences: false)

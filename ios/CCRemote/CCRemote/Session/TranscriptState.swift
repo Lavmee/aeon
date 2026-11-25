@@ -37,8 +37,10 @@ struct TranscriptState: Sendable {
     private var replyStarts: [Bool] = []
     /// The tool call Claude is in the middle of, for the status line.
     private(set) var currentToolId: String?
-    /// The plan Claude last wrote with TodoWrite.
+    /// The plan Claude last wrote with TodoWrite, or its task list in the desktop app.
     private(set) var plan: [PlanItem] = []
+    /// What Claude set going beside the chat: commands left running, agents. In the order started.
+    private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, together.
     private(set) var diffTotal = DiffStat(added: 0, removed: 0)
     /// The transcript lines in it: `firstLine..<nextLine`.
@@ -124,8 +126,20 @@ struct TranscriptState: Sendable {
                 think(text, seconds: seconds, id: id, date: date)
                 awaitingClaude = true
                 startReply(thinking: true)
+            case .toolUse(_, let name, let input) where ToolSummary.isHidden(name):
+                // The desktop app's own task list and next-step box: the plan, not a step.
+                if name == ToolSummary.taskListTool {
+                    plan = Self.plan(plan, updatedWith: input)
+                } else if name == ToolSummary.wrapUpTool {
+                    plan = plan.map { $0.with(.done) }
+                }
+                awaitingClaude = true
+                startReply(thinking: false)
             case .toolUse(let toolUseId, let name, let input):
                 toolInputs[toolUseId] = input
+                if let task = Self.backgroundTask(id: toolUseId, tool: name, input: input, date: date) {
+                    background.append(task)
+                }
                 toolStarted[toolUseId] = date
                 let diff = DiffStat(tool: name, input: input)
                 let call = ToolCall(
@@ -155,6 +169,18 @@ struct TranscriptState: Sendable {
                 startReply(thinking: false)
             case .toolResult(let toolUseId, let isError, let output, let hunks):
                 replyStarted = false
+                if let task = background.firstIndex(where: { $0.id == toolUseId }) {
+                    // One left in the background answers at once that it started; it ends later.
+                    if Self.startedInBackground(output) {
+                        background[task].inBackground = true
+                    } else if isError {
+                        background[task].state = .failed
+                        background[task].ended = date
+                    } else if !background[task].inBackground {
+                        background[task].state = .done
+                        background[task].ended = date
+                    }
+                }
                 toolOutputs[toolUseId] = output.count > Self.maxOutput ? String(output.suffix(Self.maxOutput)) : output
                 toolFinished[toolUseId] = date
                 if !isError, var hunks, let edited = call(toolUseId), edited.diff != nil {
@@ -185,6 +211,16 @@ struct TranscriptState: Sendable {
                 // A failed edit changed nothing.
                 if isError, let diff = call(toolUseId)?.diff {
                     diffTotal = DiffStat(added: diffTotal.added - diff.added, removed: diffTotal.removed - diff.removed)
+                }
+            case .taskEnded(let toolUseId, let status, let exitCode):
+                if let task = background.firstIndex(where: { $0.id == toolUseId }) {
+                    background[task].state = switch status {
+                    case "failed", "error": .failed
+                    case "killed", "stopped", "cancelled", "canceled": .stopped
+                    default: exitCode.map { $0 == 0 ? .done : .failed } ?? .done
+                    }
+                    background[task].ended = date
+                    background[task].exitCode = exitCode
                 }
             case .notice(let text):
                 openGroupIndex = nil
@@ -322,10 +358,81 @@ struct TranscriptState: Sendable {
         }
     }
 
+    /// The first line of a result worth reading: a JSON answer's message, past markers such as
+    /// `<artifact-content-authored-by-others/>` and a cut output's `[… earlier output omitted]`.
     private static func preview(_ output: String) -> String? {
-        let line = output.prefix(400).split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces)
-        guard let line, !line.isEmpty else { return nil }
-        return String(line.prefix(120))
+        let head = output.prefix(2000)
+        if head.hasPrefix("{"), let data = String(head).data(using: .utf8),
+           let json = try? JSONDecoder().decode(JSONValue.self, from: data),
+           let message = json["message"]?.string ?? json["result"]?.string ?? json["text"]?.string {
+            return preview(message)
+        }
+        let line = head.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { line in
+                !line.isEmpty && !line.hasPrefix("[…") && !(line.hasPrefix("<") && line.hasSuffix(">") && !line.contains(" "))
+            }
+        return line.map { String($0.prefix(120)) }
+    }
+
+    /// What a call started that goes on beside the chat: a command left in the background, an
+    /// agent; `nil` for every other call.
+    private static func backgroundTask(id: String, tool: String, input: JSONValue, date: Date?) -> BackgroundTask? {
+        // The transcript may keep it as text: `"run_in_background": "true"`.
+        let flag = input["run_in_background"]
+        let inBackground = flag?.bool == true || flag?.string == "true"
+        let trimmed = input["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let description = trimmed?.isEmpty == false ? trimmed : nil
+        switch tool {
+        case "Bash" where inBackground:
+            let command = input["command"]?.string ?? ""
+            return BackgroundTask(id: id, kind: .command, title: description ?? command, detail: description == nil ? nil : command,
+                                  inBackground: true, state: .running, started: date)
+        case "Task", "Agent":
+            return BackgroundTask(id: id, kind: .agent, title: description ?? "Агент", detail: input["subagent_type"]?.string,
+                                  inBackground: inBackground, state: .running, started: date)
+        default:
+            return nil
+        }
+    }
+
+    /// A call's answer that its work goes on in the background, to end with a notification.
+    private static func startedInBackground(_ output: String) -> Bool {
+        output.hasPrefix("Async agent launched") || output.hasPrefix("Command running in background")
+    }
+
+    /// The desktop app's task list after a call of its tool: a whole new list, or the next item
+    /// started, or items marked done and one started, by their numbers from 1.
+    private static func plan(_ plan: [PlanItem], updatedWith input: JSONValue) -> [PlanItem] {
+        if let items = input["items"]?.array {
+            return items.compactMap { item in
+                guard let text = item["content"]?.string else { return nil }
+                let status: PlanItem.Status = switch item["status"]?.string {
+                case "completed": .done
+                case "in_progress": .inProgress
+                default: .pending
+                }
+                return PlanItem(text: text, activeText: text, status: status)
+            }
+        }
+        var plan = plan
+        if input["advance"]?.bool == true {
+            let current = plan.firstIndex { $0.status == .inProgress }
+            if let current { plan[current] = plan[current].with(.done) }
+            let from = current.map { $0 + 1 } ?? 0
+            if from < plan.count, let next = plan[from...].firstIndex(where: { $0.status == .pending }) {
+                plan[next] = plan[next].with(.inProgress)
+            }
+        }
+        for number in input["done"]?.array ?? [] {
+            if let index = number.number.map({ Int($0) - 1 }), plan.indices.contains(index) {
+                plan[index] = plan[index].with(.done)
+            }
+        }
+        if let index = input["start"]?.number.map({ Int($0) - 1 }), plan.indices.contains(index) {
+            plan[index] = plan[index].with(.inProgress)
+        }
+        return plan
     }
 
     private static func plan(of input: JSONValue) -> [PlanItem] {

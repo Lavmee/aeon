@@ -15,7 +15,11 @@ enum OpenChat: Hashable {
     }
 
     var sessionId: String? {
-        if case .session(let route) = self { route.sessionId } else { nil }
+        route?.sessionId
+    }
+
+    var route: SessionRoute? {
+        if case .session(let route) = self { route } else { nil }
     }
 }
 
