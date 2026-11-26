@@ -1,7 +1,8 @@
 //! Transcript lines and Claude's events as a phone takes them: pictures without their bytes, texts
 //! no longer than a phone shows, and the entries a phone doesn't draw (API request records, file
-//! snapshots) as their type alone, so that line numbers still count. A phone never draws a
-//! screenshot, and a line of them costs more to send and decode than the rest of the session. Of
+//! snapshots) as their type alone, so that line numbers still count. A picture keeps its size, and
+//! a phone asks for its bytes when it shows it (`images`): a line of screenshots costs more to send
+//! and decode than the rest of the session. Of
 //! an edit's result only its hunks go, the lines it changed with their numbers: the whole file
 //! around them stays. Claude's thinking goes without its signature, which only the API reads and
 //! which often outweighs the words. The Mac's files stay whole.
@@ -134,6 +135,11 @@ pub fn lighten(value: &mut Value) {
                         && let Some(Value::String(data)) = source.remove("data")
                     {
                         source.insert("omitted_bytes".into(), data.len().into());
+                        // Its size stays: a phone gives it room before it asks for the bytes.
+                        if let Some((width, height)) = crate::images::dimensions(&data) {
+                            source.insert("width".into(), width.into());
+                            source.insert("height".into(), height.into());
+                        }
                     }
                 }
                 Some("thinking") => {

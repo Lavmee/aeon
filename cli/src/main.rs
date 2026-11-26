@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use cc_remote_proto::{
-    ALPN, DesktopAction, DesktopDecision, FrameReader, Request, Response, RunInput, parse_pair_uri, truncate, write_frame,
+    ALPN, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput, parse_pair_uri, truncate, write_frame,
 };
 use clap::{Parser, Subcommand};
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
@@ -64,6 +64,21 @@ enum Command {
     Upload { file: PathBuf },
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
     Commands { cwd: String },
+    /// Save a picture as a phone gets it: the INDEX-th of a transcript line, or with --upload a
+    /// file a phone sent.
+    Image {
+        /// Where to write the picture.
+        out: PathBuf,
+        #[arg(long, requires_all = ["line", "index"], conflicts_with = "upload")]
+        session_id: Option<String>,
+        #[arg(long)]
+        line: Option<u64>,
+        #[arg(long)]
+        index: Option<u32>,
+        /// The path `upload` printed.
+        #[arg(long)]
+        upload: Option<String>,
+    },
     /// Send a prompt: resume a session, or start a new one in --cwd.
     Run {
         prompt: String,
@@ -240,6 +255,25 @@ async fn main() -> Result<()> {
                         let hint = c.argument_hint.map(|h| format!(" {h}")).unwrap_or_default();
                         println!("/{}{hint}  {}", c.name, c.description);
                     }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Image { out, session_id, line, index, upload } => {
+            let source = match (session_id, line, index, upload) {
+                (Some(session_id), Some(line), Some(index), None) => ImageSource::Line { session_id, line, index },
+                (None, _, _, Some(path)) => ImageSource::Upload { path },
+                _ => bail!("give --session-id with --line and --index, or --upload"),
+            };
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::Image { source }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Image { media_type, data }) => {
+                    let bytes = data_encoding::BASE64.decode(data.as_bytes()).context("the picture is not base64")?;
+                    std::fs::write(&out, &bytes).with_context(|| format!("writing {}", out.display()))?;
+                    println!("{media_type}, {} bytes → {}", bytes.len(), out.display());
                 }
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),

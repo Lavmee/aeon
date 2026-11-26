@@ -7,6 +7,8 @@ struct ToolDetail: Identifiable {
     let tool: String
     let input: JSONValue
     let output: String?
+    /// The result's pictures, on the Mac.
+    let pictures: [PictureItem]
     let state: ToolCall.State
     let startedAt: Date?
     let finishedAt: Date?

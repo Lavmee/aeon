@@ -16,4 +16,7 @@ struct UserMessage: Hashable, Sendable {
 
     let text: String
     var state: State
+    /// The pictures that came with it in the transcript; files sent from the phone are named in
+    /// the text.
+    var pictures: [LinePicture] = []
 }

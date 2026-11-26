@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{DesktopPresence, FrameReader, Request, Response, SessionInfo, write_entry, write_frame};
+use cc_remote_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::changes::Changes;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
+use crate::images;
 use crate::index::Index;
 use crate::commands::Commands;
 use crate::limits::Limits;
@@ -228,6 +229,21 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::ListCommands { cwd } => write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await,
+        Request::Image { source } => {
+            let index = daemon.index.clone();
+            let projects_dir = daemon.projects_dir.clone();
+            let uploads = uploads::dir(daemon.store.home());
+            // A line with pictures is megabytes to read and parse: a blocking thread's work.
+            let picture = tokio::task::spawn_blocking(move || match source {
+                ImageSource::Line { session_id, line, index: picture } => {
+                    let path = sessions::find_session_file(&projects_dir, &session_id)?;
+                    images::of_line(&index, &path, line, picture)
+                }
+                ImageSource::Upload { path } => images::uploaded(&uploads, &path),
+            })
+            .await??;
+            write_frame(send, &Response::Image { media_type: picture.media_type, data: picture.data }).await
+        }
         Request::TestPush => {
             let pusher = daemon.pusher.as_ref().context("push notifications could not be set up on this Mac")?;
             pusher.test(daemon, &peer.to_string()).await?;
@@ -605,6 +621,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::ListCommands { .. } => "list_commands",
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
+        Request::Image { .. } => "image",
     }
 }
 

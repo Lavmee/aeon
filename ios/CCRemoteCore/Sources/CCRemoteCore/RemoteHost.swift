@@ -163,6 +163,19 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// A picture's bytes, from its place on the Mac.
+    public func image(_ source: ImageSource) async throws -> Data {
+        let stream = try await open(.image(source))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .image(_, let data): return data
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: throw RemoteError("Обновите CC Remote на Mac")
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
     /// Tells the Mac where this phone takes push notifications, or that it takes none.
     public func setPush(_ target: PushTarget?) async throws {
         try await expectDone(.setPush(target))

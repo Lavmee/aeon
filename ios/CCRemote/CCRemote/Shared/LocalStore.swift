@@ -27,8 +27,9 @@ actor LocalStore {
     /// Transcripts not opened for this long are dropped; the Mac still has them.
     private static let keep: TimeInterval = 30 * 24 * 3600
     /// What the Mac's lines carry. Lines kept from before lack something the chat now shows
-    /// (messages sent while Claude worked, edits' line numbers): they are fetched again once.
-    private static let linesFormat: Int32 = 2
+    /// (messages sent while Claude worked, edits' line numbers, pictures' sizes): they are fetched
+    /// again once.
+    private static let linesFormat: Int32 = 3
 
     private let db: OpaquePointer?
 

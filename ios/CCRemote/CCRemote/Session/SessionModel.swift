@@ -597,6 +597,25 @@ final class SessionModel {
         requestsAwaitingTool = requestsAwaitingTool.filter { !desktopRequests.contains($0.value.requestId) }
     }
 
+    // MARK: Pictures
+
+    /// The Mac the pictures come from.
+    var pictureHost: RemoteHost { host }
+
+    /// A picture shown over the whole screen.
+    var shownPicture: PictureKey?
+
+    /// A picture of a line of this session's transcript.
+    func pictureItem(_ picture: LinePicture) -> PictureItem {
+        let source = ImageSource.line(sessionId: sessionId, line: picture.line, index: picture.place.index)
+        return PictureItem(key: PictureKey(hostId: hostId, source: source), aspect: picture.place.aspect)
+    }
+
+    /// A picture this phone (or another) sent to the Mac, by where the Mac put it.
+    func uploadItem(_ path: String) -> PictureItem {
+        PictureItem(key: PictureKey(hostId: hostId, source: .upload(path: path)), aspect: nil)
+    }
+
     /// Claude's plan in full, over the chat.
     func showPlan(toolUseId: String) {
         guard let text = transcript.toolInputs[toolUseId]?["plan"]?.string else { return }
@@ -610,6 +629,7 @@ final class SessionModel {
             tool: call.tool,
             input: transcript.toolInputs[toolUseId] ?? .null,
             output: transcript.toolOutputs[toolUseId],
+            pictures: (transcript.toolPictures[toolUseId] ?? []).map(pictureItem),
             state: call.state,
             startedAt: transcript.toolStarted[toolUseId],
             finishedAt: transcript.toolFinished[toolUseId],

@@ -2,10 +2,13 @@ import CCRemoteCore
 import SwiftUI
 
 /// One step of Claude's, all of it: how it went and when, what it ran or worked on, with a copy
-/// button, and what came out, the end first.
+/// button, and what came out, the end first: its pictures, then its text.
 struct StepSheet: View {
     let detail: ToolDetail
+    @Environment(SessionModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// A picture of the result, over the whole screen.
+    @State private var shownPicture: PictureKey?
     @State private var showsAllOutput = false
     @State private var copied = false
 
@@ -18,6 +21,7 @@ struct StepSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     statusRow
                     inputCard
+                    pictures
                     output
                 }
                 .padding(.horizontal, 20)
@@ -41,6 +45,9 @@ struct StepSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .fullScreenCover(item: $shownPicture) { key in
+            PictureViewer(key: key, host: model.pictureHost)
+        }
     }
 
     private var kind: ToolSummary.Kind { ToolSummary.kind(of: detail.tool) }
@@ -173,6 +180,30 @@ struct StepSheet: View {
     }
 
     // MARK: What came out
+
+    /// A screenshot, a picture read: whole, at their proportions; a tap opens one to zoom.
+    @ViewBuilder
+    private var pictures: some View {
+        if !detail.pictures.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(detail.pictures.count == 1 ? "Картинка" : "Картинки")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.ink)
+                ForEach(detail.pictures) { picture in
+                    Button { shownPicture = picture.key } label: {
+                        // At its own proportions, room kept before it loads.
+                        PictureView(key: picture.key, host: model.pictureHost)
+                            .aspectRatio(picture.aspect ?? 4 / 3, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: 18, style: .continuous))
+                            .frame(maxWidth: .infinity, maxHeight: 520)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Открыть на весь экран")
+                }
+            }
+        }
+    }
 
     @ViewBuilder
     private var output: some View {

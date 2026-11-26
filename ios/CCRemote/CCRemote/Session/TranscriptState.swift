@@ -15,6 +15,8 @@ struct TranscriptState: Sendable {
     private(set) var toolMessageIndex: [String: Int] = [:]
     private(set) var toolInputs: [String: JSONValue] = [:]
     private(set) var toolOutputs: [String: String] = [:]
+    /// The pictures of each tool's result: a screenshot, a picture it read.
+    private(set) var toolPictures: [String: [LinePicture]] = [:]
     /// What each edit changed, numbered, as its result tells it.
     private(set) var toolHunks: [String: [FileEdit.Hunk]] = [:]
     /// When each call started and ended, as the transcript dates them.
@@ -152,7 +154,7 @@ struct TranscriptState: Sendable {
         for (offset, piece) in pieces.enumerated() {
             let id = "\(line).\(offset)"
             switch piece {
-            case .userText(let text):
+            case .userText(let text, let pictures):
                 openGroupIndex = nil
                 // Said: the box's question is answered, by a button of its or otherwise.
                 nextStep = nil
@@ -160,7 +162,8 @@ struct TranscriptState: Sendable {
                     // Our own message reached Claude: mark it rather than show a second copy.
                     setUserState(.delivered, at: pendingOutgoing.remove(at: pending).index)
                 } else {
-                    messages.append(.custom(id: id, .outgoing, UserMessage(text: text, state: .delivered), date: date))
+                    let pictures = pictures.map { LinePicture(line: line, place: $0) }
+                    messages.append(.custom(id: id, .outgoing, UserMessage(text: text, state: .delivered, pictures: pictures), date: date))
                 }
                 awaitingClaude = true
                 replyStarted = false
@@ -222,7 +225,10 @@ struct TranscriptState: Sendable {
                 currentToolId = toolUseId
                 awaitingClaude = true
                 startReply(thinking: false)
-            case .toolResult(let toolUseId, let isError, let output, let hunks):
+            case .toolResult(let toolUseId, let isError, let output, let hunks, let pictures):
+                if !pictures.isEmpty {
+                    toolPictures[toolUseId] = pictures.map { LinePicture(line: line, place: $0) }
+                }
                 replyStarted = false
                 runningAgents.remove(toolUseId)
                 if let task = background.firstIndex(where: { $0.id == toolUseId }) {

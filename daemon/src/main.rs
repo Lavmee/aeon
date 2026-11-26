@@ -5,6 +5,7 @@ mod changes;
 mod commands;
 mod desktop;
 mod ending;
+mod images;
 mod index;
 mod light;
 mod limits;

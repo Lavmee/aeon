@@ -95,6 +95,10 @@ struct SessionChatView: View {
         }
         .sheet(item: $model.selectedTool) { detail in
             StepSheet(detail: detail)
+                .environment(model)
+        }
+        .fullScreenCover(item: $model.shownPicture) { key in
+            PictureViewer(key: key, host: model.pictureHost)
         }
         .sheet(item: $model.shownPlan) { plan in
             PlanSheet(plan: plan)

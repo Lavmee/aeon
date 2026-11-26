@@ -59,6 +59,10 @@ enum TranscriptParser {
             let hunks = results == 1 ? result?["structuredPatch"].flatMap(FileEdit.hunks(patch:)) : nil
             var pieces: [TranscriptPiece] = []
             var texts: [String] = []
+            // Numbered as the Mac numbers them to send one: the blocks in order, a tool result's
+            // own where the result is.
+            var nextPicture = 0
+            var pictures: [PicturePlace] = []
             for block in blocks {
                 switch block["type"]?.string {
                 case "text":
@@ -72,27 +76,38 @@ enum TranscriptParser {
                         texts.append(text)
                     }
                 case "image":
-                    texts.append("🖼 Изображение")
+                    pictures.append(picture(block, index: nextPicture))
+                    nextPicture += 1
                 case "tool_result":
+                    let own = block["content"]?.array?.filter { $0["type"]?.string == "image" } ?? []
+                    let resultPictures = own.enumerated().map { picture($0.element, index: nextPicture + $0.offset) }
+                    nextPicture += own.count
                     if let id = block["tool_use_id"]?.string {
                         pieces.append(.toolResult(
                             toolUseId: id,
                             isError: block["is_error"]?.bool == true,
                             output: resultText(block["content"]),
-                            hunks: hunks
+                            hunks: hunks,
+                            pictures: resultPictures
                         ))
                     }
                 default:
                     break
                 }
             }
-            if !texts.isEmpty {
-                pieces.insert(.userText(texts.joined(separator: "\n\n")), at: 0)
+            if !texts.isEmpty || !pictures.isEmpty {
+                pieces.insert(.userText(texts.joined(separator: "\n\n"), pictures: pictures), at: 0)
             }
             return pieces
         default:
             return []
         }
+    }
+
+    /// A picture block's place, with the size the Mac left in it when it took the bytes out.
+    private static func picture(_ block: JSONValue, index: Int) -> PicturePlace {
+        let source = block["source"]
+        return PicturePlace(index: index, width: source?["width"]?.number.map(Int.init), height: source?["height"]?.number.map(Int.init))
     }
 
     private static func assistantPieces(_ content: JSONValue?) -> [TranscriptPiece] {

@@ -18,9 +18,11 @@ public enum Request: Encodable, Sendable {
     case setPush(PushTarget?)
     /// A push to this phone, to show that pushes reach it.
     case testPush
+    /// One picture with its bytes: transcript lines come without them.
+    case image(ImageSource)
 
     private enum CodingKeys: String, CodingKey {
-        case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data, target
+        case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data, target, source
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -79,6 +81,9 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(target, forKey: .target)
         case .testPush:
             try container.encode("test_push", forKey: .type)
+        case .image(let source):
+            try container.encode("image", forKey: .type)
+            try container.encode(source, forKey: .source)
         }
     }
 }

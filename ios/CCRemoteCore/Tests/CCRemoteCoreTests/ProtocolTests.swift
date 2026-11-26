@@ -145,6 +145,25 @@ struct ProtocolTests {
         #expect(test["type"] as? String == "test_push")
     }
 
+    @Test func asksForPictures() throws {
+        let line = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.image(.line(sessionId: "s", line: 42, index: 1)))) as? [String: Any])
+        #expect(line["type"] as? String == "image")
+        let source = try #require(line["source"] as? [String: Any])
+        #expect(source["kind"] as? String == "line")
+        #expect(source["session_id"] as? String == "s")
+        #expect(source["line"] as? Int == 42)
+        #expect(source["index"] as? Int == 1)
+        let upload = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.image(.upload(path: "/u/a.jpg")))) as? [String: Any])
+        #expect((upload["source"] as? [String: Any])?["path"] as? String == "/u/a.jpg")
+
+        let reply = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"image","media_type":"image/png","data":"AAEC"}"#.utf8))
+        guard case .image(let mediaType, let data) = reply else { Issue.record("image"); return }
+        #expect(mediaType == "image/png")
+        #expect(data == Data([0, 1, 2]))
+    }
+
     @Test func readsEntriesStraightFromTheFrame() throws {
         let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
         guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }

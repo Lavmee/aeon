@@ -16,6 +16,9 @@
 //! `SetPush` gives the daemon where to send this phone's push notifications: a session
 //! on the Mac that waits for a decision while nobody uses the Mac.
 //!
+//! Transcript lines reach a phone without their pictures' bytes; `Image` gives one picture
+//! when the phone shows it: of a line, by its place there, or a file a phone sent.
+//!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `cc-remote` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
@@ -109,6 +112,20 @@ pub enum Request {
     /// Sends this phone a push to show that they reach it. Answered with `Done`, or `Error` with
     /// why not: no key on the Mac, no token from this phone, APNs refused.
     TestPush,
+    /// One picture with its bytes. Answered with `Image`, or `Error` when there is none there.
+    Image { source: ImageSource },
+}
+
+/// Where a picture a phone asks for is.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImageSource {
+    /// The `index`-th picture of line `line` of the session's transcript, numbered as
+    /// `Subscribe` and `History` number lines. Pictures are counted from 0 in the message's
+    /// blocks in order, a tool result's own blocks where the result is.
+    Line { session_id: String, line: u64, index: u32 },
+    /// A file a phone sent (`Uploaded`), while the Mac keeps it.
+    Upload { path: String },
 }
 
 /// A phone's address at Apple's push service (APNs), as its app registered it.
@@ -303,6 +320,11 @@ pub enum Response {
     /// The slash commands of `Request::ListCommands`, in the order Claude Code lists them.
     Commands {
         commands: Vec<SlashCommand>,
+    },
+    /// The picture of `Request::Image`: its type (`image/png`) and its bytes, base64.
+    Image {
+        media_type: String,
+        data: String,
     },
     Error {
         message: String,
@@ -650,6 +672,19 @@ mod tests {
         assert!(matches!(old, Request::SetPush { target: Some(PushTarget { finished: None, sandbox: false, .. }) }));
         let off: Request = serde_json::from_str(r#"{"type":"set_push"}"#).unwrap();
         assert!(matches!(off, Request::SetPush { target: None }));
+    }
+
+    #[test]
+    fn image_json_shape() {
+        let line = Request::Image { source: ImageSource::Line { session_id: "s".into(), line: 42, index: 1 } };
+        assert_eq!(
+            serde_json::to_value(&line).unwrap(),
+            serde_json::json!({"type": "image", "source": {"kind": "line", "session_id": "s", "line": 42, "index": 1}})
+        );
+        let upload: Request = serde_json::from_str(r#"{"type":"image","source":{"kind":"upload","path":"/u/a.jpg"}}"#).unwrap();
+        assert!(matches!(upload, Request::Image { source: ImageSource::Upload { path } } if path == "/u/a.jpg"));
+        let reply = Response::Image { media_type: "image/png".into(), data: "AAEC".into() };
+        assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"type":"image","media_type":"image/png","data":"AAEC"}"#);
     }
 
     #[test]
