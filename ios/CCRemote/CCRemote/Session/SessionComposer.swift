@@ -32,6 +32,10 @@ struct SessionComposer: View {
                         RunStatusBar(model: model, now: context.date)
                     }
                 }
+                // Once the turn is over: the box comes before Claude's last words.
+                if let step = model.openNextStep, !isBusy {
+                    NextStepCard(step: step, canAnswer: model.canSend, onReply: { model.send($0) }, onClose: model.closeNextStep)
+                }
                 ComposerCard(placeholder: placeholder, text: $text, action: action,
                              onSend: send, onStop: model.interrupt, attachments: attachments, commands: model.commands) {
                     AttachButton(attachments: attachments)

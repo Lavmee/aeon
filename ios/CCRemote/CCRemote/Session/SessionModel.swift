@@ -73,6 +73,10 @@ final class SessionModel {
     private(set) var openPrompts: [PermissionRequest] = []
     /// The plan Claude last wrote, for the line over the composer.
     private(set) var plan: [PlanItem] = []
+    /// The question Claude's last turn ended with in the desktop app's next-step box.
+    private(set) var nextStep: NextStep?
+    /// The box answered from here or closed: it goes before the transcript says so.
+    private var setAsideNextStep: String?
     /// Commands left running and agents, for the session's panel.
     private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, for the chip over the chat.
@@ -553,6 +557,7 @@ final class SessionModel {
         if replyStarted != transcript.replyStarted { replyStarted = transcript.replyStarted }
         if thinksFirst != transcript.thinksFirst { thinksFirst = transcript.thinksFirst }
         if plan != transcript.plan { plan = transcript.plan }
+        if nextStep != transcript.nextStep { nextStep = transcript.nextStep }
         if background != transcript.background { background = transcript.background }
         if diffTotal != transcript.diffTotal { diffTotal = transcript.diffTotal }
         if contextTokens != transcript.contextTokens { contextTokens = transcript.contextTokens }
@@ -641,6 +646,8 @@ final class SessionModel {
     func send(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        // Whatever is said answers the box's question, as on the Mac.
+        setAsideNextStep = nextStep?.id
         if isOffline {
             // Written while the Mac is away: it goes when it is back.
             let message = ChatMessage.custom(.outgoing, UserMessage(text: text, state: .queued), date: .now)
@@ -652,6 +659,16 @@ final class SessionModel {
         let index = transcript.append(message)
         transcript.pendingOutgoing.append((index, text))
         Task { await deliver(text, id: message.id) }
+    }
+
+    /// The box's question as the card over the field shows it: none once answered or closed here.
+    var openNextStep: NextStep? {
+        nextStep.flatMap { $0.id == setAsideNextStep ? nil : $0 }
+    }
+
+    /// Closes the card; the question stays answerable in the field.
+    func closeNextStep() {
+        setAsideNextStep = nextStep?.id
     }
 
     /// "Отправить снова": now, or once the Mac is back.

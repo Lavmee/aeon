@@ -41,6 +41,9 @@ struct TranscriptState: Sendable {
     private var runningAgents: Set<String> = []
     /// The plan Claude last wrote with TodoWrite, or its task list in the desktop app.
     private(set) var plan: [PlanItem] = []
+    /// The question Claude's last turn ended with in the desktop app's next-step box, until
+    /// something is said in the session.
+    private(set) var nextStep: NextStep?
     /// What Claude set going beside the chat: commands left running, agents. In the order started.
     private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, together.
@@ -151,6 +154,8 @@ struct TranscriptState: Sendable {
             switch piece {
             case .userText(let text):
                 openGroupIndex = nil
+                // Said: the box's question is answered, by a button of its or otherwise.
+                nextStep = nil
                 if let pending = pendingOutgoing.firstIndex(where: { $0.text == text }) {
                     // Our own message reached Claude: mark it rather than show a second copy.
                     setUserState(.delivered, at: pendingOutgoing.remove(at: pending).index)
@@ -171,12 +176,14 @@ struct TranscriptState: Sendable {
                 think(text, seconds: seconds, id: id, date: date)
                 awaitingClaude = true
                 startReply(thinking: true)
-            case .toolUse(_, let name, let input) where ToolSummary.isHidden(name):
-                // The desktop app's own task list and next-step box: the plan, not a step.
+            case .toolUse(let toolUseId, let name, let input) where ToolSummary.isHidden(name):
+                // The desktop app's own task list and next-step box: the plan and the card over the
+                // field, not steps.
                 if name == ToolSummary.taskListTool {
                     plan = Self.plan(plan, updatedWith: input)
                 } else if name == ToolSummary.wrapUpTool {
                     plan = plan.map { $0.with(.done) }
+                    nextStep = NextStep(id: toolUseId, input: input)
                 }
                 awaitingClaude = true
                 startReply(thinking: false)
