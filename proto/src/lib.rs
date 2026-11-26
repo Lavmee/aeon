@@ -10,6 +10,9 @@
 //! A `Subscribe` stream of any session also says what Claude's requests carry
 //! besides the conversation (`ContextBase`), as the transcript records it.
 //!
+//! `ListCommands` gives the slash commands a session in a folder can run, for the
+//! phone's composer: a message that starts with `/name` runs that command.
+//!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `cc-remote` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
@@ -91,6 +94,10 @@ pub enum Request {
         /// The bytes, base64; at most `MAX_UPLOAD_BYTES` of them.
         data: String,
     },
+    /// The slash commands a session in `cwd` can run from a phone, as Claude Code on the Mac
+    /// last listed them for that folder (or for another, when it hasn't yet). Answered with
+    /// `Commands`; an empty list when none was seen yet.
+    ListCommands { cwd: String },
 }
 
 /// What a phone can do to a session open on the Mac (`Request::Desktop`).
@@ -264,6 +271,10 @@ pub enum Response {
     Uploaded {
         path: String,
     },
+    /// The slash commands of `Request::ListCommands`, in the order Claude Code lists them.
+    Commands {
+        commands: Vec<SlashCommand>,
+    },
     Error {
         message: String,
     },
@@ -312,6 +323,18 @@ pub struct SessionInfo {
     /// there, from 0, as the person arranged them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<u32>,
+}
+
+/// A slash command a phone can run: a message `/name args`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SlashCommand {
+    /// Without the slash: `compact`, `code-review`, `engineering:debug`.
+    pub name: String,
+    /// The line Claude Code's menu shows for it.
+    pub description: String,
+    /// What it takes after the name, as the command says it: `[file]`, `<pr>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_hint: Option<String>,
 }
 
 /// What fills a context window, in tokens, as `/context` estimates it.
@@ -557,6 +580,25 @@ mod tests {
         assert_eq!(compacted, r#"{"type":"compacted"}"#);
         let base = serde_json::to_string(&Response::ContextBase { system: 12_000, tools: 43_000 }).unwrap();
         assert_eq!(base, r#"{"type":"context_base","system":12000,"tools":43000}"#);
+    }
+
+    #[test]
+    fn commands_json_shape() {
+        let req: Request = serde_json::from_str(r#"{"type":"list_commands","cwd":"/Users/me/app"}"#).unwrap();
+        assert!(matches!(req, Request::ListCommands { cwd } if cwd == "/Users/me/app"));
+        let reply = Response::Commands {
+            commands: vec![
+                SlashCommand { name: "compact".into(), description: "Clear history".into(), argument_hint: None },
+                SlashCommand { name: "review".into(), description: "Review a PR".into(), argument_hint: Some("<pr>".into()) },
+            ],
+        };
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            serde_json::json!({"type": "commands", "commands": [
+                {"name": "compact", "description": "Clear history"},
+                {"name": "review", "description": "Review a PR", "argument_hint": "<pr>"},
+            ]})
+        );
     }
 
     #[test]

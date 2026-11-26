@@ -53,6 +53,8 @@ let lastAsk: { tool: string; toolUseId: string } | undefined
 let uploads: string | undefined
 /** Polls in a row the daemon didn't answer. */
 let failures = 0
+/** The slash commands as the daemon last heard them, to tell it only of a change. */
+let reportedCommands: string | undefined
 
 async function call<T>(
   $: EngineInterface,
@@ -118,7 +120,7 @@ async function poll($: EngineInterface): Promise<void> {
       if (command.kind === 'message') {
         $.ui.toast('📱 Сообщение с телефона')
         // Not awaited: it resolves only once the turn starts, and polling must go on.
-        void $.prompt.submit({ text: command.text, asUser: true }).catch(() => undefined)
+        void submit($, command.text)
       } else if (command.kind === 'compact') {
         // Not awaited either: a compaction takes a minute.
         void compact($)
@@ -137,6 +139,45 @@ async function poll($: EngineInterface): Promise<void> {
   $.clock.after(Math.max(1, wait), () => {
     void poll($)
   })
+}
+
+/**
+ * Submits a phone's message as if typed here: `/name args` runs that slash command, as the prompt
+ * box would, when the session has one of that name; anything else is a prompt.
+ */
+async function submit($: EngineInterface, text: string): Promise<void> {
+  const slash = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  if (slash !== null) {
+    const [, name = '', args = ''] = slash
+    const commands = await $.command.list().catch(() => [])
+    if (commands.some(c => c.name === name)) {
+      $.ui.toast(`📱 /${name} с телефона`)
+      await $.command.run({ command: name, args }).catch(() => undefined)
+      return
+    }
+  }
+  await $.prompt.submit({ text, asUser: true }).catch(() => undefined)
+}
+
+/**
+ * Tells the daemon the slash commands this session has, for the phone's composer, when they
+ * changed since it last heard: a plugin or a skill came or went. Not awaited by anyone.
+ */
+async function reportCommands($: EngineInterface): Promise<void> {
+  if (socket === undefined || sessionId === '') {
+    return
+  }
+  try {
+    const commands = (await $.command.list()).map(c => ({ name: c.name, description: c.description, builtin: c.source === 'builtin' }))
+    const json = JSON.stringify(commands)
+    if (json === reportedCommands) {
+      return
+    }
+    await call($, '/v1/commands', { session: sessionId, cwd, commands })
+    reportedCommands = json
+  } catch {
+    // The phone goes on with the list it has.
+  }
 }
 
 /** The subscription's limit windows as the session read them, in the daemon's words. */
@@ -234,6 +275,7 @@ async function activate($: EngineInterface): Promise<void> {
     .then(usage => reportLimits($, usage.rateLimits))
     .catch(() => undefined)
   void reportContext($)
+  void reportCommands($)
 }
 
 export const register: Register = on => {
@@ -284,6 +326,7 @@ export const register: Register = on => {
       busy = false
       turnId = undefined
       void report($, 'turn_complete')
+      void reportCommands($)
     }
     return completed
   })

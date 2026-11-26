@@ -52,6 +52,7 @@ enum TranscriptParser {
             if text.hasPrefix("[Request interrupted") { return [.notice("Прервано")] }
             // Older transcripts don't say where a turn came from.
             if isTaskNotification(text) { return taskPieces(text) }
+            if isCommandOutput(text) { return commandOutput(text).map { [.notice($0)] } ?? [] }
             return visibleText(text).map { [.userText($0)] } ?? []
         case .array(let blocks):
             let results = blocks.filter { $0["type"]?.string == "tool_result" }.count
@@ -65,6 +66,8 @@ enum TranscriptParser {
                         pieces.append(.notice("Прервано"))
                     } else if let text = block["text"]?.string, isTaskNotification(text) {
                         pieces += taskPieces(text)
+                    } else if let text = block["text"]?.string, isCommandOutput(text) {
+                        if let output = commandOutput(text) { pieces.append(.notice(output)) }
                     } else if let text = block["text"]?.string.flatMap(visibleText) {
                         texts.append(text)
                     }
@@ -119,10 +122,11 @@ enum TranscriptParser {
         "<system-reminder", "<command-", "<local-command-", "<user-memory-input", "<bash-", "Caveat: The messages below",
     ]
 
-    /// Text a person typed; `nil` for wrappers such as `<system-reminder>` or `<command-name>`.
-    /// What was pasted shows without the `<pasted_content>` marks around it.
+    /// Text a person typed; `nil` for wrappers such as `<system-reminder>`. A slash command shows
+    /// as it was typed. What was pasted shows without the `<pasted_content>` marks around it.
     private static func visibleText(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("<command-"), let command = commandLine(trimmed) { return command }
         guard !trimmed.isEmpty, !hiddenPrefixes.contains(where: trimmed.hasPrefix) else { return nil }
         guard trimmed.contains("<pasted_content") else { return trimmed }
         let unwrapped = trimmed.replacing(/<\/?pasted_content[^>]*>/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -147,6 +151,33 @@ enum TranscriptParser {
     /// `Отчёт агента «general-purpose»`, or another session's message.
     private static func peerNotice(_ origin: JSONValue?) -> String {
         origin?["name"]?.string.map { "Отчёт агента «\($0)»" } ?? "Сообщение от другой сессии"
+    }
+
+    /// A slash command as it was typed, `/review 12`, from what Claude Code records of it:
+    /// `<command-name>/review</command-name>`, its `<command-args>` and its `<command-message>`.
+    private static func commandLine(_ text: String) -> String? {
+        guard let name = tag("command-name", in: text), !name.isEmpty else { return nil }
+        let line = name.hasPrefix("/") ? name : "/\(name)"
+        guard let args = tag("command-args", in: text), !args.isEmpty else { return line }
+        return "\(line) \(args)"
+    }
+
+    /// What a command of Claude Code's own printed: `<local-command-stdout>`.
+    private static func isCommandOutput(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("<local-command-stdout>") || trimmed.hasPrefix("<local-command-stderr>")
+    }
+
+    /// That output as a quiet line (`Set model to claude-opus-5-5`), without the terminal's colors
+    /// and code marks. None when it is empty, or for a compaction, which has a line of its own.
+    private static func commandOutput(_ text: String) -> String? {
+        let output = tag("local-command-stdout", in: text) ?? tag("local-command-stderr", in: text) ?? ""
+        let plain = output
+            .replacing(/\u{1B}\[[0-9;]*[A-Za-z]/, with: "")
+            .replacing("`", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !plain.isEmpty, !plain.hasPrefix("Compacted") else { return nil }
+        return plain
     }
 
     private static func isTaskNotification(_ text: String) -> Bool {

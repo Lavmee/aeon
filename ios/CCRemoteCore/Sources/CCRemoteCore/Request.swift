@@ -12,6 +12,8 @@ public enum Request: Encodable, Sendable {
     case desktop(sessionId: String, action: DesktopAction)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
+    /// The slash commands a session in `cwd` can run.
+    case listCommands(cwd: String)
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data
@@ -65,6 +67,9 @@ public enum Request: Encodable, Sendable {
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encode(data.base64EncodedString(), forKey: .data)
+        case .listCommands(let cwd):
+            try container.encode("list_commands", forKey: .type)
+            try container.encode(cwd, forKey: .cwd)
         }
     }
 }

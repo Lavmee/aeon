@@ -149,6 +149,20 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// The slash commands a session in `cwd` can run, as Claude Code on the Mac last listed them;
+    /// none from a Mac that hasn't seen any yet, and from an older one that doesn't tell.
+    public func commands(cwd: String) async throws -> [SlashCommand] {
+        let stream = try await open(.listCommands(cwd: cwd))
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .commands(let commands): return commands
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: return []
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
     /// Starts Claude Code on the Mac. Read `RunChannel.events()` until it ends.
     public func run(_ request: RunRequest) async throws -> RunChannel {
         RunChannel(stream: try await open(.run(request)))

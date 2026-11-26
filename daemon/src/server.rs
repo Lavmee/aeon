@@ -16,6 +16,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::changes::Changes;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
 use crate::index::Index;
+use crate::commands::Commands;
 use crate::limits::Limits;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
 use crate::sessions::{self, Tail};
@@ -52,6 +53,8 @@ pub struct Daemon {
     pub sidebar: Arc<Sidebar>,
     /// The subscription's limits as Claude last saw them.
     pub limits: Arc<Limits>,
+    /// The slash commands Claude Code last listed in each folder.
+    pub commands: Arc<Commands>,
 }
 
 #[derive(Clone, Debug)]
@@ -217,6 +220,7 @@ async fn dispatch(
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
         }
+        Request::ListCommands { cwd } => write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await,
         Request::Run { session_id, cwd, prompt, permission_mode, model, thinking } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
@@ -257,6 +261,7 @@ async fn dispatch(
                 cwd,
                 read_dirs: vec![uploads::dir(daemon.store.home())],
                 limits: daemon.limits.clone(),
+                commands: daemon.commands.clone(),
                 session_id,
                 new_session,
                 prompt,
@@ -578,6 +583,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Run { .. } => "run",
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
+        Request::ListCommands { .. } => "list_commands",
     }
 }
 

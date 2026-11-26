@@ -24,6 +24,8 @@ pub struct RunSpec {
     pub read_dirs: Vec<PathBuf>,
     /// Where the subscription's limits Claude reports go.
     pub limits: std::sync::Arc<crate::limits::Limits>,
+    /// Where the slash commands Claude lists go, for phones' composers.
+    pub commands: std::sync::Arc<crate::commands::Commands>,
     /// Resume this session, or create it with this id when `new_session`.
     pub session_id: String,
     pub new_session: bool,
@@ -175,7 +177,15 @@ where
                             None
                         }
                     }
-                    Some("control_response") => None,
+                    // The answer to `initialize` lists the slash commands this folder has.
+                    Some("control_response") => {
+                        spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
+                        None
+                    }
+                    Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => {
+                        spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
+                        None
+                    }
                     Some("rate_limit_event") => {
                         spec.limits.observe_run_event(&msg);
                         Some(Response::Claude { event: msg })

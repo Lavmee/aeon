@@ -12,9 +12,9 @@ enum ComposerAction: Equatable {
 }
 
 /// The composer: a gray card with the files to go, the field, and under it the plus and what the
-/// run starts with on the left and the round button on the right. Opaque, not glass: SwiftUI's
-/// glass over the history has the chat scroll at about 45 frames a second instead of 120
-/// (ForeskoChatSDK's README).
+/// run starts with on the left and the round button on the right; over it, while a slash
+/// command's name is written, the session's commands. Opaque, not glass: SwiftUI's glass over the
+/// history has the chat scroll at about 45 frames a second instead of 120 (ForeskoChatSDK's README).
 struct ComposerCard<Leading: View>: View {
     let placeholder: String
     @Binding var text: String
@@ -23,10 +23,27 @@ struct ComposerCard<Leading: View>: View {
     var onStop: () -> Void = {}
     /// The files of the next message, over the field.
     var attachments: ComposerAttachments?
+    /// What the session can run as `/name`, for the menu over the card.
+    var commands: [SlashCommand] = []
     @ViewBuilder let leading: Leading
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        VStack(spacing: 8) {
+            if isFocused, let query = SlashQuery.name(in: text) {
+                let matches = SlashQuery.matches(query, in: commands)
+                if !matches.isEmpty {
+                    SlashCommandMenu(commands: matches, query: query) { command in
+                        // Its arguments follow; the menu goes once the space is there.
+                        text = "/\(command.name) "
+                    }
+                }
+            }
+            card
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let attachments, !attachments.isEmpty {
                 AttachmentStrip(attachments: attachments)

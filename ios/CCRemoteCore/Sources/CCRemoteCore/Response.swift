@@ -35,12 +35,14 @@ public enum Response: Decodable, Sendable {
     case done
     /// Where an `upload` put the file on the Mac.
     case uploaded(path: String)
+    /// The slash commands of a `list_commands`, in Claude Code's order.
+    case commands([SlashCommand])
     case error(message: String)
     /// A frame type this version of the app does not know.
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed
+        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands
         case tokens, window, parts, error, system, tools
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
@@ -119,6 +121,8 @@ public enum Response: Decodable, Sendable {
             self = .done
         case "uploaded":
             self = .uploaded(path: try c.decode(String.self, forKey: .path))
+        case "commands":
+            self = .commands(try c.decode([SlashCommand].self, forKey: .commands))
         case "error":
             self = .error(message: try c.decode(String.self, forKey: .message))
         default:

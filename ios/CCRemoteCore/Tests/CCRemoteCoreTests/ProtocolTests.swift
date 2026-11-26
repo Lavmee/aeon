@@ -114,6 +114,21 @@ struct ProtocolTests {
         guard case .uploaded("/u/a.png") = reply else { Issue.record("uploaded"); return }
     }
 
+    @Test func listsSlashCommands() throws {
+        let request = try JSONEncoder().encode(Request.listCommands(cwd: "/Users/me/app"))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "list_commands")
+        #expect(object["cwd"] as? String == "/Users/me/app")
+        let frame = #"{"type":"commands","commands":[{"name":"compact","description":"Clear history"},{"name":"review","description":"Review a PR","argument_hint":"<pr>"}]}"#
+        guard case .commands(let commands) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("commands"); return
+        }
+        #expect(commands == [
+            SlashCommand(name: "compact", description: "Clear history"),
+            SlashCommand(name: "review", description: "Review a PR", argumentHint: "<pr>"),
+        ])
+    }
+
     @Test func readsEntriesStraightFromTheFrame() throws {
         let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
         guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }

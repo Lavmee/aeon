@@ -33,7 +33,7 @@ struct SessionComposer: View {
                     }
                 }
                 ComposerCard(placeholder: placeholder, text: $text, action: action,
-                             onSend: send, onStop: model.interrupt, attachments: attachments) {
+                             onSend: send, onStop: model.interrupt, attachments: attachments, commands: model.commands) {
                     AttachButton(attachments: attachments)
                     if let desktop = model.desktop {
                         Text(desktop.surface == "terminal" ? "Открыта в терминале — его настройки" : "Открыта на Mac — его настройки")

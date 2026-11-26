@@ -12,6 +12,7 @@
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id}` | `{decision, message}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
+//! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |
 //!
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
@@ -44,6 +45,7 @@ use serde_json::{Value, json};
 use tokio::net::UnixListener;
 use tokio::sync::{Notify, broadcast, oneshot};
 
+use crate::commands::Commands;
 use crate::limits::Limits;
 use crate::store::now_ms;
 
@@ -531,6 +533,13 @@ struct ContextBody {
     context: ContextUsage,
 }
 
+/// What a session on the Mac can run: `$.command.list()`.
+#[derive(Deserialize)]
+struct CommandsBody {
+    cwd: String,
+    commands: Vec<crate::commands::Command>,
+}
+
 #[derive(Deserialize)]
 struct PermissionBody {
     session: String,
@@ -542,7 +551,7 @@ struct PermissionBody {
 
 // MARK: HTTP over the Unix socket
 
-pub async fn serve(desktop: Arc<Desktop>, limits: Arc<Limits>, path: PathBuf) -> Result<()> {
+pub async fn serve(desktop: Arc<Desktop>, limits: Arc<Limits>, commands: Arc<Commands>, path: PathBuf) -> Result<()> {
     // Only this daemon (it holds the home's lock) uses this path: a file there is stale.
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path).with_context(|| format!("binding {}", path.display()))?;
@@ -572,8 +581,9 @@ pub async fn serve(desktop: Arc<Desktop>, limits: Arc<Limits>, path: PathBuf) ->
         }
         let desktop = desktop.clone();
         let limits = limits.clone();
+        let commands = commands.clone();
         tokio::spawn(async move {
-            let service = service_fn(move |req| handle(desktop.clone(), limits.clone(), req));
+            let service = service_fn(move |req| handle(desktop.clone(), limits.clone(), commands.clone(), req));
             if let Err(e) = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await {
                 tracing::debug!("bridge connection: {e:#}");
             }
@@ -581,7 +591,12 @@ pub async fn serve(desktop: Arc<Desktop>, limits: Arc<Limits>, path: PathBuf) ->
     }
 }
 
-async fn handle(desktop: Arc<Desktop>, limits: Arc<Limits>, req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
+async fn handle(
+    desktop: Arc<Desktop>,
+    limits: Arc<Limits>,
+    commands: Arc<Commands>,
+    req: Request<Incoming>,
+) -> Result<Response<Full<Bytes>>, Infallible> {
     if req.method() != Method::POST {
         return Ok(reply(StatusCode::METHOD_NOT_ALLOWED, json!({ "error": "POST only" })));
     }
@@ -605,6 +620,10 @@ async fn handle(desktop: Arc<Desktop>, limits: Arc<Limits>, req: Request<Incomin
         }),
         "/v1/context" => parse(&body).map(|b| {
             desktop.measure(b);
+            json!({})
+        }),
+        "/v1/commands" => parse::<CommandsBody>(&body).map(|b| {
+            commands.observe(&b.cwd, b.commands);
             json!({})
         }),
         "/v1/permission" => match parse::<PermissionBody>(&body) {

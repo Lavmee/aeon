@@ -414,6 +414,9 @@ final class SessionModel {
                 isLoaded = true
                 streamError = nil
                 isReconnecting = false
+                if let cwd {
+                    Task { await CommandCatalog.shared.refresh(hostId: hostId, cwd: cwd, host: host) }
+                }
                 await sendQueued()
             case .desktop(let presence):
                 setDesktop(presence)
@@ -629,6 +632,9 @@ final class SessionModel {
 
     /// Every edit of the session that went through, for the changes screen.
     var edits: [FileEdit] { transcript.edits }
+
+    /// The slash commands the composer offers: those of the session's folder.
+    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd) }
 
     // MARK: Sending, and the queue for when the Mac is away
 

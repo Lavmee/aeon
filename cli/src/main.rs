@@ -62,6 +62,8 @@ enum Command {
     /// Put a file on the Mac, as the phone's + does, and print where it went; a message names it
     /// on a line of its own as `[Attached: <path>]`.
     Upload { file: PathBuf },
+    /// The slash commands a session in a folder can run from a phone, as its composer lists them.
+    Commands { cwd: String },
     /// Send a prompt: resume a session, or start a new one in --cwd.
     Run {
         prompt: String,
@@ -224,6 +226,21 @@ async fn main() -> Result<()> {
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Uploaded { path }) => println!("[Attached: {path}]"),
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Commands { cwd } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListCommands { cwd }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Commands { commands }) => {
+                    for c in commands {
+                        let hint = c.argument_hint.map(|h| format!(" {h}")).unwrap_or_default();
+                        println!("/{}{hint}  {}", c.name, c.description);
+                    }
+                }
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),
             }

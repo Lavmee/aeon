@@ -47,6 +47,7 @@ struct NewSessionScreen: View {
                     .frame(minHeight: 28)
                 }
                 NewSessionField(folderName: folder.map { URL(fileURLWithPath: $0).lastPathComponent }, isStarting: isStarting,
+                                commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder) } ?? [],
                                 mode: $mode, claudeModel: $claudeModel, thinking: $thinking, start: start)
             }
             .composerBackdrop()
@@ -87,6 +88,11 @@ struct NewSessionScreen: View {
         .onChange(of: model.recentFolders.first) { _, recent in
             if folder == nil { folder = recent }
         }
+        // The folder's own commands, for the composer's menu.
+        .task(id: folder) {
+            guard let folder, let hostId = model.currentHostId, let host = model.remote else { return }
+            await CommandCatalog.shared.refresh(hostId: hostId, cwd: folder, host: host)
+        }
     }
 
     private func start(_ message: String) {
@@ -116,6 +122,8 @@ struct NewSessionScreen: View {
 private struct NewSessionField: View {
     let folderName: String?
     let isStarting: Bool
+    /// What a session in the folder can run as `/name`.
+    let commands: [SlashCommand]
     @Binding var mode: PermissionMode
     @Binding var claudeModel: ClaudeModel
     @Binding var thinking: Bool
@@ -133,7 +141,8 @@ private struct NewSessionField: View {
                 text = ""
                 attachments.clear()
             },
-            attachments: attachments
+            attachments: attachments,
+            commands: commands
         ) {
             AttachButton(attachments: attachments)
             RunSettingsButtons(mode: $mode, claudeModel: $claudeModel, thinking: $thinking, note: "Для этой сессии")

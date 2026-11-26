@@ -2,6 +2,7 @@
 //! over iroh (direct QUIC with hole punching, relay fallback, mDNS on the LAN).
 
 mod changes;
+mod commands;
 mod desktop;
 mod index;
 mod light;
@@ -138,6 +139,7 @@ async fn main() -> Result<()> {
 
             let projects_dir_for_changes = projects_dir.clone();
             let sidebar = Arc::new(sidebar::Sidebar::new(sidebar::Sidebar::default_root()));
+            let commands = Arc::new(commands::Commands::load(Some(store.home().join("commands.json"))));
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -152,6 +154,7 @@ async fn main() -> Result<()> {
                 limits: Default::default(),
                 changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),
                 sidebar,
+                commands,
             });
             // Where phones' files go; Claude is let read there before the first one comes.
             std::fs::create_dir_all(uploads::dir(daemon.store.home()))?;
@@ -159,11 +162,12 @@ async fn main() -> Result<()> {
             let bridge = daemon.store.home().join("bridge.sock");
             tokio::spawn({
                 let limits = daemon.limits.clone();
+                let commands = daemon.commands.clone();
                 let desktop = daemon.desktop.clone();
                 let bridge = bridge.clone();
                 async move {
                     // Without the bridge, phones still work; sessions open at the Mac just aren't reachable.
-                    if let Err(e) = desktop::serve(desktop, limits, bridge).await {
+                    if let Err(e) = desktop::serve(desktop, limits, commands, bridge).await {
                         tracing::error!("desktop bridge stopped: {e:#}");
                     }
                 }
