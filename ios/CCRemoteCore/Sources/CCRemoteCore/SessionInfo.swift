@@ -16,6 +16,9 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     public let desktop: DesktopPresence?
     /// When the turn Claude is in started, in ms since the epoch; none while idle.
     public let busySinceMs: UInt64?
+    /// The last turn ended in an error and nothing was said since: its kind, as Claude Code names
+    /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
+    public let lastError: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, project, cwd, title, running, entrypoint, desktop
@@ -24,6 +27,7 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
         case updatedAtMs = "updated_at_ms"
         case sizeBytes = "size_bytes"
         case busySinceMs = "busy_since_ms"
+        case lastError = "last_error"
     }
 
     /// When the turn Claude is in started.

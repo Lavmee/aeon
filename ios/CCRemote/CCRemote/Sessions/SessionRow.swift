@@ -1,9 +1,9 @@
 import CCRemoteCore
 import SwiftUI
 
-/// A session in the list: a mark when it needs you or runs, its title and when it last changed,
-/// and under them one line more: what it waits for or does, or what was last asked of it. In the
-/// drawer, the mark and the title alone, on one line.
+/// A session in the list: a mark when it needs you, runs or stopped with an error, its title and
+/// when it last changed, and under them one line more: what it waits for or does, or what was last
+/// asked of it. In the drawer, the mark and the title alone, on one line.
 struct SessionRow: View {
     let session: SessionInfo
     /// The drawer's: the mark says what the session waits for or does, the title which it is.
@@ -43,9 +43,16 @@ struct SessionRow: View {
         }
     }
 
-    /// It needs you, works, or has a message that didn't go: its title stands out.
+    /// It needs you, works, stopped with an error or has a message that didn't go: its title
+    /// stands out.
     private var isProminent: Bool {
-        attention != .none || unsent != nil
+        attention != .none || unsent != nil || failed
+    }
+
+    /// Its last turn ended in an error and nothing was said since. What it waits for or does now
+    /// comes first, and so does a message of yours that didn't go.
+    private var failed: Bool {
+        session.lastError != nil && attention == .none && unsent == nil && !ranWhenLost
     }
 
     private var fullRow: some View {
@@ -56,7 +63,7 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(Highlight.text(session.displayTitle, query))
-                        .font(.body.weight(attention == .none ? .regular : .medium))
+                        .font(.body.weight(isProminent ? .medium : .regular))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,6 +93,11 @@ struct SessionRow: View {
                 .fill(.danger)
                 .frame(width: 8, height: 8)
                 .accessibilityLabel("Сообщение не отправлено")
+        } else if failed {
+            Circle()
+                .fill(.danger)
+                .frame(width: 8, height: 8)
+                .accessibilityLabel("Остановилась с ошибкой")
         } else {
             mark
         }
@@ -173,6 +185,10 @@ struct SessionRow: View {
             }
             if ranWhenLost {
                 return Text("Работала, когда пропала связь")
+            }
+            if failed {
+                let rest = [showsFolder ? session.folderName : nil, place].compactMap { $0 }
+                return rest.reduce(Text("Остановилась с ошибкой").foregroundStyle(.dangerInk)) { Text("\($0) · \($1)") }
             }
             var parts: [String] = []
             if let prompt = session.lastPrompt, prompt != session.displayTitle {

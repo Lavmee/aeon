@@ -24,6 +24,9 @@ public enum Response: Decodable, Sendable {
     /// How full the session's context window is, as Claude on the Mac measured it (on a
     /// subscription).
     case context(ContextUsage)
+    /// What Claude's requests carry besides the conversation, as the transcript last recorded it
+    /// (on a subscription, of any session).
+    case contextBase(ContextBase)
     /// A `compact` asked of the Mac's Claude ended; `error` says why nothing was compacted.
     case compacted(error: String?)
     /// A permission request from a subscription is no longer waiting.
@@ -38,7 +41,7 @@ public enum Response: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed
-        case tokens, window, parts, error
+        case tokens, window, parts, error, system, tools
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
         case hostName = "host_name"
@@ -102,6 +105,11 @@ public enum Response: Decodable, Sendable {
                 tokens: try c.decodeIfPresent(Int.self, forKey: .tokens),
                 window: try c.decode(Int.self, forKey: .window),
                 parts: try c.decodeIfPresent(ContextParts.self, forKey: .parts)
+            ))
+        case "context_base":
+            self = .contextBase(ContextBase(
+                system: try c.decode(Int.self, forKey: .system),
+                tools: try c.decode(Int.self, forKey: .tools)
             ))
         case "compacted":
             self = .compacted(error: try c.decodeIfPresent(String.self, forKey: .error))

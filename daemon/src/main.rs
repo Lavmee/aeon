@@ -8,6 +8,7 @@ mod light;
 mod limits;
 mod run;
 mod server;
+mod shape;
 mod sessions;
 mod status;
 mod store;

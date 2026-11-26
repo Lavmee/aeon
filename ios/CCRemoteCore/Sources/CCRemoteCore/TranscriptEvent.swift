@@ -13,6 +13,8 @@ public enum TranscriptEvent: Sendable {
     case permissionResolved(requestId: String)
     /// How full the context window is, as Claude on the Mac measured it after a turn.
     case context(ContextUsage)
+    /// What Claude's requests carry besides the conversation: the system prompt and the tools.
+    case contextBase(ContextBase)
     /// A compaction asked with `RemoteHost.desktop` ended; `error` says why nothing was compacted.
     case compacted(error: String?)
 }

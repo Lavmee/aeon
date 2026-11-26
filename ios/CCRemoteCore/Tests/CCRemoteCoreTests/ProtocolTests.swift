@@ -27,6 +27,7 @@ struct ProtocolTests {
             #"{"type":"permission_request","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":null,"description":"List"}"#,
             #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":"/Users/x/app","title":null,"last_prompt":"fix it","git_branch":"main","entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":true}]}"#,
             #"{"type":"something_new"}"#,
+            #"{"type":"sessions_changed","sessions":[{"id":"b","project":"-x","cwd":null,"title":"Сборка","last_prompt":null,"git_branch":null,"entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":false,"last_error":"rate_limit"}]}"#,
         ]
         let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
         guard case .caughtUp(12, nil) = decoded[0] else { Issue.record("caught_up"); return }
@@ -35,7 +36,10 @@ struct ProtocolTests {
         guard case .sessions(let sessions, false) = decoded[2] else { Issue.record("sessions"); return }
         #expect(sessions[0].displayTitle == "fix it")
         #expect(sessions[0].folderName == "app")
+        #expect(sessions[0].lastError == nil)
         guard case .unknown("something_new") = decoded[3] else { Issue.record("unknown"); return }
+        guard case .sessionsChanged(let changed, _) = decoded[4] else { Issue.record("sessions_changed"); return }
+        #expect(changed[0].lastError == "rate_limit")
     }
 
     @Test func speaksTheDesktopBridge() throws {
@@ -84,6 +88,7 @@ struct ProtocolTests {
             #"{"type":"context","window":1000000}"#,
             #"{"type":"compacted","error":"Claude is working"}"#,
             #"{"type":"compacted"}"#,
+            #"{"type":"context_base","system":12083,"tools":44562}"#,
         ]
         let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
         guard case .context(let full) = decoded[0] else { Issue.record("full"); return }
@@ -93,6 +98,8 @@ struct ProtocolTests {
         guard case .compacted(let error) = decoded[2] else { Issue.record("refused"); return }
         #expect(error == "Claude is working")
         guard case .compacted(nil) = decoded[3] else { Issue.record("compacted"); return }
+        guard case .contextBase(let base) = decoded[4] else { Issue.record("base"); return }
+        #expect(base == ContextBase(system: 12_083, tools: 44_562))
     }
 
     @Test func uploadsFiles() throws {

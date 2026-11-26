@@ -2,13 +2,13 @@ import CCRemoteCore
 import Foundation
 
 /// How full the session's context window is, for its panel: what Claude's last answer was given
-/// against the model's window, and what fills it when the Mac measured that.
+/// against the model's window, and what fills it.
 struct ContextFill: Equatable {
     /// None until Claude answers after the session started or was compacted.
     let tokens: Int?
     let window: Int
-    /// The Mac's estimate of the fixed parts; the conversation is the rest of `tokens`.
-    let parts: ContextParts?
+    /// The system prompt and the tools; the conversation is the rest of `tokens`.
+    let base: ContextBase?
 
     /// Past this share Claude Code soon compacts the conversation on its own.
     static let nearlyFull = 85
@@ -28,9 +28,9 @@ struct ContextFill: Equatable {
     /// The window by part, adding up to it: the system prompt and the tools as the Mac estimated
     /// them, the conversation as the rest of what the last answer was given, and what is free.
     var breakdown: Breakdown? {
-        guard let tokens, let parts else { return nil }
-        let system = min(parts.system, tokens)
-        let tools = min(parts.tools, tokens - system)
+        guard let tokens, let base else { return nil }
+        let system = min(base.system, tokens)
+        let tools = min(base.tools, tokens - system)
         return Breakdown(system: system, tools: tools, messages: tokens - system - tools, free: max(0, window - tokens))
     }
 

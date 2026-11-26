@@ -7,6 +7,9 @@
 //! [`RunInput`] frames (permission decisions, follow-up messages, interrupt).
 //! Closing the client's send side ends the stream.
 //!
+//! A `Subscribe` stream of any session also says what Claude's requests carry
+//! besides the conversation (`ContextBase`), as the transcript records it.
+//!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `cc-remote` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
@@ -236,6 +239,15 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parts: Option<ContextParts>,
     },
+    /// What each of Claude's requests carries besides the conversation, in tokens, as the
+    /// transcript last recorded it (`Subscribe`, any session): sent once caught up, when known,
+    /// and again when it changes. The conversation is the rest of what the last answer was given.
+    ContextBase {
+        /// The system prompt.
+        system: u64,
+        /// The tool definitions given up front; those loaded on demand count as conversation.
+        tools: u64,
+    },
     /// A `DesktopAction::Compact` ended (`Subscribe`): `error` says why nothing was compacted.
     Compacted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -292,6 +304,10 @@ pub struct SessionInfo {
     /// on the Mac), in ms since the epoch; none while idle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_since_ms: Option<u64>,
+    /// The last turn ended in an error and nothing was said since: its kind, as Claude Code names
+    /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
 }
 
 /// What fills a context window, in tokens, as `/context` estimates it.
@@ -535,6 +551,8 @@ mod tests {
         assert_eq!(parts.unwrap().tools, 15_000);
         let compacted = serde_json::to_string(&Response::Compacted { error: None }).unwrap();
         assert_eq!(compacted, r#"{"type":"compacted"}"#);
+        let base = serde_json::to_string(&Response::ContextBase { system: 12_000, tools: 43_000 }).unwrap();
+        assert_eq!(base, r#"{"type":"context_base","system":12000,"tools":43000}"#);
     }
 
     #[test]

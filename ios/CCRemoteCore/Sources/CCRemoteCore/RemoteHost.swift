@@ -62,6 +62,7 @@ public final class RemoteHost: Sendable {
                             case .permissionRequest(let request): continuation.yield(.permission(request))
                             case .permissionResolved(let id): continuation.yield(.permissionResolved(requestId: id))
                             case .context(let usage): continuation.yield(.context(usage))
+                            case .contextBase(let base): continuation.yield(.contextBase(base))
                             case .compacted(let error): continuation.yield(.compacted(error: error))
                             case .error(let message): throw RemoteError(message)
                             default: break

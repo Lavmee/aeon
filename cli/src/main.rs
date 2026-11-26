@@ -131,13 +131,14 @@ async fn main() -> Result<()> {
             }
             let print = |s: &cc_remote_proto::SessionInfo| {
                 println!(
-                    "{}  {:<14} {}{}{}  [{}]",
+                    "{}  {:<14} {}{}{}  [{}]{}",
                     s.id,
                     s.entrypoint.as_deref().unwrap_or("-"),
                     if s.running { "▶ " } else { "" },
                     if s.desktop.as_ref().is_some_and(|d| d.busy) { "◆ " } else { "" },
                     truncate(s.title.as_deref().unwrap_or("(untitled)"), 60),
                     s.cwd.as_deref().map(short_path).unwrap_or_default(),
+                    s.last_error.as_deref().map(|e| format!("  ✗ {e}")).unwrap_or_default(),
                 );
             };
             while let Some(frame) = recv.next::<Response>().await? {

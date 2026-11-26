@@ -75,6 +75,20 @@ public struct ContextUsage: Sendable, Hashable {
     }
 }
 
+/// What each of Claude's requests carries besides the conversation, in tokens, as the transcript
+/// records it: any session has it, open on the Mac or not.
+public struct ContextBase: Sendable, Hashable {
+    /// The system prompt.
+    public let system: Int
+    /// The tool definitions given up front; those loaded on demand count as conversation.
+    public let tools: Int
+
+    public init(system: Int, tools: Int) {
+        self.system = system
+        self.tools = tools
+    }
+}
+
 /// What fills a context window, in tokens, as `/context` estimates it.
 public struct ContextParts: Codable, Sendable, Hashable {
     /// The system prompt and memory files (CLAUDE.md).

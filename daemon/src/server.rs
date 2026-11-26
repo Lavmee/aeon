@@ -19,6 +19,7 @@ use crate::index::Index;
 use crate::limits::Limits;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
 use crate::sessions::{self, Tail};
+use crate::shape::{self, Base};
 use crate::store::{Store, now_ms};
 use crate::uploads;
 
@@ -267,7 +268,9 @@ async fn dispatch(
 
 /// Sends the backlog, then follows the file until the client closes its side.
 /// Meanwhile the phone counts as watching the session: permission requests of a
-/// session open at the Mac come here, with the session's state.
+/// session open at the Mac come here, with the session's state. What Claude's requests
+/// carry besides the conversation comes after the backlog, which may begin past where
+/// the transcript last recorded it, and again whenever a new record streams by.
 async fn subscribe(
     daemon: &Daemon,
     session_id: &str,
@@ -297,6 +300,10 @@ async fn subscribe(
     write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
     if let Some(context) = daemon.desktop.context(session_id) {
         write_frame(send, &context_frame(context)).await?;
+    }
+    let mut base = context_base(daemon, path).await;
+    if let Some(base) = base {
+        write_frame(send, &base_frame(base)).await?;
     }
     for ask in daemon.desktop.pending(session_id) {
         write_frame(send, &permission_request(&ask)).await?;
@@ -343,8 +350,18 @@ async fn subscribe(
             }
         };
         if look {
-            for (line, entry) in read(&mut tail, u64::MAX).await? {
-                write_entry(send, line, &entry).await?;
+            let batch = read(&mut tail, u64::MAX).await?;
+            for (line, entry) in &batch {
+                write_entry(send, *line, entry).await?;
+            }
+            if batch.iter().any(|(_, entry)| shape::is_stub(entry)) {
+                let now = context_base(daemon, path).await;
+                if let Some(now) = now
+                    && base != Some(now)
+                {
+                    write_frame(send, &base_frame(now)).await?;
+                    base = Some(now);
+                }
             }
         }
     }
@@ -468,6 +485,28 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
         Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface },
         None => Response::DesktopState { open: false, busy: false, surface: None },
     }
+}
+
+/// The system prompt and tools as the transcript last recorded them; a transcript that can't be
+/// read for it has none, and the stream goes on without.
+async fn context_base(daemon: &Daemon, path: &Path) -> Option<Base> {
+    let index = daemon.index.clone();
+    let path = path.to_path_buf();
+    match tokio::task::spawn_blocking(move || index.base(&path)).await {
+        Ok(Ok(base)) => base,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "transcript not measured");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "transcript not measured");
+            None
+        }
+    }
+}
+
+fn base_frame(base: Base) -> Response {
+    Response::ContextBase { system: base.system, tools: base.tools }
 }
 
 fn context_frame(context: ContextUsage) -> Response {

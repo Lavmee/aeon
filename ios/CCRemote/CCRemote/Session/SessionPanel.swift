@@ -140,8 +140,11 @@ private struct ContextSection: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(breakdown == nil)
+                // Nothing to open: taps go nowhere, and the card keeps its colors, which a disabled
+                // button would dim.
+                .allowsHitTesting(breakdown != nil)
                 .accessibilityElement(children: .ignore)
+                .accessibilityRemoveTraits(breakdown == nil ? .isButton : [])
                 .accessibilityLabel(spokenLabel(compacting: compacting))
                 .accessibilityHint(breakdown == nil ? "" : isOpen ? "Скрыть, из чего он состоит" : "Показать, из чего он состоит")
                 if isOpen, let breakdown {
@@ -182,12 +185,19 @@ private struct ContextSection: View {
     @ViewBuilder
     private func caption(compacting: Bool, canOpen: Bool, isOpen: Bool) -> some View {
         if compacting {
-            HStack(spacing: 8) {
-                WorkingDot()
-                Text("Сжимает разговор")
-                    .shimmering()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    WorkingDot()
+                    Text("Сжимает разговор")
+                        .shimmering()
+                }
+                .font(.subheadline.weight(.medium))
+                // Under the words, past the dot's column.
+                Text("Обычно это меньше минуты")
+                    .font(.footnote)
+                    .foregroundStyle(.inkSecondary)
+                    .padding(.leading, 23)
             }
-            .font(.subheadline.weight(.medium))
         } else if let used = fill.usedText {
             HStack(spacing: 8) {
                 Text(used)
@@ -234,7 +244,7 @@ private struct ContextSection: View {
     }
 
     private func spokenLabel(compacting: Bool) -> String {
-        if compacting { return "Сжимает разговор" }
+        if compacting { return "Сжимает разговор. Обычно это меньше минуты" }
         guard let percent = fill.percent, let used = fill.usedText else { return "Появится после ответа Claude" }
         let warning = fill.isNearlyFull ? ". Скоро Claude сожмёт разговор сам" : ""
         return "Заполнен на \(percent) процентов, \(used)\(warning)"

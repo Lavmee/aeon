@@ -84,6 +84,9 @@ final class SessionModel {
     /// How full the context is, as the Mac's Claude measured it after a turn: the window, and what
     /// fills it.
     private(set) var macContext: ContextUsage?
+    /// The system prompt and tools as the transcript last recorded them, which the Mac sizes for
+    /// any session: the breakdown where the Mac's Claude didn't measure it.
+    private(set) var contextBase: ContextBase?
     /// A compaction this phone asked of the Mac's Claude is under way.
     private(set) var isCompacting = false
     /// The last compaction in the transcript when this phone asked for one: a later one ends it.
@@ -427,6 +430,8 @@ final class SessionModel {
                 }
             case .context(let usage):
                 if macContext != usage { macContext = usage }
+            case .contextBase(let base):
+                if contextBase != base { contextBase = base }
             case .compacted(let error):
                 endCompacting(error: error.map(Self.compactionError))
             }
@@ -924,13 +929,14 @@ final class SessionModel {
     // MARK: Context
 
     /// How full the context window is, for the session's panel; no fill until Claude answers. The
-    /// fill comes from the transcript, which has every answer as it lands; the window and what
-    /// fills it from the Mac, when it measured them.
+    /// fill comes from the transcript, which has every answer as it lands; the window from the Mac's
+    /// Claude, when it measured it. What fills it is as `/context` there says, or else as the
+    /// transcript records Claude's requests.
     var context: ContextFill {
         ContextFill(
             tokens: knowsContext ? contextTokens : macContext?.tokens,
             window: macContext?.window ?? ContextFill.guessedWindow(mostTokens: mostContextTokens),
-            parts: macContext?.parts
+            base: macContext?.parts.map { ContextBase(system: $0.system, tools: $0.tools) } ?? contextBase
         )
     }
 

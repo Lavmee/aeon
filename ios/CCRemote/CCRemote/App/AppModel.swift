@@ -41,6 +41,11 @@ final class AppModel {
     @ObservationIgnored private var modelUse: [String] = []
     private static let keptModels = 8
     private static let currentHostKey = "currentHost"
+    /// What a session in the list carries. Sessions kept from before lack something the list now
+    /// shows (a last turn that ended in an error), and older ones are not asked for again unless
+    /// they change: the Mac is asked for them once (`refreshKept`).
+    private static let sessionsFormat = 1
+    @ObservationIgnored private var isRefreshingKept = false
 
     init() {
         let savedKey = Keychain.string(for: .secretKey)
@@ -220,6 +225,7 @@ final class AppModel {
                             takeNewest(page, hostId: hostId)
                             failures = 0
                             Task { await sendQueued(hostId: hostId) }
+                            Task { await refreshKept(after: page, hostId: hostId) }
                         case .changed(let changed, let removed):
                             apply(changed: changed, removed: removed, hostId: hostId)
                         case .limits(let reading):
@@ -257,6 +263,28 @@ final class AppModel {
         connection = .connected
         lastRefreshAt = .now
         Task { await store.replaceNewest(page.sessions, host: hostId) }
+    }
+
+    /// The sessions kept from an older version of the app, past the newest page, as the Mac has
+    /// them now: asked for page by page down to the oldest kept, once for each Mac. Search goes
+    /// through the kept list, so it is brought up to date rather than dropped.
+    private func refreshKept(after newest: SessionPage, hostId: String) async {
+        let key = "sessionsFormat.\(hostId)"
+        guard !isRefreshingKept, UserDefaults.standard.integer(forKey: key) < Self.sessionsFormat,
+              let remote = remote(for: hostId) else { return }
+        isRefreshingKept = true
+        defer { isRefreshingKept = false }
+        var cursor = newest.sessions.last?.updatedAtMs
+        var more = newest.more
+        while more, let before = cursor, let oldestKept = sessions.last?.updatedAtMs, before > oldestKept {
+            guard let page = try? await remote.listSessions(limit: 50, beforeMs: before), currentHostId == hostId else { return }
+            let fresh = Dictionary(page.sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            sessions = sessions.map { fresh[$0.id] ?? $0 }
+            await store.save(page.sessions, host: hostId)
+            cursor = page.sessions.last?.updatedAtMs
+            more = page.more
+        }
+        UserDefaults.standard.set(Self.sessionsFormat, forKey: key)
     }
 
     private func apply(changed: [SessionInfo], removed: [String], hostId: String) {
