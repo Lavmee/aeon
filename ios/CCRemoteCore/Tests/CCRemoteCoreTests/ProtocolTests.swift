@@ -130,13 +130,14 @@ struct ProtocolTests {
     }
 
     @Test func setsPush() throws {
-        let target = PushTarget(token: "ab12", topic: "tech.app", team: "TEAM", sandbox: true)
+        let target = PushTarget(token: "ab12", topic: "tech.app", team: "TEAM", sandbox: true, finished: true)
         let on = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(target))) as? [String: Any])
         #expect(on["type"] as? String == "set_push")
         let sent = try #require(on["target"] as? [String: Any])
         #expect(sent["token"] as? String == "ab12")
         #expect(sent["team"] as? String == "TEAM")
         #expect(sent["sandbox"] as? Bool == true)
+        #expect(sent["finished"] as? Bool == true)
         let off = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(nil))) as? [String: Any])
         #expect(off["type"] as? String == "set_push")
         #expect(off["target"] == nil)

@@ -58,6 +58,8 @@ pub struct Daemon {
     pub commands: Arc<Commands>,
     /// Sends push notifications to phones; none when it couldn't be set up.
     pub pusher: Option<Arc<Pusher>>,
+    /// Sessions whose turn just ended in a run of this daemon's, for pushes to say so.
+    pub turns: tokio::sync::broadcast::Sender<String>,
     /// This Mac's address, which a push names for the phone to know which Mac it came from.
     pub endpoint_id: String,
 }
@@ -278,6 +280,7 @@ async fn dispatch(
                 read_dirs: vec![uploads::dir(daemon.store.home())],
                 limits: daemon.limits.clone(),
                 commands: daemon.commands.clone(),
+                turns: daemon.turns.clone(),
                 session_id,
                 new_session,
                 prompt,

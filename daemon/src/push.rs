@@ -2,12 +2,16 @@
 //! with no server of ours between. They tell of a session that waits for a decision (a permission,
 //! Claude's question, a plan) while nobody uses the Mac: then the daemon holds the decision for a
 //! phone, as it does while a phone has the session open, and the push brings the phone to it.
+//! A phone that asks for them also hears when Claude finishes a turn nobody sees: in a session
+//! open on the Mac while nobody uses it, or in one this daemon runs for a phone, which the Mac
+//! doesn't show at all.
 //!
 //! The pushes are signed with the developer's own key, `AuthKey_<key id>.p8` from their Apple
 //! developer account, put in the daemon's home. The phone tells its app, team and token
 //! (`Request::SetPush`). Without the key, or without a phone that asked, there are no pushes and
 //! the Mac shows its dialogs as before.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,6 +22,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::desktop::{DesktopEvent, PermissionAsk};
+use crate::ending::{self, Ending};
 use crate::index::FileStat;
 use crate::server::Daemon;
 use crate::sessions;
@@ -30,6 +35,10 @@ const CHECK_EVERY: Duration = Duration::from_secs(10);
 const TOKEN_LIFE: Duration = Duration::from_secs(45 * 60);
 /// A push's words, at most.
 const MAX_BODY_CHARS: usize = 180;
+/// A finished turn's push, with the recap or Claude's last words, at most.
+const MAX_FINISHED_CHARS: usize = 280;
+/// A turn's last records reach the transcript a moment after it ends.
+const SETTLE: Duration = Duration::from_millis(1500);
 
 pub struct Pusher {
     home: PathBuf,
@@ -51,6 +60,15 @@ pub struct Alert {
     pub title: String,
     pub body: String,
     pub session: String,
+    pub kind: Kind,
+}
+
+/// What a push is about: every phone that takes pushes hears of decisions, only those that asked
+/// of finished turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Decision,
+    Finished,
 }
 
 impl Pusher {
@@ -75,10 +93,11 @@ impl Pusher {
         self.key().is_some() && !daemon.store.push_targets().is_empty()
     }
 
-    /// Sends the alert to every phone that takes pushes; forgets a token APNs no longer knows.
+    /// Sends the alert to every phone that takes pushes of its kind; forgets a token APNs no
+    /// longer knows.
     pub async fn send(&self, daemon: &Daemon, host: &str, alert: &Alert) {
         let Some((key_id, key_path)) = self.key() else { return };
-        for (device, target) in daemon.store.push_targets() {
+        for (device, target) in wanting(daemon.store.push_targets(), alert.kind) {
             match self.send_one(&key_id, &key_path, &target, host, alert).await {
                 Ok(()) => tracing::info!(device = %short(&device), session = %alert.session, "push sent"),
                 Err(e) if e.to_string().contains("token is gone") => {
@@ -98,7 +117,12 @@ impl Pusher {
         let Some((_, target)) = daemon.store.push_targets().into_iter().find(|(id, _)| id == device) else {
             bail!("this phone has not given the Mac its push token")
         };
-        let alert = Alert { title: "CC Remote".into(), body: "Уведомления с этого Mac доходят".into(), session: String::new() };
+        let alert = Alert {
+            title: "CC Remote".into(),
+            body: "Уведомления с этого Mac доходят".into(),
+            session: String::new(),
+            kind: Kind::Decision,
+        };
         let sent = self.send_one(&key_id, &key_path, &target, &daemon.endpoint_id, &alert).await;
         if let Err(e) = &sent
             && e.to_string().contains("token is gone")
@@ -156,7 +180,8 @@ impl Pusher {
 }
 
 /// Watches the Mac and the sessions: while nobody uses the Mac and a phone takes pushes, the
-/// sessions' decisions are held for phones, and each one held for none pushes.
+/// sessions' decisions are held for phones, and each one held for none pushes. Turns that end
+/// unseen push too, to the phones that asked.
 pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
     let host = daemon.endpoint_id.clone();
     let watcher = {
@@ -175,26 +200,87 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
     tokio::spawn(watcher);
 
     let mut events = daemon.desktop.events();
+    let mut turns = daemon.turns.subscribe();
+    // Whether each session open on the Mac is in a turn, as its mod last said.
+    let mut busy: HashMap<String, bool> = HashMap::new();
     loop {
-        let event = match events.recv().await {
-            Ok(event) => event,
-            Err(RecvError::Lagged(_)) => continue,
-            Err(RecvError::Closed) => return,
-        };
-        let DesktopEvent::Permission { session, ask } = &*event else { continue };
-        // A phone with the session open shows it already.
-        if daemon.desktop.watched(session) {
-            continue;
+        tokio::select! {
+            event = events.recv() => {
+                let event = match event {
+                    Ok(event) => event,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                };
+                match &*event {
+                    DesktopEvent::Permission { session, ask } => {
+                        // A phone with the session open shows it already.
+                        if !daemon.desktop.watched(session) {
+                            let body = waiting_text(ask);
+                            alert(&daemon, &pusher, &host, session.clone(), Kind::Decision, move |_| Some(body));
+                        }
+                    }
+                    DesktopEvent::State { session, presence } => {
+                        let now = presence.as_ref().is_some_and(|p| p.busy);
+                        let was = match presence {
+                            Some(_) => busy.insert(session.clone(), now),
+                            None => busy.remove(session),
+                        };
+                        // The Mac shows the session: its turn's end is told only while nobody
+                        // is at the Mac.
+                        if was == Some(true) && !now && presence.is_some() && daemon.desktop.is_away() {
+                            finished(&daemon, &pusher, &host, session);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            turn = turns.recv() => {
+                match turn {
+                    // A turn of a run for a phone, which the Mac doesn't show.
+                    Ok(session) => finished(&daemon, &pusher, &host, &session),
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => return,
+                }
+            }
         }
-        let title = {
+    }
+}
+
+/// A turn ended in a session no phone has open: a push says how, to the phones that asked.
+fn finished(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: &str) {
+    if daemon.desktop.watched(session) || wanting(daemon.store.push_targets(), Kind::Finished).is_empty() {
+        return;
+    }
+    let daemon_for_file = daemon.clone();
+    alert(daemon, pusher, host, session.to_string(), Kind::Finished, move |session| {
+        std::thread::sleep(SETTLE);
+        let path = sessions::find_session_file(&daemon_for_file.projects_dir, session).ok()?;
+        finished_text(&ending::last_turn(&path)?)
+    });
+}
+
+/// Sends a push about the session, titled by its name, with the words `body` finds (off the
+/// runtime: it may read the transcript); none when it finds none.
+fn alert<F>(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: String, kind: Kind, body: F)
+where
+    F: FnOnce(&str) -> Option<String> + Send + 'static,
+{
+    let (daemon, pusher, host) = (daemon.clone(), pusher.clone(), host.to_string());
+    tokio::spawn(async move {
+        let found = {
             let daemon = daemon.clone();
             let session = session.clone();
-            tokio::task::spawn_blocking(move || session_title(&daemon, &session)).await.ok().flatten()
+            tokio::task::spawn_blocking(move || body(&session).map(|body| (body, session_title(&daemon, &session)))).await
         };
-        let alert = Alert { title: title.unwrap_or_else(|| "Claude".into()), body: waiting_text(ask), session: session.clone() };
-        let (daemon, pusher, host) = (daemon.clone(), pusher.clone(), host.clone());
-        tokio::spawn(async move { pusher.send(&daemon, &host, &alert).await });
-    }
+        let Ok(Some((body, title))) = found else { return };
+        let alert = Alert { title: title.unwrap_or_else(|| "Claude".into()), body, session, kind };
+        pusher.send(&daemon, &host, &alert).await;
+    });
+}
+
+/// The phones that take pushes of this kind.
+fn wanting(targets: Vec<(String, PushTarget)>, kind: Kind) -> Vec<(String, PushTarget)> {
+    targets.into_iter().filter(|(_, target)| kind == Kind::Decision || target.finished == Some(true)).collect()
 }
 
 /// How long since the keyboard or the mouse was last used; `None` when that can't be read.
@@ -242,6 +328,35 @@ fn waiting_text(ask: &PermissionAsk) -> String {
     };
     let said = said.unwrap_or_else(|| format!("Разрешить {}", tool_name(&ask.tool_name)));
     one_line(&said, MAX_BODY_CHARS)
+}
+
+/// How the turn ended, in the phone's words: `Готово.` with Claude's question and recap, or its
+/// last words; `Остановлено…` with why. None for a turn someone stopped: they know.
+fn finished_text(ending: &Ending) -> Option<String> {
+    let text = match ending {
+        Ending::Interrupted => return None,
+        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => format!("Готово. {ask}"),
+        Ending::NextStep { recap, ask: Some(ask) } => format!("Готово. {ask}\n{recap}"),
+        Ending::NextStep { recap, ask: None } => format!("Готово. {recap}"),
+        Ending::Said(text) if text.is_empty() => "Готово".into(),
+        Ending::Said(text) => format!("Готово. {}", ending::plain(text)),
+        Ending::Failed { kind, text } => match kind.as_str() {
+            "rate_limit" => "Остановлено: кончился лимит".into(),
+            "authentication_failed" => "Остановлено: Claude на Mac не вошёл в аккаунт".into(),
+            _ if text.is_empty() => "Остановлено с ошибкой".into(),
+            _ => format!("Остановлено с ошибкой: {}", one_line(text, MAX_BODY_CHARS)),
+        },
+    };
+    Some(cut(&text, MAX_FINISHED_CHARS))
+}
+
+/// At most `max` characters, with an ellipsis when cut; lines kept.
+fn cut(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    format!("{}…", text.chars().take(max - 1).collect::<String>().trim_end())
 }
 
 /// `mcp__github__create_issue` → `github · create_issue`.
@@ -337,6 +452,37 @@ mod tests {
     }
 
     #[test]
+    fn says_how_the_turn_ended() {
+        let step = |recap: &str, ask: Option<&str>| Ending::NextStep { recap: recap.into(), ask: ask.map(Into::into) };
+        assert_eq!(finished_text(&step("Fixed the crash.", Some("Commit?"))).unwrap(), "Готово. Commit?\nFixed the crash.");
+        assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap(), "Готово. Fixed the crash.");
+        assert_eq!(finished_text(&step("", Some("Commit?"))).unwrap(), "Готово. Commit?");
+        assert_eq!(finished_text(&Ending::Said("**Готово**, см. `a.rs`".into())).unwrap(), "Готово. Готово, см. a.rs");
+        assert_eq!(finished_text(&Ending::Said(String::new())).unwrap(), "Готово");
+        let failed = |kind: &str, text: &str| Ending::Failed { kind: kind.into(), text: text.into() };
+        assert_eq!(finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(), "Остановлено: кончился лимит");
+        assert_eq!(finished_text(&failed("server_error", "API Error: 529\nOverloaded")).unwrap(), "Остановлено с ошибкой: API Error: 529");
+        assert_eq!(finished_text(&Ending::Interrupted), None);
+        let long = finished_text(&Ending::Said("слово ".repeat(100))).unwrap();
+        assert!(long.ends_with('…') && long.chars().count() <= MAX_FINISHED_CHARS, "{long}");
+    }
+
+    #[test]
+    fn finished_turns_go_to_the_phones_that_asked() {
+        let target = |token: &str, finished: Option<bool>| PushTarget {
+            token: token.into(),
+            topic: "t".into(),
+            team: "T".into(),
+            sandbox: true,
+            finished,
+        };
+        let targets = vec![("a".into(), target("1", Some(true))), ("b".into(), target("2", Some(false))), ("c".into(), target("3", None))];
+        let names = |kind| wanting(targets.clone(), kind).into_iter().map(|(id, _)| id).collect::<Vec<String>>();
+        assert_eq!(names(Kind::Decision), ["a", "b", "c"]);
+        assert_eq!(names(Kind::Finished), ["a"]);
+    }
+
+    #[test]
     fn reads_the_idle_time() {
         let out = "+-o IOHIDSystem  <class IOHIDSystem>\n    {\n      \"HIDIdleTime\" = 703790750\n    }\n";
         assert_eq!(parse_idle(out), Some(Duration::from_nanos(703_790_750)));
@@ -365,7 +511,7 @@ mod tests {
 
     #[test]
     fn the_payload_opens_the_session() {
-        let alert = Alert { title: "cc-remote".into(), body: "Разрешить команду: ls".into(), session: "abc".into() };
+        let alert = Alert { title: "cc-remote".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
         let p = payload("host1", &alert);
         assert_eq!(p["aps"]["alert"]["title"], "cc-remote");
         assert_eq!(p["aps"]["thread-id"], "abc");

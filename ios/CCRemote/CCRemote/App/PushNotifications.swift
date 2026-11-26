@@ -4,15 +4,17 @@ import UIKit
 import UserNotifications
 
 /// Push notifications from the Macs: a session that waits for a decision (a permission, Claude's
-/// question, a plan) while nobody uses the Mac. The phone asks iOS for them and for its token, and
-/// gives every paired Mac the token; each Mac sends its pushes to Apple itself. A push opens its
-/// session, where the decision waits.
+/// question, a plan) while nobody uses the Mac, and, unless turned off, a turn Claude finished that
+/// nobody saw. The phone asks iOS for them and for its token, and gives every paired Mac the token;
+/// each Mac sends its pushes to Apple itself. A push opens its session.
 @MainActor @Observable
 final class PushNotifications {
     static let shared = PushNotifications()
 
     /// Turned on here; iOS may still not allow them (`authorization`).
     private(set) var isOn = UserDefaults.standard.bool(forKey: onKey)
+    /// Also when Claude finished a turn: on until turned off.
+    private(set) var isFinishedOn = UserDefaults.standard.object(forKey: finishedKey) as? Bool ?? true
     /// What iOS allows.
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     /// Why the token didn't come, or a Mac wasn't told.
@@ -25,6 +27,7 @@ final class PushNotifications {
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var token: String?
     private static let onKey = "push.on"
+    private static let finishedKey = "push.finished"
 
     /// The Macs to tell come from the app.
     func attach(_ app: AppModel) {
@@ -65,6 +68,13 @@ final class PushNotifications {
         }
     }
 
+    /// The Macs hear it at once: they decide which pushes go.
+    func setFinishedOn(_ on: Bool) {
+        isFinishedOn = on
+        UserDefaults.standard.set(on, forKey: Self.finishedKey)
+        Task { await tellMacs() }
+    }
+
     func registered(_ deviceToken: Data) {
         token = deviceToken.map { String(format: "%02x", $0) }.joined()
         problem = nil
@@ -81,7 +91,7 @@ final class PushNotifications {
     }
 
     private func tellMacs(only hostId: String? = nil) async {
-        guard isOn, let token, let target = Self.target(token: token), let app else { return }
+        guard isOn, let token, let target = Self.target(token: token, finished: isFinishedOn), let app else { return }
         for host in app.hosts where hostId == nil || host.id == hostId {
             do {
                 try await app.remote(for: host.id)?.setPush(target)
@@ -97,13 +107,14 @@ final class PushNotifications {
         UserDefaults.standard.set(on, forKey: Self.onKey)
     }
 
-    /// Where pushes reach this app: its token, bundle, team, and APNs' environment.
-    private static func target(token: String) -> PushTarget? {
+    /// Where pushes reach this app: its token, bundle, team, and APNs' environment; and which of
+    /// them it takes.
+    private static func target(token: String, finished: Bool) -> PushTarget? {
         guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
               let topic = Bundle.main.bundleIdentifier
         else { return nil }
         let team = prefix.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return PushTarget(token: token, topic: topic, team: team, sandbox: isSandbox)
+        return PushTarget(token: token, topic: topic, team: team, sandbox: isSandbox, finished: finished)
     }
 
     /// A build signed for development (from Xcode) takes pushes from APNs' development servers: its

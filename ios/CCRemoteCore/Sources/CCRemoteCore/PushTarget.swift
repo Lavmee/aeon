@@ -11,11 +11,14 @@ public struct PushTarget: Encodable, Sendable, Hashable {
     public let team: String
     /// A build from Xcode, which APNs' development environment serves.
     public let sandbox: Bool
+    /// Also a push when Claude finishes a turn nobody sees, besides the decisions waiting.
+    public let finished: Bool?
 
-    public init(token: String, topic: String, team: String, sandbox: Bool) {
+    public init(token: String, topic: String, team: String, sandbox: Bool, finished: Bool? = nil) {
         self.token = token
         self.topic = topic
         self.team = team
         self.sandbox = sandbox
+        self.finished = finished
     }
 }

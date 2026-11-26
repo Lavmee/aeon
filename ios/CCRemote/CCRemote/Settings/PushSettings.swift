@@ -13,6 +13,9 @@ struct PushSettingsSection: View {
     var body: some View {
         Section {
             Toggle("Когда сессия ждёт решения", isOn: Binding(get: { push.isOn && !isDenied }, set: turn))
+            if push.isOn, !isDenied {
+                Toggle("Когда Claude закончил", isOn: Binding(get: { push.isFinishedOn }, set: { push.setFinishedOn($0) }))
+            }
             if isDenied {
                 Button("Разрешить в Настройках iPhone") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
@@ -40,7 +43,7 @@ struct PushSettingsSection: View {
                 .foregroundStyle(.inkSecondary)
                 .textCase(nil)
         } footer: {
-            Text("Приходят, когда на Mac пару минут никто не работает: Claude просит разрешения, задаёт вопрос или ждёт утверждения плана. Ответить можно с телефона. Mac отправляет их через Apple своим ключом APNs.")
+            Text("Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. Mac отправляет их через Apple своим ключом APNs.")
         }
         .task { await push.refresh() }
     }

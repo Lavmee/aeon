@@ -4,6 +4,7 @@
 mod changes;
 mod commands;
 mod desktop;
+mod ending;
 mod index;
 mod light;
 mod limits;
@@ -158,6 +159,7 @@ async fn main() -> Result<()> {
                 sidebar,
                 commands,
                 pusher,
+                turns: tokio::sync::broadcast::channel(64).0,
                 endpoint_id: endpoint.id().to_string(),
             });
             // Where phones' files go; Claude is let read there before the first one comes.

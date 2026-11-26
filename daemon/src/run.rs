@@ -26,6 +26,8 @@ pub struct RunSpec {
     pub limits: std::sync::Arc<crate::limits::Limits>,
     /// Where the slash commands Claude lists go, for phones' composers.
     pub commands: std::sync::Arc<crate::commands::Commands>,
+    /// Hears the session's id each time a turn ends, for a push to say so.
+    pub turns: tokio::sync::broadcast::Sender<String>,
     /// Resume this session, or create it with this id when `new_session`.
     pub session_id: String,
     pub new_session: bool,
@@ -199,6 +201,10 @@ where
                         Some(Response::Claude { event: msg })
                     }
                     _ => {
+                        if msg.get("type").and_then(Value::as_str) == Some("result") {
+                            // Nobody listening is fine.
+                            let _ = spec.turns.send(spec.session_id.clone());
+                        }
                         // What the phone draws, without the pictures' bytes.
                         let mut msg = msg;
                         crate::light::lighten(&mut msg);

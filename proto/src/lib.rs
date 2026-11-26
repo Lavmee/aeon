@@ -123,6 +123,10 @@ pub struct PushTarget {
     /// A build from Xcode, served by APNs' development environment.
     #[serde(default)]
     pub sandbox: bool,
+    /// Also a push when Claude finishes a turn nobody sees, besides the decisions waiting.
+    /// An app that doesn't say takes decisions only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<bool>,
 }
 
 /// What a phone can do to a session open on the Mac (`Request::Desktop`).
@@ -629,12 +633,21 @@ mod tests {
     #[test]
     fn push_json_shape() {
         let set = Request::SetPush {
-            target: Some(PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: true }),
+            target: Some(PushTarget {
+                token: "ab12".into(),
+                topic: "tech.app".into(),
+                team: "TEAM".into(),
+                sandbox: true,
+                finished: Some(true),
+            }),
         };
         assert_eq!(
             serde_json::to_value(&set).unwrap(),
-            serde_json::json!({"type": "set_push", "target": {"token": "ab12", "topic": "tech.app", "team": "TEAM", "sandbox": true}})
+            serde_json::json!({"type": "set_push", "target": {"token": "ab12", "topic": "tech.app", "team": "TEAM", "sandbox": true, "finished": true}})
         );
+        // An app from before finished turns' pushes.
+        let old: Request = serde_json::from_str(r#"{"type":"set_push","target":{"token":"ab12","topic":"tech.app","team":"TEAM"}}"#).unwrap();
+        assert!(matches!(old, Request::SetPush { target: Some(PushTarget { finished: None, sandbox: false, .. }) }));
         let off: Request = serde_json::from_str(r#"{"type":"set_push"}"#).unwrap();
         assert!(matches!(off, Request::SetPush { target: None }));
     }

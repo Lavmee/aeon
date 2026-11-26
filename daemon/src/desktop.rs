@@ -254,6 +254,11 @@ impl Desktop {
         Ok(())
     }
 
+    /// Nobody uses the Mac and a phone takes pushes.
+    pub fn is_away(&self) -> bool {
+        self.state.lock().unwrap().away
+    }
+
     /// A phone has the session open.
     pub fn watched(&self, session: &str) -> bool {
         self.state.lock().unwrap().watchers.get(session).copied().unwrap_or(0) > 0
