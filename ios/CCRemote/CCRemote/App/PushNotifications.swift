@@ -141,22 +141,35 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         PushNotifications.shared.failed(error)
     }
 
+    // iOS calls these on a queue of its own. The handlers go back on the main thread: UIKit
+    // updates the app's snapshot in them, and asserts it is there (their async forms ended on a
+    // background thread, and the app crashed when a push was tapped).
+
     /// In the app: shown, unless it is about the session on screen, which shows it already.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let session = notification.request.content.userInfo["session"] as? String
-        let onScreen = await MainActor.run { PushNotifications.shared.onScreen }
-        return session != nil && session == onScreen ? [] : [.banner, .list, .sound]
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            let onScreen = MainActor.assumeIsolated { PushNotifications.shared.onScreen }
+            done(session != nil && session == onScreen ? [] : [.banner, .list, .sound])
+        }
     }
 
     /// Tapped: its session opens.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
-        guard let host = content.userInfo["host"] as? String, let session = content.userInfo["session"] as? String, !session.isEmpty
-        else { return }
-        let title = content.title
-        await MainActor.run {
-            PushNotifications.shared.opened = SessionRoute(hostId: host, sessionId: session, title: title)
+        var route: SessionRoute?
+        if let host = content.userInfo["host"] as? String, let session = content.userInfo["session"] as? String, !session.isEmpty {
+            route = SessionRoute(hostId: host, sessionId: session, title: content.title)
+        }
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async { [route] in
+            if let route {
+                MainActor.assumeIsolated { PushNotifications.shared.opened = route }
+            }
+            done()
         }
     }
 }

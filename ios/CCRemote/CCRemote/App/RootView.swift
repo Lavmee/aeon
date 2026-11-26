@@ -30,8 +30,8 @@ struct RootView: View {
                 chat = .new(folder: nil)
             }
         }
-        // A push tapped: its session, on its Mac.
-        .onChange(of: PushNotifications.shared.opened) { _, route in
+        // A push tapped: its session, on its Mac; at launch too, when the tap started the app.
+        .onChange(of: PushNotifications.shared.opened, initial: true) { _, route in
             guard let route, model.hosts.contains(where: { $0.id == route.hostId }) else { return }
             PushNotifications.shared.opened = nil
             chat = .session(route)
