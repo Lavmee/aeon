@@ -21,6 +21,11 @@ public enum Response: Decodable, Sendable {
     case runFinished(sessionId: String?, exitCode: Int32?)
     /// Whether the session is open in Claude on the Mac and working (on a subscription).
     case desktopState(DesktopPresence?)
+    /// How full the session's context window is, as Claude on the Mac measured it (on a
+    /// subscription).
+    case context(ContextUsage)
+    /// A `compact` asked of the Mac's Claude ended; `error` says why nothing was compacted.
+    case compacted(error: String?)
     /// A permission request from a subscription is no longer waiting.
     case permissionResolved(requestId: String)
     /// A `desktop` request was carried out.
@@ -33,6 +38,7 @@ public enum Response: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed
+        case tokens, window, parts, error
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
         case hostName = "host_name"
@@ -91,6 +97,14 @@ public enum Response: Decodable, Sendable {
             self = .desktopState(isOpen
                 ? DesktopPresence(surface: try c.decodeIfPresent(String.self, forKey: .surface), busy: try c.decode(Bool.self, forKey: .busy))
                 : nil)
+        case "context":
+            self = .context(ContextUsage(
+                tokens: try c.decodeIfPresent(Int.self, forKey: .tokens),
+                window: try c.decode(Int.self, forKey: .window),
+                parts: try c.decodeIfPresent(ContextParts.self, forKey: .parts)
+            ))
+        case "compacted":
+            self = .compacted(error: try c.decodeIfPresent(String.self, forKey: .error))
         case "permission_resolved":
             self = .permissionResolved(requestId: try c.decode(String.self, forKey: .requestId))
         case "done":

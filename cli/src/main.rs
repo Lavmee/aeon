@@ -57,6 +57,8 @@ enum Command {
     Say { session_id: String, text: String },
     /// Stop the running turn of a session open in Claude on the Mac.
     Stop { session_id: String },
+    /// Compact a session open in Claude on the Mac, as `/compact` there; `tail` shows how it went.
+    Compact { session_id: String },
     /// Put a file on the Mac, as the phone's + does, and print where it went; a message names it
     /// on a line of its own as `[Attached: <path>]`.
     Upload { file: PathBuf },
@@ -228,6 +230,11 @@ async fn main() -> Result<()> {
             let conn = connect(&endpoint, &home).await?;
             desktop(&conn, &session_id, DesktopAction::Interrupt).await?;
             println!("stop sent");
+        }
+        Command::Compact { session_id } => {
+            let conn = connect(&endpoint, &home).await?;
+            desktop(&conn, &session_id, DesktopAction::Compact).await?;
+            println!("compact sent");
         }
         Command::Run { prompt, session, cwd, mode, model, auto } => {
             let conn = connect(&endpoint, &home).await?;

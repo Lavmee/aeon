@@ -37,12 +37,24 @@ struct TranscriptState: Sendable {
     private var replyStarts: [Bool] = []
     /// The tool call Claude is in the middle of, for the status line.
     private(set) var currentToolId: String?
+    /// Agents whose calls have no result yet: Claude waits for them together.
+    private var runningAgents: Set<String> = []
     /// The plan Claude last wrote with TodoWrite, or its task list in the desktop app.
     private(set) var plan: [PlanItem] = []
     /// What Claude set going beside the chat: commands left running, agents. In the order started.
     private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, together.
     private(set) var diffTotal = DiffStat(added: 0, removed: 0)
+    /// How full the context window is: what Claude's last answer was given, from its usage. None
+    /// before the first answer, and again after a compaction until Claude answers.
+    private(set) var contextTokens: Int?
+    /// The transcript told how full the context is, or was compacted: the panel shows it.
+    private(set) var knowsContext = false
+    /// The most the conversation was ever given, before compactions too: past 200 thousand it runs
+    /// with a million-token window, which the transcript doesn't name.
+    private(set) var mostContextTokens = 0
+    /// The line of the last compaction, which ends one the phone asked for.
+    private(set) var lastCompaction: UInt64?
     /// The transcript lines in it: `firstLine..<nextLine`.
     private(set) var firstLine: UInt64?
     private(set) var nextLine: UInt64?
@@ -71,12 +83,44 @@ struct TranscriptState: Sendable {
         return state
     }
 
+    /// Claude's answers say what they were given: the uncached, cache-written and cache-read input
+    /// together fill the window. A compaction empties it until the next answer.
+    private mutating func noteContext(_ entry: JSONValue, line: UInt64) {
+        guard entry["isSidechain"]?.bool != true else { return }
+        switch entry["type"]?.string {
+        case "assistant":
+            guard let usage = entry["message"]?["usage"] else { return }
+            let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                .compactMap { usage[$0]?.number }
+                .reduce(0, +)
+            // An error or a reply Claude Code wrote itself was given nothing.
+            guard tokens > 0 else { return }
+            contextTokens = Int(tokens)
+            knowsContext = true
+            mostContextTokens = max(mostContextTokens, Int(tokens))
+        case "system" where entry["subtype"]?.string == "compact_boundary":
+            contextTokens = nil
+            knowsContext = true
+            lastCompaction = line
+            if let before = entry["compactMetadata"]?["preTokens"]?.number {
+                mostContextTokens = max(mostContextTokens, Int(before))
+            }
+        default:
+            break
+        }
+    }
+
     /// Whether lines before the first shown are on the Mac.
     var hasEarlier: Bool { (firstLine ?? 0) > 0 }
 
-    /// What Claude is doing, while a call runs: `Правит LocalStore.swift`.
+    /// What Claude is doing, while a call runs: `Правит LocalStore.swift`; agents it set going
+    /// together all at once, `Работают 3 агента`.
     var currentToolText: String? {
         guard let currentToolId, let call = call(currentToolId), call.state == .running else { return nil }
+        if ToolSummary.isAgent(call.tool), runningAgents.count > 1 {
+            let count = runningAgents.count
+            return "Работают \(count) \(Russian.plural(count, "агент", "агента", "агентов"))"
+        }
         return ToolSummary.activity(call)
     }
 
@@ -94,6 +138,7 @@ struct TranscriptState: Sendable {
         if let branch = entry["gitBranch"]?.string, branch != gitBranch {
             gitBranch = branch
         }
+        noteContext(entry, line: line)
         let date = TranscriptParser.date(of: entry)
         let pieces = TranscriptParser.pieces(of: entry)
         // A thought took from the line before it to its own: lines are dated as they end.
@@ -141,6 +186,9 @@ struct TranscriptState: Sendable {
                     background.append(task)
                 }
                 toolStarted[toolUseId] = date
+                if ToolSummary.isAgent(name) {
+                    runningAgents.insert(toolUseId)
+                }
                 let diff = DiffStat(tool: name, input: input)
                 let call = ToolCall(
                     toolUseId: toolUseId, tool: name, summary: ToolSummary.text(tool: name, input: input, cwd: cwd),
@@ -169,6 +217,7 @@ struct TranscriptState: Sendable {
                 startReply(thinking: false)
             case .toolResult(let toolUseId, let isError, let output, let hunks):
                 replyStarted = false
+                runningAgents.remove(toolUseId)
                 if let task = background.firstIndex(where: { $0.id == toolUseId }) {
                     // One left in the background answers at once that it started; it ends later.
                     if Self.startedInBackground(output) {

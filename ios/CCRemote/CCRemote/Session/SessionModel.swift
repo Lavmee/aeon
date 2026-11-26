@@ -77,6 +77,18 @@ final class SessionModel {
     private(set) var background: [BackgroundTask] = []
     /// The lines the session's edits added and removed, for the chip over the chat.
     private(set) var diffTotal = DiffStat(added: 0, removed: 0)
+    /// How full the context window is, from the transcript: what Claude's last answer was given.
+    private var contextTokens: Int?
+    private var knowsContext = false
+    private var mostContextTokens = 0
+    /// How full the context is, as the Mac's Claude measured it after a turn: the window, and what
+    /// fills it.
+    private(set) var macContext: ContextUsage?
+    /// A compaction this phone asked of the Mac's Claude is under way.
+    private(set) var isCompacting = false
+    /// The last compaction in the transcript when this phone asked for one: a later one ends it.
+    @ObservationIgnored private var compactingAfter: UInt64?
+    @ObservationIgnored private var compactingGivesUp: Task<Void, Never>?
     /// Every group of steps open, as the desktop app's detailed view: for every session.
     private(set) var isDetailed = UserDefaults.standard.bool(forKey: SessionModel.detailedKey)
     /// The changes screen is open.
@@ -413,6 +425,10 @@ final class SessionModel {
                 if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
                     setAnswer(.resolvedOnMac, for: ref)
                 }
+            case .context(let usage):
+                if macContext != usage { macContext = usage }
+            case .compacted(let error):
+                endCompacting(error: error.map(Self.compactionError))
             }
         }
     }
@@ -531,6 +547,12 @@ final class SessionModel {
         if plan != transcript.plan { plan = transcript.plan }
         if background != transcript.background { background = transcript.background }
         if diffTotal != transcript.diffTotal { diffTotal = transcript.diffTotal }
+        if contextTokens != transcript.contextTokens { contextTokens = transcript.contextTokens }
+        if knowsContext != transcript.knowsContext { knowsContext = transcript.knowsContext }
+        if mostContextTokens != transcript.mostContextTokens { mostContextTokens = transcript.mostContextTokens }
+        if isCompacting, transcript.lastCompaction != compactingAfter {
+            endCompacting(error: nil)
+        }
     }
 
     private func setDesktop(_ presence: DesktopPresence?) {
@@ -897,6 +919,63 @@ final class SessionModel {
                 runError = error.localizedDescription
             }
         }
+    }
+
+    // MARK: Context
+
+    /// How full the context window is, for the session's panel; no fill until Claude answers. The
+    /// fill comes from the transcript, which has every answer as it lands; the window and what
+    /// fills it from the Mac, when it measured them.
+    var context: ContextFill {
+        ContextFill(
+            tokens: knowsContext ? contextTokens : macContext?.tokens,
+            window: macContext?.window ?? ContextFill.guessedWindow(mostTokens: mostContextTokens),
+            parts: macContext?.parts
+        )
+    }
+
+    /// The conversation can be compacted from here: only a session open in Claude on the Mac,
+    /// through the mod there, and one whose mod measures the context, as those that can compact
+    /// do. A run of the phone's own has no way to.
+    var canCompact: Bool { desktop != nil && macContext != nil }
+
+    /// Compacts the conversation of the Mac's Claude, as `/compact` there; between turns only.
+    func compact() {
+        guard desktop != nil, desktop?.busy != true, !isCompacting else { return }
+        isCompacting = true
+        compactingAfter = transcript.lastCompaction
+        compactingGivesUp?.cancel()
+        // The Mac tells when it is done; if that word is lost, the panel doesn't wait for good.
+        compactingGivesUp = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(300))
+            guard !Task.isCancelled else { return }
+            self?.endCompacting(error: nil)
+        }
+        Task {
+            do {
+                try await host.desktop(sessionId: sessionId, .compact)
+            } catch {
+                endCompacting(error: Self.compactionError(error.localizedDescription))
+            }
+        }
+    }
+
+    private func endCompacting(error: String?) {
+        compactingGivesUp?.cancel()
+        compactingGivesUp = nil
+        if isCompacting { isCompacting = false }
+        if let error { runError = error }
+    }
+
+    /// Why the Mac didn't compact, in the app's words where they are known.
+    private static func compactionError(_ reason: String) -> String {
+        if reason.contains("is working") {
+            return "Claude ещё работает: сжать разговор можно, когда он закончит"
+        }
+        if reason.contains("not open") {
+            return "Сессия уже не открыта на Mac"
+        }
+        return "Не удалось сжать разговор: \(reason)"
     }
 
     func interrupt() {

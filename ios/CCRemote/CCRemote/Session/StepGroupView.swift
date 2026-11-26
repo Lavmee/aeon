@@ -282,9 +282,7 @@ private struct CurrentStep: View {
                         Text("Ждёт решения: \(ToolSummary.question(tool: call.tool).dropLast().lowercased())")
                             .foregroundStyle(.waitingInk)
                     } else {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 15)
+                        WorkingDot()
                         Text(ToolSummary.activity(call))
                             .shimmering()
                     }

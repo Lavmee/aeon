@@ -21,6 +21,9 @@ public enum DesktopAction: Encodable, Sendable {
     case message(String)
     /// Stops the running turn.
     case interrupt
+    /// Compacts the conversation, as `/compact` there does: only between turns. How it went comes
+    /// on the session's subscription.
+    case compact
     /// Answers a permission request that came on the session's subscription. When allowing, the
     /// tool may run with `updatedInput` (the answers to Claude's questions) and the session take
     /// `updatedPermissions` (the mode a plan goes on in).
@@ -42,6 +45,8 @@ public enum DesktopAction: Encodable, Sendable {
             try container.encode(text, forKey: .text)
         case .interrupt:
             try container.encode("interrupt", forKey: .type)
+        case .compact:
+            try container.encode("compact", forKey: .type)
         case .decide(let requestId, let decision, let message, let updatedInput, let updatedPermissions):
             try container.encode("decide", forKey: .type)
             try container.encode(requestId, forKey: .requestId)
@@ -50,6 +55,39 @@ public enum DesktopAction: Encodable, Sendable {
             try container.encodeIfPresent(updatedInput, forKey: .updatedInput)
             try container.encodeIfPresent(updatedPermissions, forKey: .updatedPermissions)
         }
+    }
+}
+
+/// How full a session's context window is, as Claude Code on the Mac measured it.
+public struct ContextUsage: Sendable, Hashable {
+    /// What Claude's last answer was given; none until the first answer after the session started
+    /// or was compacted.
+    public let tokens: Int?
+    /// The model's context window.
+    public let window: Int
+    /// What fills it, as `/context` estimates it.
+    public let parts: ContextParts?
+
+    public init(tokens: Int?, window: Int, parts: ContextParts?) {
+        self.tokens = tokens
+        self.window = window
+        self.parts = parts
+    }
+}
+
+/// What fills a context window, in tokens, as `/context` estimates it.
+public struct ContextParts: Codable, Sendable, Hashable {
+    /// The system prompt and memory files (CLAUDE.md).
+    public let system: Int
+    /// Tool definitions: Claude Code's own, MCP servers', agents and skills listed.
+    public let tools: Int
+    /// The conversation.
+    public let messages: Int
+
+    public init(system: Int, tools: Int, messages: Int) {
+        self.system = system
+        self.tools = tools
+        self.messages = messages
     }
 }
 

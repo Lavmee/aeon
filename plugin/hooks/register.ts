@@ -1,4 +1,4 @@
-import type { EngineInterface, PermissionRequestDecision, Register } from 'claude-code'
+import type { ContextCategory, EngineInterface, PermissionRequestDecision, Register } from 'claude-code'
 
 // Talks to cc-remoted, the CC Remote daemon, over bridge.sock in its home
 // (HTTP over a Unix socket; the protocol is in the daemon's desktop.rs).
@@ -20,7 +20,10 @@ const PERMISSION_TIMEOUT_MS = 190_000
 /** A report must never hold the session up. */
 const REPORT_BUDGET_MS = 300
 
-type Command = { kind: 'message'; id: string; text: string } | { kind: 'interrupt'; id: string }
+type Command =
+  | { kind: 'message'; id: string; text: string }
+  | { kind: 'interrupt'; id: string }
+  | { kind: 'compact'; id: string }
 
 type PollAnswer = { commands?: Command[]; watched?: boolean }
 
@@ -116,6 +119,9 @@ async function poll($: EngineInterface): Promise<void> {
         $.ui.toast('📱 Сообщение с телефона')
         // Not awaited: it resolves only once the turn starts, and polling must go on.
         void $.prompt.submit({ text: command.text, asUser: true }).catch(() => undefined)
+      } else if (command.kind === 'compact') {
+        // Not awaited either: a compaction takes a minute.
+        void compact($)
       } else if (turnId !== undefined) {
         await $.turn.abort({ turnId }).catch(() => undefined)
       }
@@ -151,6 +157,57 @@ async function reportLimits($: EngineInterface, windows: readonly Window[]): Pro
   await call($, '/v1/limits', { windows: body }).catch(() => undefined)
 }
 
+/**
+ * Tells the daemon how full the context window is, and what fills it, for the phone's session
+ * panel: the window is what a phone can't read from the transcript. The breakdown is the local
+ * estimate, which asks the API nothing. Not awaited by anyone.
+ */
+async function reportContext($: EngineInterface): Promise<void> {
+  if (socket === undefined || sessionId === '') {
+    return
+  }
+  try {
+    const { context } = await $.session.usage({ breakdown: 'summary' })
+    const parts = context.breakdown === undefined ? undefined : contextParts(context.breakdown.categories)
+    await call($, '/v1/context', { session: sessionId, tokens: context.tokens, window: context.window, parts })
+  } catch {
+    // The panel goes on with what the transcript says.
+  }
+}
+
+/**
+ * The breakdown's rows in the three a phone shows: the system prompt with the memory files, the
+ * tool definitions (the engine's, MCP servers', agents and skills listed), and the conversation.
+ * Free space, the compaction buffer and tools loaded on demand are not in use.
+ */
+function contextParts(categories: readonly ContextCategory[]): { system: number; tools: number; messages: number } {
+  const parts = { system: 0, tools: 0, messages: 0 }
+  for (const category of categories) {
+    if (category.kind !== 'used') {
+      continue
+    }
+    // The kinds don't say which rows are which, so the names /context prints do.
+    const name = category.name.toLowerCase()
+    const part = name.includes('message') ? 'messages' : name.includes('system prompt') || name.includes('memory') ? 'system' : 'tools'
+    parts[part] += Math.max(0, Math.round(category.tokens))
+  }
+  return parts
+}
+
+/** Compacts the conversation for a phone, as `/compact` would, and tells the daemon how it went. */
+async function compact($: EngineInterface): Promise<void> {
+  $.ui.toast('📱 Сжатие контекста с телефона')
+  let error: string | undefined
+  try {
+    const result = await $.session.compact()
+    error = result.skip
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+  }
+  await call($, '/v1/event', { session: sessionId, kind: 'compacted', error }).catch(() => undefined)
+  void reportContext($)
+}
+
 /** Joins the daemon's list once this session is one a person works in. */
 async function activate($: EngineInterface): Promise<void> {
   if (socket !== undefined) {
@@ -176,6 +233,7 @@ async function activate($: EngineInterface): Promise<void> {
     .usage()
     .then(usage => reportLimits($, usage.rateLimits))
     .catch(() => undefined)
+  void reportContext($)
 }
 
 export const register: Register = on => {
@@ -192,10 +250,14 @@ export const register: Register = on => {
     return attached
   })
 
-  // A limit window moved a whole point, or the account's limit status changed.
+  // A limit window moved a whole point, or the account's limit status changed; after a turn,
+  // the context's fill moved.
   on('session.measure', async ($, e, next) => {
     if (e.changed.includes('rateLimits')) {
       void reportLimits($, e.rateLimits)
+    }
+    if (e.changed.includes('context')) {
+      void reportContext($)
     }
     return next(e)
   })

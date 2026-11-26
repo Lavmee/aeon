@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The open session beside its chat, as the desktop app's right pane: Claude's task list, the
-/// files its edits changed, and what it left running, commands and agents. Under the chat on the
-/// right, out with a swipe to the left or the button in the chat's bar.
+/// The open session beside its chat, as the desktop app's right pane: how full Claude's context
+/// is, its task list, the files its edits changed, and what it left running, commands and agents.
+/// Under the chat on the right, out with a swipe to the left or the button in the chat's bar.
 struct SessionPanel: View {
     let model: SessionModel
+    /// The panel is out, not only laid out under the chat: its bar grows as it comes.
+    let isShown: Bool
     /// Puts the chat back and opens the changes screen over it.
     let showChanges: () -> Void
 
@@ -14,6 +16,7 @@ struct SessionPanel: View {
         let ended = model.background.filter { $0.state != .running }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                ContextSection(model: model, fill: model.context, isShown: isShown)
                 if !model.plan.isEmpty {
                     section("Задачи", trailing: Text(progress).foregroundStyle(.inkSecondary)) {
                         PlanList(plan: model.plan)
@@ -58,6 +61,17 @@ struct SessionPanel: View {
     }
 
     private func section<Content: View>(_ title: String, trailing: Text? = nil, @ViewBuilder content: () -> Content) -> some View {
+        PanelSection(title: title, trailing: trailing, content: content)
+    }
+}
+
+/// A section of the panel: its title, a figure beside it, and its card.
+private struct PanelSection<Content: View>: View {
+    let title: String
+    var trailing: Text?
+    @ViewBuilder let content: Content
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)
@@ -72,8 +86,249 @@ struct SessionPanel: View {
                 }
             }
             .padding(.horizontal, 4)
-            content()
+            content
         }
+    }
+}
+
+/// How full Claude's context window is: a bar and the tokens, what fills it on a tap, a warning
+/// when Claude Code is about to compact on its own, and for a session open on the Mac a way to
+/// compact it now.
+private struct ContextSection: View {
+    let model: SessionModel
+    let fill: ContextFill
+    let isShown: Bool
+    @State private var isOpen = false
+    /// The bar has grown to its width since the panel came out; it starts from nothing each time.
+    @State private var hasGrown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let compacting = model.isCompacting
+        let breakdown = compacting ? nil : fill.breakdown
+        let isOpen = isOpen && breakdown != nil
+        let hot = fill.isNearlyFull && !compacting
+        PanelSection(title: "Контекст", trailing: compacting ? nil : percentText(hot: hot)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.smooth(duration: 0.3)) { self.isOpen.toggle() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if fill.tokens != nil || compacting {
+                            ContextBar(
+                                fill: fill,
+                                breakdown: breakdown,
+                                share: hasGrown ? (compacting ? 0.1 : fill.fraction) : 0,
+                                isSplit: isOpen,
+                                isHot: hot,
+                                isSqueezing: compacting
+                            )
+                            .transition(.opacity)
+                        }
+                        caption(compacting: compacting, canOpen: breakdown != nil, isOpen: isOpen)
+                        if hot {
+                            Text("Скоро Claude сожмёт разговор сам")
+                                .font(.footnote)
+                                .foregroundStyle(.waitingInk)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, fill.tokens != nil || compacting ? 12 : 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(breakdown == nil)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spokenLabel(compacting: compacting))
+                .accessibilityHint(breakdown == nil ? "" : isOpen ? "Скрыть, из чего он состоит" : "Показать, из чего он состоит")
+                if isOpen, let breakdown {
+                    ContextBreakdownList(breakdown: breakdown)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                if model.canCompact, fill.tokens != nil, !compacting {
+                    compactButton
+                        .transition(.opacity)
+                }
+            }
+            .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))
+            .clipShape(.rect(cornerRadius: 20, style: .continuous))
+        }
+        .animation(.smooth(duration: 0.35), value: hot)
+        .animation(.smooth(duration: 0.35), value: compacting)
+        .animation(.smooth(duration: 0.35), value: fill.tokens == nil)
+        .onChange(of: isShown, initial: true) { _, shown in
+            if !shown {
+                hasGrown = false
+            } else if reduceMotion {
+                hasGrown = true
+            } else {
+                withAnimation(.smooth(duration: 0.8).delay(0.35)) { hasGrown = true }
+            }
+        }
+    }
+
+    /// `62 %`, warm once Claude Code is about to compact.
+    private func percentText(hot: Bool) -> Text? {
+        fill.percent.map { percent in
+            Text("\(percent)\u{202F}%")
+                .foregroundStyle(hot ? Color.waitingInk : Color.inkSecondary)
+                .fontWeight(hot ? .semibold : .regular)
+        }
+    }
+
+    @ViewBuilder
+    private func caption(compacting: Bool, canOpen: Bool, isOpen: Bool) -> some View {
+        if compacting {
+            HStack(spacing: 8) {
+                WorkingDot()
+                Text("Сжимает разговор")
+                    .shimmering()
+            }
+            .font(.subheadline.weight(.medium))
+        } else if let used = fill.usedText {
+            HStack(spacing: 8) {
+                Text(used)
+                    .font(.footnote)
+                    .foregroundStyle(.inkSecondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.inkFaint)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .opacity(canOpen ? 1 : 0)
+            }
+        } else {
+            Text("Появится после ответа Claude")
+                .font(.subheadline)
+                .foregroundStyle(.inkSecondary)
+        }
+    }
+
+    private var compactButton: some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button {
+                model.compact()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.and.line.horizontal.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 18)
+                    Text("Сжать контекст")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .tint(.accent)
+            // Claude Code compacts between turns only.
+            .disabled(model.desktop?.busy == true)
+            .accessibilityHint(model.desktop?.busy == true ? "Можно, когда Claude закончит ход" : "Как /compact на Mac")
+        }
+    }
+
+    private func spokenLabel(compacting: Bool) -> String {
+        if compacting { return "Сжимает разговор" }
+        guard let percent = fill.percent, let used = fill.usedText else { return "Появится после ответа Claude" }
+        let warning = fill.isNearlyFull ? ". Скоро Claude сожмёт разговор сам" : ""
+        return "Заполнен на \(percent) процентов, \(used)\(warning)"
+    }
+}
+
+/// The window as a bar: what fills it in one color, or in its parts, and what is free. Warm when
+/// nearly full; while compacting it shrinks slowly and pulses.
+private struct ContextBar: View {
+    let fill: ContextFill
+    let breakdown: ContextFill.Breakdown?
+    /// How much of the bar is filled, from 0 to 1.
+    let share: Double
+    /// In its parts, a gap between them.
+    let isSplit: Bool
+    let isHot: Bool
+    let isSqueezing: Bool
+    @State private var isDim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Parts of what fills it, adding up to 1: the whole fill is the conversation's while the
+        // Mac hasn't said what else is in it.
+        let used = breakdown.map { Double(max($0.system + $0.tools + $0.messages, 1)) }
+        let parts: [Double] = breakdown.map { [Double($0.system), Double($0.tools), Double($0.messages)].map { $0 / (used ?? 1) } } ?? [0, 0, 1]
+        let gap: CGFloat = isSplit ? 2 : 0
+        let colors: [Color] = isSplit ? [.vizSystem, .vizTools, .vizMessages] : Array(repeating: isHot ? .waiting : .vizMessages, count: 3)
+        GeometryReader { geometry in
+            let width = max(0, geometry.size.width - gap * 3) * share
+            HStack(spacing: gap) {
+                ForEach(0..<3, id: \.self) { index in
+                    Rectangle()
+                        .fill(colors[index])
+                        .frame(width: width * parts[index])
+                }
+                .opacity(isDim ? 0.45 : 1)
+                Rectangle()
+                    .fill(isSplit ? Color.fillMuted : isHot ? Color.waitingSoft : Color.accentSoft)
+            }
+        }
+        .frame(height: 8)
+        .clipShape(.rect(cornerRadius: 4))
+        .animation(.smooth(duration: isSqueezing ? 2.6 : 0.4), value: share)
+        .animation(.smooth(duration: 0.3), value: isSplit)
+        .animation(.easeInOut(duration: 0.3), value: isHot)
+        .onChange(of: isSqueezing, initial: true) { _, squeezing in
+            if squeezing, !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { isDim = true }
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) { isDim = false }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// What fills the window, as `/context` counts it: each part with its color and tokens.
+private struct ContextBreakdownList: View {
+    let breakdown: ContextFill.Breakdown
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row("Системный промпт", breakdown.system, color: .vizSystem)
+            row("Инструменты", breakdown.tools, color: .vizTools)
+            row("Сообщения", breakdown.messages, color: .vizMessages)
+            row("Свободно", breakdown.free, color: nil)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Из чего состоит контекст")
+    }
+
+    private func row(_ name: String, _ tokens: Int, color: Color?) -> some View {
+        HStack(spacing: 10) {
+            Group {
+                if let color {
+                    RoundedRectangle(cornerRadius: 3).fill(color)
+                } else {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.inkFaint, lineWidth: 1.5)
+                }
+            }
+            .frame(width: 10, height: 10)
+            .accessibilityHidden(true)
+            Text(name)
+                .foregroundStyle(.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(ContextFill.amount(tokens))
+                .foregroundStyle(.inkSecondary)
+                .monospacedDigit()
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -199,8 +454,7 @@ private struct TaskRows: View {
         switch task.state {
         case .running:
             HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.mini)
+                WorkingDot(size: 8, column: 12)
                 if let started = task.started {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text("Работает · \(Self.elapsed(since: started, now: context.date))")

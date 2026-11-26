@@ -2,13 +2,16 @@ import CCRemoteCore
 import SwiftUI
 
 /// A session in the list: a mark when it needs you or runs, its title and when it last changed,
-/// and under them one line more: what it waits for or does, or what was last asked of it.
+/// and under them one line more: what it waits for or does, or what was last asked of it. In the
+/// drawer, the mark and the title alone, on one line.
 struct SessionRow: View {
     let session: SessionInfo
+    /// The drawer's: the mark says what the session waits for or does, the title which it is.
+    var isCompact = false
     var attention: SessionAttention = .none
     /// In the "needs you" and "running" sections the folder isn't the section's, so the row names it.
     var showsFolder = false
-    /// The spinner turns and the time ticks only where they can be seen.
+    /// The dot breathes and the time ticks only where they can be seen.
     var animates = true
     /// The Mac answered: whether the session is open there is now, not as it was kept.
     var isLive = true
@@ -22,9 +25,34 @@ struct SessionRow: View {
     var ranWhenLost = false
 
     var body: some View {
+        if isCompact {
+            HStack(spacing: 10) {
+                indicator
+                    .frame(width: 12)
+                Text(session.displayTitle)
+                    .font(.body.weight(isProminent ? .medium : .regular))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // The design's 22-point line, a little more than the font's own.
+            .frame(minHeight: 22)
+            .accessibilityElement(children: .combine)
+        } else {
+            fullRow
+        }
+    }
+
+    /// It needs you, works, or has a message that didn't go: its title stands out.
+    private var isProminent: Bool {
+        attention != .none || unsent != nil
+    }
+
+    private var fullRow: some View {
         HStack(alignment: .top, spacing: 10) {
             indicator
                 .frame(width: 12)
+                .padding(.top, 7)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(Highlight.text(session.displayTitle, query))
@@ -57,7 +85,6 @@ struct SessionRow: View {
             Circle()
                 .fill(.danger)
                 .frame(width: 8, height: 8)
-                .padding(.top, 7)
                 .accessibilityLabel("Сообщение не отправлено")
         } else {
             mark
@@ -71,21 +98,10 @@ struct SessionRow: View {
             Circle()
                 .fill(.waiting)
                 .frame(width: 8, height: 8)
-                .padding(.top, 7)
                 .accessibilityLabel("Ждёт решения")
         case .running:
-            Group {
-                if animates {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: "circle.dotted")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.inkSecondary)
-                }
-            }
-            .padding(.top, 4)
-            .accessibilityLabel("Claude работает")
+            WorkingDot(size: 8, column: 8, isActive: animates, label: "Claude работает")
+                .frame(height: 8)
         case .none:
             Color.clear.frame(width: 8, height: 8)
                 .accessibilityHidden(true)

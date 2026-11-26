@@ -74,6 +74,27 @@ struct ProtocolTests {
         #expect(sessions[0].desktop?.surface == "terminal")
     }
 
+    @Test func tellsAndCompactsTheContext() throws {
+        let compact = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .compact))
+        let object = try #require(JSONSerialization.jsonObject(with: compact) as? [String: Any])
+        #expect((object["action"] as? [String: Any])?["type"] as? String == "compact")
+
+        let frames = [
+            #"{"type":"context","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#,
+            #"{"type":"context","window":1000000}"#,
+            #"{"type":"compacted","error":"Claude is working"}"#,
+            #"{"type":"compacted"}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .context(let full) = decoded[0] else { Issue.record("full"); return }
+        #expect(full == ContextUsage(tokens: 124_000, window: 200_000, parts: ContextParts(system: 3000, tools: 15_000, messages: 106_000)))
+        guard case .context(let fresh) = decoded[1] else { Issue.record("fresh"); return }
+        #expect(fresh.tokens == nil && fresh.parts == nil && fresh.window == 1_000_000)
+        guard case .compacted(let error) = decoded[2] else { Issue.record("refused"); return }
+        #expect(error == "Claude is working")
+        guard case .compacted(nil) = decoded[3] else { Issue.record("compacted"); return }
+    }
+
     @Test func uploadsFiles() throws {
         let request = try JSONEncoder().encode(Request.upload(name: "a.png", data: Data([0, 1, 2])))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

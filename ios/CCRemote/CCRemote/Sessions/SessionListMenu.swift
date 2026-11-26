@@ -39,13 +39,13 @@ struct SessionListMenu: View {
             let running = model.sessions.filter { attention[$0.id] == .running }
             // Sections' own headers stand far apart and stick; these are rows, close to theirs.
             if !waiting.isEmpty {
-                header("Нужно решение", first: true)
+                header("Нужно решение")
                 ForEach(waiting) { session in
                     row(session, attention: .waiting, showsFolder: true)
                 }
             }
             if !running.isEmpty {
-                header("Работают", first: waiting.isEmpty)
+                header("Работают")
                 ForEach(running) { session in
                     row(session, attention: .running, showsFolder: true)
                 }
@@ -54,7 +54,7 @@ struct SessionListMenu: View {
                 // A session that needs you or runs is in its section above, not twice.
                 let resting = group.sessions.filter { (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
                 if !resting.isEmpty {
-                    header(group.name, first: waiting.isEmpty && running.isEmpty && group.id == model.groups.first?.id)
+                    header(group.name)
                     ForEach(resting) { session in
                         row(session, attention: .none)
                     }
@@ -70,6 +70,8 @@ struct SessionListMenu: View {
             }
         }
         .listStyle(.plain)
+        // iOS 26 makes a row at least 52 points; the drawer's are 44, two apart, as designed.
+        .environment(\.defaultMinListRowHeight, 0)
         .tint(.primary)
         .overlay {
             if model.sessions.isEmpty {
@@ -202,26 +204,27 @@ struct SessionListMenu: View {
                 open(.session(SessionRoute(session, hostId: hostId)))
             }
         } label: {
-            SessionRow(session: session, attention: attention, showsFolder: showsFolder, animates: isVisible,
+            SessionRow(session: session, isCompact: true, attention: attention, showsFolder: showsFolder, animates: isVisible,
                        isLive: model.connection == .connected,
                        activity: attention == .running ? model.activity(for: session) : nil,
                        unsent: model.unsent(for: session), ranWhenLost: model.ranWhenLost(session))
         }
-        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+        // 44 points a row, 2 between them: the highlight leaves a point above and below.
+        .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
         .listRowSeparator(.hidden)
         // The others clear: in the iPad's sidebar a row's own white would show on its glass.
         .listRowBackground(Self.highlight.opacity(session.id == current.sessionId ? 1 : 0))
     }
 
     /// A section's name over its sessions, on one line: the narrow drawer has no room for more.
-    private func header(_ title: String, first: Bool = false) -> some View {
+    private func header(_ title: String) -> some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.inkSecondary)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .listRowInsets(EdgeInsets(top: first ? 10 : 18, leading: 20, bottom: 2, trailing: 20))
+            .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 2, trailing: 20))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             .accessibilityAddTraits(.isHeader)
@@ -256,10 +259,8 @@ private struct OfflineNotice: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if isRetrying {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel("Подключаюсь")
+                WorkingDot(size: 11, column: 44, label: "Подключаюсь")
+                    .frame(height: 44)
             } else {
                 Button("Повторить") {
                     isRetrying = true

@@ -53,6 +53,11 @@ enum ToolSummary {
         isDesktopApp(tool) || tool == "ToolSearch"
     }
 
+    /// The call that sets a subagent going, by its old name and its new.
+    static func isAgent(_ tool: String) -> Bool {
+        tool == "Task" || tool == "Agent"
+    }
+
     /// `swift build` of `cd /Users/me/app && swift build`: the folder it goes to says little.
     static func withoutCd(_ command: String) -> String {
         guard let match = command.firstMatch(of: /^\s*cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/) else { return command }

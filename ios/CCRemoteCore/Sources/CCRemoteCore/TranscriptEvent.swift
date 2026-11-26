@@ -11,4 +11,8 @@ public enum TranscriptEvent: Sendable {
     case permission(PermissionRequest)
     /// That permission is no longer waiting: answered somewhere, or abandoned.
     case permissionResolved(requestId: String)
+    /// How full the context window is, as Claude on the Mac measured it after a turn.
+    case context(ContextUsage)
+    /// A compaction asked with `RemoteHost.desktop` ended; `error` says why nothing was compacted.
+    case compacted(error: String?)
 }

@@ -74,6 +74,13 @@ extension ShapeStyle where Self == Color {
 
     static var diffAdded: Color { Color(light: 0x34C759, dark: 0x30D158).opacity(0.15) }
     static var diffRemoved: Color { Color(light: 0xFF3B30, dark: 0xFF453A).opacity(0.13) }
+
+    // MARK: Data
+
+    /// The parts of the context window, as its bar splits it: told apart by lightness too.
+    static var vizSystem: Color { Color(light: 0x6A4CE2, dark: 0x9887EF) }
+    static var vizTools: Color { Color(light: 0x00B894, dark: 0x00A888) }
+    static var vizMessages: Color { Color(light: 0x0066D6, dark: 0x338CED) }
 }
 
 private extension Color {

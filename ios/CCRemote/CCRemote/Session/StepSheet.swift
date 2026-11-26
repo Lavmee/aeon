@@ -64,8 +64,7 @@ struct StepSheet: View {
         HStack(spacing: 8) {
             switch detail.state {
             case .running:
-                ProgressView()
-                    .controlSize(.small)
+                WorkingDot(size: 11, column: 20)
                 Text("Выполняется…")
                     .foregroundStyle(.inkSecondary)
             case .done:

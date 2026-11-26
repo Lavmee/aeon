@@ -123,8 +123,7 @@ private struct OfflineBanner: View {
         HStack(spacing: 8) {
             if model.isReconnecting {
                 HStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
+                    WorkingDot()
                     Text("Подключаюсь к \(model.hostName)…")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.inkSecondary)
@@ -193,9 +192,7 @@ private struct RunStatusBar: View {
                     withAnimation(.smooth(duration: 0.3)) { isPlanOpen.toggle() }
                 } label: {
                     HStack(spacing: 10) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 15)
+                        WorkingDot()
                         Text(showsPlan ? current.map { plan[$0].activeText } ?? status.text : status.text)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.ink)
@@ -299,9 +296,7 @@ struct PlanList: View {
                 .foregroundStyle(.success)
                 .accessibilityLabel("Сделано")
         case .inProgress:
-            Image(systemName: "circle.dashed")
-                .foregroundStyle(.inkSecondary)
-                .accessibilityLabel("Выполняется")
+            WorkingDot(size: 8, column: 16, label: "Выполняется")
         case .pending:
             Image(systemName: "circle")
                 .foregroundStyle(.inkFaint)

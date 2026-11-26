@@ -8,9 +8,10 @@
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
 //! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?}` | `{commands, watched}`  |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end}` | `{}`                  |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted, error?}` | `{}`  |
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id}` | `{decision, message}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
+//! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
 //!
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
@@ -18,6 +19,9 @@
 //! seconds. A permission is held for a phone only while one is watching that
 //! session (has it open), and for at most three minutes; otherwise, and when the
 //! last phone leaves, the answer is `ask`, and the session shows its own dialog.
+//!
+//! A session's context, as its mod last measured it, is kept while the daemon runs, after the
+//! session closes too: the window it tells is what a phone can't read from the transcript.
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -28,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
-use cc_remote_proto::{DesktopDecision, DesktopPresence};
+use cc_remote_proto::{ContextParts, DesktopDecision, DesktopPresence};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
@@ -67,6 +71,8 @@ struct State {
     pending: HashMap<String, Pending>,
     /// Phones with the session open, by session.
     watchers: HashMap<String, usize>,
+    /// How full each session's context was when its mod last measured it.
+    contexts: HashMap<String, ContextUsage>,
     next_id: u64,
 }
 
@@ -86,6 +92,7 @@ struct Presence {
 enum Command {
     Message { id: String, text: String },
     Interrupt { id: String },
+    Compact { id: String },
 }
 
 struct Pending {
@@ -119,17 +126,35 @@ impl Answer {
     }
 }
 
+/// How full a session's context window is, as its mod measured it.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct ContextUsage {
+    /// What Claude's last answer was given; none before the first answer after a start or a compaction.
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    pub window: u64,
+    #[serde(default)]
+    pub parts: Option<ContextParts>,
+}
+
 #[derive(Clone, Debug)]
 pub enum DesktopEvent {
     State { session: String, presence: Option<DesktopPresence> },
     Permission { session: String, ask: PermissionAsk },
     Resolved { session: String, request_id: String },
+    Context { session: String, context: ContextUsage },
+    /// A compaction a phone asked for ended; `error` says why nothing was compacted.
+    Compacted { session: String, error: Option<String> },
 }
 
 impl DesktopEvent {
     pub fn session(&self) -> &str {
         match self {
-            Self::State { session, .. } | Self::Permission { session, .. } | Self::Resolved { session, .. } => session,
+            Self::State { session, .. }
+            | Self::Permission { session, .. }
+            | Self::Resolved { session, .. }
+            | Self::Context { session, .. }
+            | Self::Compacted { session, .. } => session,
         }
     }
 }
@@ -165,6 +190,11 @@ impl Desktop {
         state.sessions.iter().map(|(id, p)| (id.clone(), p.public())).collect()
     }
 
+    /// How full the session's context was when its mod last measured it.
+    pub fn context(&self, session: &str) -> Option<ContextUsage> {
+        self.state.lock().unwrap().contexts.get(session).cloned()
+    }
+
     /// Permission requests still waiting for an answer in this session.
     pub fn pending(&self, session: &str) -> Vec<PermissionAsk> {
         let state = self.state.lock().unwrap();
@@ -184,8 +214,11 @@ impl Desktop {
             self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
             return Ok(());
         }
-        if !state.sessions.contains_key(session) {
+        let Some(presence) = state.sessions.get(session) else {
             bail!("this session is not open in Claude on the Mac");
+        };
+        if matches!(action, DesktopAction::Compact) && presence.busy {
+            bail!("Claude is working in this session: compact it once the turn ends");
         }
         state.next_id += 1;
         let id = state.next_id.to_string();
@@ -197,6 +230,7 @@ impl Desktop {
                 Command::Message { id, text }
             }
             DesktopAction::Interrupt => Command::Interrupt { id },
+            DesktopAction::Compact => Command::Compact { id },
             DesktopAction::Decide { .. } => unreachable!(),
         };
         state.queues.entry(session.to_string()).or_default().push_back(command);
@@ -341,7 +375,26 @@ impl Desktop {
                     self.emit(DesktopEvent::State { session: event.session, presence: None });
                 }
             }
+            "compacted" => {
+                if let Some(error) = &event.error {
+                    tracing::info!(session = %event.session, %error, "desktop session not compacted");
+                }
+                self.emit(DesktopEvent::Compacted { session: event.session, error: event.error });
+            }
             other => tracing::debug!(kind = other, "unknown desktop event"),
+        }
+    }
+
+    /// Keeps what the mod measured, and tells the phones following the session when it changed.
+    fn measure(&self, body: ContextBody) {
+        let changed = {
+            let mut state = self.state.lock().unwrap();
+            let changed = state.contexts.get(&body.session) != Some(&body.context);
+            state.contexts.insert(body.session.clone(), body.context.clone());
+            changed
+        };
+        if changed {
+            self.emit(DesktopEvent::Context { session: body.session, context: body.context });
         }
     }
 
@@ -466,6 +519,16 @@ struct LimitsBody {
 struct EventBody {
     session: String,
     kind: String,
+    /// Why a compaction did not happen.
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ContextBody {
+    session: String,
+    #[serde(flatten)]
+    context: ContextUsage,
 }
 
 #[derive(Deserialize)]
@@ -540,6 +603,10 @@ async fn handle(desktop: Arc<Desktop>, limits: Arc<Limits>, req: Request<Incomin
             desktop.event(b);
             json!({})
         }),
+        "/v1/context" => parse(&body).map(|b| {
+            desktop.measure(b);
+            json!({})
+        }),
         "/v1/permission" => match parse::<PermissionBody>(&body) {
             Ok(b) => Ok(permission(&desktop, b).await),
             Err(e) => Err(e),
@@ -610,6 +677,34 @@ mod tests {
         assert_eq!(poll(&desktop, "s", false).await["commands"].as_array().unwrap().len(), 0);
     }
 
+    #[tokio::test]
+    async fn compacting_waits_for_the_turn_to_end() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        assert!(desktop.act("s", DesktopAction::Compact).is_err(), "Claude is working");
+        poll(&desktop, "s", false).await;
+        desktop.act("s", DesktopAction::Compact).unwrap();
+        assert_eq!(poll(&desktop, "s", false).await["commands"][0]["kind"], "compact");
+    }
+
+    #[tokio::test]
+    async fn context_is_kept_and_told_when_it_moves() {
+        let desktop = Arc::new(Desktop::default());
+        let mut events = desktop.events();
+        let measured: ContextBody = serde_json::from_str(
+            r#"{"session":"s","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#,
+        )
+        .unwrap();
+        desktop.measure(measured);
+        assert_eq!(desktop.context("s").unwrap().tokens, Some(124_000));
+        assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Context { context, .. } if context.window == 200_000));
+        desktop.measure(serde_json::from_str(r#"{"session":"s","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#).unwrap());
+        assert!(events.try_recv().is_err(), "the same figures again are no news");
+        // Compacted: no answer since, so no fill.
+        desktop.measure(serde_json::from_str(r#"{"session":"s","window":200000}"#).unwrap());
+        assert_eq!(desktop.context("s").unwrap().tokens, None);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_held_poll_returns_when_there_is_something() {
         let desktop = Arc::new(Desktop::default());
@@ -656,9 +751,9 @@ mod tests {
         assert!(desktop.presence("s").is_none());
         poll(&desktop, "s", false).await;
         assert_eq!(desktop.presence("s"), Some(DesktopPresence { surface: Some("desktop".into()), busy: false }));
-        desktop.event(EventBody { session: "s".into(), kind: "turn_start".into() });
+        desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), error: None });
         assert!(desktop.presence("s").unwrap().busy);
-        desktop.event(EventBody { session: "s".into(), kind: "end".into() });
+        desktop.event(EventBody { session: "s".into(), kind: "end".into(), error: None });
         assert!(desktop.presence("s").is_none());
     }
 

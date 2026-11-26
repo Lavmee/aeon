@@ -155,9 +155,7 @@ struct LiveStatusView: View {
 
     private func working(_ text: String) -> some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.mini)
-                .frame(width: 15)
+            WorkingDot()
             Text(text)
                 .shimmering()
         }

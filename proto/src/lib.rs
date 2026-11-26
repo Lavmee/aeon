@@ -9,8 +9,9 @@
 //!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `cc-remote` mod inside them instead of a second Claude:
-//! a `Subscribe` stream also carries their state and permission requests, and
-//! `Request::Desktop` sends messages, stops turns and answers permissions.
+//! a `Subscribe` stream also carries their state, how full their context is and
+//! their permission requests, and `Request::Desktop` sends messages, stops turns,
+//! compacts and answers permissions.
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
@@ -97,6 +98,9 @@ pub enum DesktopAction {
     Message { text: String },
     /// Stops the running turn.
     Interrupt,
+    /// Compacts the conversation, as `/compact` there does: only between turns. How it went
+    /// comes on the session's `Subscribe` stream as `Compacted`.
+    Compact,
     /// Answers a `PermissionRequest` that came on a `Subscribe` stream.
     Decide {
         request_id: String,
@@ -218,6 +222,25 @@ pub enum Response {
         busy: bool,
         surface: Option<String>,
     },
+    /// How full the session's context window is, as Claude Code on the Mac measured it
+    /// (`Subscribe`, a session the mod reported on): sent once caught up, when known, and again
+    /// after each turn.
+    Context {
+        /// What Claude's last answer was given: none until the first answer after the session
+        /// started or was compacted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens: Option<u64>,
+        /// The model's context window.
+        window: u64,
+        /// What fills it, as `/context` estimates it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parts: Option<ContextParts>,
+    },
+    /// A `DesktopAction::Compact` ended (`Subscribe`): `error` says why nothing was compacted.
+    Compacted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// A `PermissionRequest` from a `Subscribe` stream is no longer waiting:
     /// answered (here, by another phone, or at the Mac) or abandoned.
     PermissionResolved {
@@ -269,6 +292,17 @@ pub struct SessionInfo {
     /// on the Mac), in ms since the epoch; none while idle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_since_ms: Option<u64>,
+}
+
+/// What fills a context window, in tokens, as `/context` estimates it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ContextParts {
+    /// The system prompt and memory files (CLAUDE.md).
+    pub system: u64,
+    /// Tool definitions: Claude Code's own, MCP servers', agents and skills listed.
+    pub tools: u64,
+    /// The conversation.
+    pub messages: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -484,6 +518,23 @@ mod tests {
         let RunInput::PermissionDecision { updated_input, updated_permissions, .. } = newer else { panic!("not a decision") };
         assert_eq!(updated_input.unwrap()["answers"]["Q"], "A");
         assert_eq!(updated_permissions.unwrap()[0]["mode"], "acceptEdits");
+    }
+
+    #[test]
+    fn context_says_only_what_is_known() {
+        let compact = serde_json::to_string(&DesktopAction::Compact).unwrap();
+        assert_eq!(compact, r#"{"type":"compact"}"#);
+        let fresh = serde_json::to_string(&Response::Context { tokens: None, window: 200_000, parts: None }).unwrap();
+        assert_eq!(fresh, r#"{"type":"context","window":200000}"#);
+        let full: Response = serde_json::from_str(
+            r#"{"type":"context","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#,
+        )
+        .unwrap();
+        let Response::Context { tokens, parts, .. } = full else { panic!("not a context") };
+        assert_eq!(tokens, Some(124_000));
+        assert_eq!(parts.unwrap().tools, 15_000);
+        let compacted = serde_json::to_string(&Response::Compacted { error: None }).unwrap();
+        assert_eq!(compacted, r#"{"type":"compacted"}"#);
     }
 
     #[test]

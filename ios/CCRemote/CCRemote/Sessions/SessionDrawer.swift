@@ -26,7 +26,7 @@ struct SessionDrawer: View {
                 if let session {
                     DrawerPanel(drawer: drawer, width: panelWidth) {
                         NavigationStack {
-                            SessionPanel(model: session) {
+                            SessionPanel(model: session, isShown: drawer.side == .session) {
                                 drawer.show(nil)
                                 session.showsChanges = true
                             }

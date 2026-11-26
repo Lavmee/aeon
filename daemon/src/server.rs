@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::changes::Changes;
-use crate::desktop::{Desktop, DesktopEvent, PermissionAsk};
+use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
 use crate::index::Index;
 use crate::limits::Limits;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
@@ -295,6 +295,9 @@ async fn subscribe(
     let next_line = tail.as_ref().map_or(first_line, Tail::next_line);
     write_frame(send, &Response::CaughtUp { next_line, first_line: Some(first_line) }).await?;
     write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+    if let Some(context) = daemon.desktop.context(session_id) {
+        write_frame(send, &context_frame(context)).await?;
+    }
     for ask in daemon.desktop.pending(session_id) {
         write_frame(send, &permission_request(&ask)).await?;
     }
@@ -318,6 +321,8 @@ async fn subscribe(
                             DesktopEvent::State { presence, .. } => desktop_state(presence.clone()),
                             DesktopEvent::Permission { ask, .. } => permission_request(ask),
                             DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
+                            DesktopEvent::Context { context, .. } => context_frame(context.clone()),
+                            DesktopEvent::Compacted { error, .. } => Response::Compacted { error: error.clone() },
                         };
                         write_frame(send, &response).await?;
                     }
@@ -325,6 +330,9 @@ async fn subscribe(
                     // Too far behind: say where things stand now.
                     Err(RecvError::Lagged(_)) => {
                         write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+                        if let Some(context) = daemon.desktop.context(session_id) {
+                            write_frame(send, &context_frame(context)).await?;
+                        }
                         for ask in daemon.desktop.pending(session_id) {
                             write_frame(send, &permission_request(&ask)).await?;
                         }
@@ -460,6 +468,10 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
         Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface },
         None => Response::DesktopState { open: false, busy: false, surface: None },
     }
+}
+
+fn context_frame(context: ContextUsage) -> Response {
+    Response::Context { tokens: context.tokens, window: context.window, parts: context.parts }
 }
 
 fn permission_request(ask: &PermissionAsk) -> Response {
