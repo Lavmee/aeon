@@ -24,9 +24,21 @@ struct RootView: View {
                 SessionDrawer(chat: $chat)
             }
         }
-        // Another Mac shown: its sessions, not the last one's.
+        // Another Mac shown: its sessions, not the last one's; or the session of a push from it.
         .onChange(of: model.currentHostId) {
-            chat = .new(folder: nil)
+            if chat.route?.hostId != model.currentHostId {
+                chat = .new(folder: nil)
+            }
+        }
+        // A push tapped: its session, on its Mac.
+        .onChange(of: PushNotifications.shared.opened) { _, route in
+            guard let route, model.hosts.contains(where: { $0.id == route.hostId }) else { return }
+            PushNotifications.shared.opened = nil
+            chat = .session(route)
+            model.select(hostId: route.hostId)
+        }
+        .onChange(of: chat, initial: true) { _, chat in
+            PushNotifications.shared.onScreen = chat.sessionId
         }
         .alert("Не удалось подключить Mac", isPresented: Binding(
             get: { model.pairingError != nil },

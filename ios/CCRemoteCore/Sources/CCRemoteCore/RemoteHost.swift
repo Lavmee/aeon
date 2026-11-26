@@ -163,6 +163,28 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Tells the Mac where this phone takes push notifications, or that it takes none.
+    public func setPush(_ target: PushTarget?) async throws {
+        try await expectDone(.setPush(target))
+    }
+
+    /// Asks the Mac for a push to this phone; throws why it couldn't send one.
+    public func testPush() async throws {
+        try await expectDone(.testPush)
+    }
+
+    private func expectDone(_ request: Request) async throws {
+        let stream = try await open(request)
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .done: return
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: throw RemoteError("Обновите CC Remote на Mac")
+        default: throw RemoteError("Unexpected answer from the Mac")
+        }
+    }
+
     /// Starts Claude Code on the Mac. Read `RunChannel.events()` until it ends.
     public func run(_ request: RunRequest) async throws -> RunChannel {
         RunChannel(stream: try await open(.run(request)))

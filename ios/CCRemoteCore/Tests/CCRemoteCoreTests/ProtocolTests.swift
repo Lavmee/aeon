@@ -129,6 +129,21 @@ struct ProtocolTests {
         ])
     }
 
+    @Test func setsPush() throws {
+        let target = PushTarget(token: "ab12", topic: "tech.app", team: "TEAM", sandbox: true)
+        let on = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(target))) as? [String: Any])
+        #expect(on["type"] as? String == "set_push")
+        let sent = try #require(on["target"] as? [String: Any])
+        #expect(sent["token"] as? String == "ab12")
+        #expect(sent["team"] as? String == "TEAM")
+        #expect(sent["sandbox"] as? Bool == true)
+        let off = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(nil))) as? [String: Any])
+        #expect(off["type"] as? String == "set_push")
+        #expect(off["target"] == nil)
+        let test = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.testPush)) as? [String: Any])
+        #expect(test["type"] as? String == "test_push")
+    }
+
     @Test func readsEntriesStraightFromTheFrame() throws {
         let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
         guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }

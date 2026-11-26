@@ -14,9 +14,13 @@ public enum Request: Encodable, Sendable {
     case upload(name: String, data: Data)
     /// The slash commands a session in `cwd` can run.
     case listCommands(cwd: String)
+    /// Where this phone takes push notifications; none stops them.
+    case setPush(PushTarget?)
+    /// A push to this phone, to show that pushes reach it.
+    case testPush
 
     private enum CodingKeys: String, CodingKey {
-        case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data
+        case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data, target
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -70,6 +74,11 @@ public enum Request: Encodable, Sendable {
         case .listCommands(let cwd):
             try container.encode("list_commands", forKey: .type)
             try container.encode(cwd, forKey: .cwd)
+        case .setPush(let target):
+            try container.encode("set_push", forKey: .type)
+            try container.encodeIfPresent(target, forKey: .target)
+        case .testPush:
+            try container.encode("test_push", forKey: .type)
         }
     }
 }

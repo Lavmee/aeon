@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
+use cc_remote_proto::PushTarget;
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,9 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub paired_at_ms: u64,
+    /// Where its push notifications go, once its app asked for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushTarget>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -133,8 +137,40 @@ impl Store {
         let id = id.to_string();
         devices.retain(|d| d.id != id);
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
-        devices.push(Device { id, name, paired_at_ms: now_ms() });
+        devices.push(Device { id, name, paired_at_ms: now_ms(), push: None });
         self.save_devices(&devices)
+    }
+
+    /// Where the device's push notifications go now; none stops them.
+    pub fn set_push(&self, id: &EndpointId, target: Option<PushTarget>) -> Result<()> {
+        let mut devices = self.devices()?;
+        let id = id.to_string();
+        let Some(device) = devices.iter_mut().find(|d| d.id == id) else { bail!("this device is not paired") };
+        if device.push == target {
+            return Ok(());
+        }
+        device.push = target;
+        self.save_devices(&devices)
+    }
+
+    /// The paired devices that take push notifications.
+    pub fn push_targets(&self) -> Vec<(String, PushTarget)> {
+        self.devices().unwrap_or_default().into_iter().filter_map(|d| Some((d.id, d.push?))).collect()
+    }
+
+    /// Stops pushes to a token APNs no longer takes.
+    pub fn forget_push_token(&self, token: &str) -> Result<()> {
+        let mut devices = self.devices()?;
+        let before = devices.iter().filter(|d| d.push.is_some()).count();
+        for device in &mut devices {
+            if device.push.as_ref().is_some_and(|p| p.token == token) {
+                device.push = None;
+            }
+        }
+        if devices.iter().filter(|d| d.push.is_some()).count() != before {
+            self.save_devices(&devices)?;
+        }
+        Ok(())
     }
 }
 

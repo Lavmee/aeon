@@ -13,6 +13,9 @@
 //! `ListCommands` gives the slash commands a session in a folder can run, for the
 //! phone's composer: a message that starts with `/name` runs that command.
 //!
+//! `SetPush` gives the daemon where to send this phone's push notifications: a session
+//! on the Mac that waits for a decision while nobody uses the Mac.
+//!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `cc-remote` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
@@ -98,6 +101,28 @@ pub enum Request {
     /// last listed them for that folder (or for another, when it hasn't yet). Answered with
     /// `Commands`; an empty list when none was seen yet.
     ListCommands { cwd: String },
+    /// Where this phone takes push notifications, or none to stop them. Answered with `Done`.
+    SetPush {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<PushTarget>,
+    },
+    /// Sends this phone a push to show that they reach it. Answered with `Done`, or `Error` with
+    /// why not: no key on the Mac, no token from this phone, APNs refused.
+    TestPush,
+}
+
+/// A phone's address at Apple's push service (APNs), as its app registered it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PushTarget {
+    /// The device token, in hex.
+    pub token: String,
+    /// The app's bundle id, which pushes are sent to.
+    pub topic: String,
+    /// The Apple developer team the app is signed by: the key that signs pushes is that team's.
+    pub team: String,
+    /// A build from Xcode, served by APNs' development environment.
+    #[serde(default)]
+    pub sandbox: bool,
 }
 
 /// What a phone can do to a session open on the Mac (`Request::Desktop`).
@@ -599,6 +624,19 @@ mod tests {
                 {"name": "review", "description": "Review a PR", "argument_hint": "<pr>"},
             ]})
         );
+    }
+
+    #[test]
+    fn push_json_shape() {
+        let set = Request::SetPush {
+            target: Some(PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: true }),
+        };
+        assert_eq!(
+            serde_json::to_value(&set).unwrap(),
+            serde_json::json!({"type": "set_push", "target": {"token": "ab12", "topic": "tech.app", "team": "TEAM", "sandbox": true}})
+        );
+        let off: Request = serde_json::from_str(r#"{"type":"set_push"}"#).unwrap();
+        assert!(matches!(off, Request::SetPush { target: None }));
     }
 
     #[test]

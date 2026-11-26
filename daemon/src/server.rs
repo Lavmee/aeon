@@ -18,6 +18,7 @@ use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
 use crate::index::Index;
 use crate::commands::Commands;
 use crate::limits::Limits;
+use crate::push::Pusher;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
 use crate::sessions::{self, Tail};
 use crate::shape::{self, Base};
@@ -55,6 +56,10 @@ pub struct Daemon {
     pub limits: Arc<Limits>,
     /// The slash commands Claude Code last listed in each folder.
     pub commands: Arc<Commands>,
+    /// Sends push notifications to phones; none when it couldn't be set up.
+    pub pusher: Option<Arc<Pusher>>,
+    /// This Mac's address, which a push names for the phone to know which Mac it came from.
+    pub endpoint_id: String,
 }
 
 #[derive(Clone, Debug)]
@@ -221,6 +226,17 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::ListCommands { cwd } => write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await,
+        Request::TestPush => {
+            let pusher = daemon.pusher.as_ref().context("push notifications could not be set up on this Mac")?;
+            pusher.test(daemon, &peer.to_string()).await?;
+            write_frame(send, &Response::Done).await
+        }
+        Request::SetPush { target } => {
+            let on = target.is_some();
+            daemon.store.set_push(&peer, target)?;
+            tracing::info!(peer = %peer.fmt_short(), on, "push notifications set");
+            write_frame(send, &Response::Done).await
+        }
         Request::Run { session_id, cwd, prompt, permission_mode, model, thinking } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
@@ -584,6 +600,8 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
+        Request::SetPush { .. } => "set_push",
+        Request::TestPush => "test_push",
     }
 }
 

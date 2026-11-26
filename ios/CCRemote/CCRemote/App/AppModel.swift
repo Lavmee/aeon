@@ -65,6 +65,7 @@ final class AppModel {
         currentHostId = hosts.contains { $0.id == saved } ? saved : hosts.first?.id
         limits = currentHostId.flatMap(Self.keptLimits(host:))
         Task { await store.prune() }
+        PushNotifications.shared.attach(self)
     }
 
     /// The Mac whose sessions are shown.
@@ -151,6 +152,8 @@ final class AppModel {
         } else {
             select(hostId: host.id)
         }
+        // A Mac paired now hears where this phone takes pushes, if it takes them.
+        PushNotifications.shared.tell(hostId: host.id)
     }
 
     func receive(_ url: URL) {

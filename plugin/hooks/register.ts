@@ -15,8 +15,14 @@ const MIN_POLL_MS = 1000
 const MAX_BACKOFF_MS = 30_000
 /** Any other request that takes longer has a daemon that hung. */
 const REQUEST_TIMEOUT_MS = 5000
-/** How long a permission may wait for a phone; the daemon hands it back to the Mac sooner. */
-const PERMISSION_TIMEOUT_MS = 190_000
+/**
+ * How long a permission may wait for a phone. The daemon hands it back to the Mac sooner: after
+ * three minutes while someone uses the Mac, or once they are back; while nobody does, it waits
+ * up to this for an answer from a push notification.
+ */
+const PERMISSION_TIMEOUT_MS = 61 * 60_000
+/** What the daemon is told it may wait, short of the mod giving up. */
+const PERMISSION_WAIT_MS = PERMISSION_TIMEOUT_MS - 60_000
 /** A report must never hold the session up. */
 const REPORT_BUDGET_MS = 300
 
@@ -426,7 +432,7 @@ async function askPhone(
     return await call<PermissionAnswer>(
       $,
       '/v1/permission',
-      { session: sessionId, tool_name: tool, input, tool_use_id: toolUseId },
+      { session: sessionId, tool_name: tool, input, tool_use_id: toolUseId, wait_ms: PERMISSION_WAIT_MS },
       PERMISSION_TIMEOUT_MS,
     )
   } catch {

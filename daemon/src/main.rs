@@ -7,6 +7,7 @@ mod desktop;
 mod index;
 mod light;
 mod limits;
+mod push;
 mod run;
 mod server;
 mod shape;
@@ -140,6 +141,7 @@ async fn main() -> Result<()> {
             let projects_dir_for_changes = projects_dir.clone();
             let sidebar = Arc::new(sidebar::Sidebar::new(sidebar::Sidebar::default_root()));
             let commands = Arc::new(commands::Commands::load(Some(store.home().join("commands.json"))));
+            let pusher = push::Pusher::new(store.home()).map(Arc::new).inspect_err(|e| tracing::warn!("push notifications off: {e:#}")).ok();
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -155,10 +157,16 @@ async fn main() -> Result<()> {
                 changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),
                 sidebar,
                 commands,
+                pusher,
+                endpoint_id: endpoint.id().to_string(),
             });
             // Where phones' files go; Claude is let read there before the first one comes.
             std::fs::create_dir_all(uploads::dir(daemon.store.home()))?;
             uploads::prune(daemon.store.home());
+            // Pushes for decisions waiting while nobody uses the Mac; without a key, none.
+            if let Some(pusher) = daemon.pusher.clone() {
+                tokio::spawn(push::run(daemon.clone(), pusher));
+            }
             let bridge = daemon.store.home().join("bridge.sock");
             tokio::spawn({
                 let limits = daemon.limits.clone();

@@ -48,6 +48,8 @@ struct SessionDrawer: View {
                 }
             }
             .gesture(DrawerPan(drawer: drawer))
+            // Opened from elsewhere (a push): the chat comes back over the list.
+            .onChange(of: chat.id) { drawer.show(nil) }
             .onChange(of: width, initial: true) { _, width in drawer.width = width }
             .onChange(of: panelWidth, initial: true) { _, width in drawer.panelWidth = width }
             .onChange(of: session != nil, initial: true) { _, has in drawer.hasPanel = has }

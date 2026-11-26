@@ -1,0 +1,162 @@
+import CCRemoteCore
+import SwiftUI
+import UIKit
+import UserNotifications
+
+/// Push notifications from the Macs: a session that waits for a decision (a permission, Claude's
+/// question, a plan) while nobody uses the Mac. The phone asks iOS for them and for its token, and
+/// gives every paired Mac the token; each Mac sends its pushes to Apple itself. A push opens its
+/// session, where the decision waits.
+@MainActor @Observable
+final class PushNotifications {
+    static let shared = PushNotifications()
+
+    /// Turned on here; iOS may still not allow them (`authorization`).
+    private(set) var isOn = UserDefaults.standard.bool(forKey: onKey)
+    /// What iOS allows.
+    private(set) var authorization: UNAuthorizationStatus = .notDetermined
+    /// Why the token didn't come, or a Mac wasn't told.
+    private(set) var problem: String?
+    /// A push was tapped: the session it is about, for the screen to open.
+    var opened: SessionRoute?
+    /// The session on screen: its pushes, while it is open, need not show.
+    var onScreen: String?
+
+    @ObservationIgnored private weak var app: AppModel?
+    @ObservationIgnored private var token: String?
+    private static let onKey = "push.on"
+
+    /// The Macs to tell come from the app.
+    func attach(_ app: AppModel) {
+        self.app = app
+    }
+
+    /// At launch: the token again while turned on, as it may change.
+    func start() {
+        Task {
+            await refresh()
+            if isOn, authorization == .authorized || authorization == .provisional {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    func refresh() async {
+        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    /// Asks iOS the first time, then takes the token. False when iOS doesn't allow them.
+    @discardableResult
+    func turnOn() async -> Bool {
+        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        await refresh()
+        guard granted else { return false }
+        setOn(true)
+        UIApplication.shared.registerForRemoteNotifications()
+        return true
+    }
+
+    /// Tells every Mac to stop.
+    func turnOff() async {
+        setOn(false)
+        problem = nil
+        for host in app?.hosts ?? [] {
+            try? await app?.remote(for: host.id)?.setPush(nil)
+        }
+    }
+
+    func registered(_ deviceToken: Data) {
+        token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        problem = nil
+        Task { await tellMacs() }
+    }
+
+    func failed(_ error: any Error) {
+        problem = "iOS не выдал адрес для уведомлений: \(error.localizedDescription)"
+    }
+
+    /// A Mac paired now hears where to push too.
+    func tell(hostId: String) {
+        Task { await tellMacs(only: hostId) }
+    }
+
+    private func tellMacs(only hostId: String? = nil) async {
+        guard isOn, let token, let target = Self.target(token: token), let app else { return }
+        for host in app.hosts where hostId == nil || host.id == hostId {
+            do {
+                try await app.remote(for: host.id)?.setPush(target)
+            } catch {
+                // A Mac away now hears it the next time the app starts.
+                problem = "«\(host.name)» не получил адрес для уведомлений: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func setOn(_ on: Bool) {
+        isOn = on
+        UserDefaults.standard.set(on, forKey: Self.onKey)
+    }
+
+    /// Where pushes reach this app: its token, bundle, team, and APNs' environment.
+    private static func target(token: String) -> PushTarget? {
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
+              let topic = Bundle.main.bundleIdentifier
+        else { return nil }
+        let team = prefix.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return PushTarget(token: token, topic: topic, team: team, sandbox: isSandbox)
+    }
+
+    /// A build signed for development (from Xcode) takes pushes from APNs' development servers: its
+    /// provisioning profile says so. An App Store build has none.
+    private static let isSandbox: Bool = {
+        #if targetEnvironment(simulator)
+        // The simulator has no profile and takes development pushes.
+        true
+        #else
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url)
+        else { return false }
+        // The profile is a signed plist; its XML is there as it is.
+        let text = String(decoding: data, as: UTF8.self)
+        guard let key = text.range(of: "<key>aps-environment</key>") else { return true }
+        let rest = text[key.upperBound...].drop { $0.isWhitespace }
+        return rest.hasPrefix("<string>development</string>")
+        #endif
+    }()
+}
+
+/// What only an app delegate hears: the push token, and pushes shown or tapped.
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        PushNotifications.shared.start()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushNotifications.shared.registered(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        PushNotifications.shared.failed(error)
+    }
+
+    /// In the app: shown, unless it is about the session on screen, which shows it already.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        let session = notification.request.content.userInfo["session"] as? String
+        let onScreen = await MainActor.run { PushNotifications.shared.onScreen }
+        return session != nil && session == onScreen ? [] : [.banner, .list, .sound]
+    }
+
+    /// Tapped: its session opens.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        guard let host = content.userInfo["host"] as? String, let session = content.userInfo["session"] as? String, !session.isEmpty
+        else { return }
+        let title = content.title
+        await MainActor.run {
+            PushNotifications.shared.opened = SessionRoute(hostId: host, sessionId: session, title: title)
+        }
+    }
+}

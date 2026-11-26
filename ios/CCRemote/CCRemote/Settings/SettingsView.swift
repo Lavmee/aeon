@@ -1,8 +1,8 @@
 import CCRemoteCore
 import SwiftUI
 
-/// The app's settings, as iOS shows its own: the Macs this iPhone is paired with, the
-/// subscription's limits, this iPhone, and the version.
+/// The app's settings, as iOS shows its own: the Macs this iPhone is paired with, notifications,
+/// the subscription's limits, this iPhone, and the version.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -46,6 +46,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Чтобы Mac тоже забыл этот iPhone, удалите его в меню CC Remote на Mac.")
                 }
+                PushSettingsSection()
                 if let limits = model.limits {
                     Section {
                         VStack(alignment: .leading, spacing: 16) {

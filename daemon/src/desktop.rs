@@ -17,9 +17,11 @@
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
 //! session counts as open while a poll of its mod is held or came within a few
-//! seconds. A permission is held for a phone only while one is watching that
-//! session (has it open), and for at most three minutes; otherwise, and when the
-//! last phone leaves, the answer is `ask`, and the session shows its own dialog.
+//! seconds. A permission is held for a phone while one is watching that session (has
+//! it open), for at most three minutes, and while nobody uses the Mac and a phone takes
+//! push notifications (`push.rs`), for as long as the mod waits or until the Mac is used
+//! again; otherwise, and when the last phone leaves, the answer is `ask`, and the session
+//! shows its own dialog.
 //!
 //! A session's context, as its mod last measured it, is kept while the daemon runs, after the
 //! session closes too: the window it tells is what a phone can't read from the transcript.
@@ -55,6 +57,8 @@ const PRESENCE_TTL: Duration = Duration::from_secs(5);
 const MAX_WAIT: Duration = Duration::from_secs(30);
 /// The longest a permission waits for a phone before the Mac shows its own dialog.
 const PERMISSION_WAIT: Duration = Duration::from_secs(180);
+/// While nobody uses the Mac, the longest it waits for a phone, if the mod waits that long.
+const AWAY_WAIT: Duration = Duration::from_secs(60 * 60);
 /// Largest request body the mod may send (a permission's tool input).
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
@@ -75,7 +79,16 @@ struct State {
     watchers: HashMap<String, usize>,
     /// How full each session's context was when its mod last measured it.
     contexts: HashMap<String, ContextUsage>,
+    /// Nobody uses the Mac and a phone takes pushes: every session's decisions go to phones.
+    away: bool,
     next_id: u64,
+}
+
+impl State {
+    /// Decisions of the session go to a phone: one has it open, or the Mac is left alone.
+    fn reachable(&self, session: &str) -> bool {
+        self.away || self.watchers.get(session).copied().unwrap_or(0) > 0
+    }
 }
 
 struct Presence {
@@ -241,6 +254,35 @@ impl Desktop {
         Ok(())
     }
 
+    /// A phone has the session open.
+    pub fn watched(&self, session: &str) -> bool {
+        self.state.lock().unwrap().watchers.get(session).copied().unwrap_or(0) > 0
+    }
+
+    /// Nobody uses the Mac and a phone takes pushes, or no longer. Back at the Mac, decisions no
+    /// phone has open go to its dialogs.
+    pub fn set_away(&self, away: bool) {
+        let unwatched: Vec<String> = {
+            let mut state = self.state.lock().unwrap();
+            if state.away == away {
+                return;
+            }
+            state.away = away;
+            let mut sessions: Vec<String> = state.pending.values().map(|p| p.session.clone()).collect();
+            sessions.sort();
+            sessions.dedup();
+            sessions.into_iter().filter(|s| state.watchers.get(s).copied().unwrap_or(0) == 0).collect()
+        };
+        tracing::info!(away, "the Mac is {}", if away { "left alone: decisions go to phones" } else { "in use again" });
+        if !away {
+            for session in unwatched {
+                self.release_pending(&session);
+            }
+        }
+        // The mods hear it at once: their polls return with the new `watched`.
+        self.wake.notify_waiters();
+    }
+
     /// Marks a phone as watching the session until the guard drops.
     pub fn watch(self: &Arc<Self>, session: &str) -> WatchGuard {
         let first = {
@@ -333,7 +375,7 @@ impl Desktop {
             {
                 let state = self.state.lock().unwrap();
                 let queued = state.queues.get(&poll.session).is_some_and(|q| !q.is_empty());
-                let watched = state.watchers.get(&poll.session).copied().unwrap_or(0) > 0;
+                let watched = state.reachable(&poll.session);
                 if queued || poll.watched != Some(watched) {
                     break;
                 }
@@ -344,7 +386,8 @@ impl Desktop {
         }
 
         let mut state = self.state.lock().unwrap();
-        let watched = state.watchers.get(&poll.session).copied().unwrap_or(0) > 0;
+        // "Watched" to the mod: its decisions come here, for a phone.
+        let watched = state.reachable(&poll.session);
         let commands: Vec<Command> = state.queues.remove(&poll.session).map(Vec::from).unwrap_or_default();
         json!({ "commands": commands, "watched": watched })
     }
@@ -400,14 +443,21 @@ impl Desktop {
         }
     }
 
-    /// Holds the permission for a watching phone; `None` when no phone is watching.
-    fn hold_permission(self: &Arc<Self>, body: PermissionBody) -> Option<(oneshot::Receiver<Answer>, PendingGuard)> {
+    /// Holds the permission for a phone, with how long it may wait; `None` when no phone has the
+    /// session open and the Mac is in use.
+    fn hold_permission(self: &Arc<Self>, body: PermissionBody) -> Option<(oneshot::Receiver<Answer>, PendingGuard, Duration)> {
         let (tx, rx) = oneshot::channel();
-        let ask = {
+        let (ask, wait) = {
             let mut state = self.state.lock().unwrap();
-            if state.watchers.get(&body.session).copied().unwrap_or(0) == 0 {
+            if !state.reachable(&body.session) {
                 return None;
             }
+            // Left alone, the Mac's dialog has nobody to answer it: wait as long as the mod does.
+            let wait = if state.away {
+                body.wait_ms.map(Duration::from_millis).unwrap_or(PERMISSION_WAIT).clamp(PERMISSION_WAIT, AWAY_WAIT)
+            } else {
+                PERMISSION_WAIT
+            };
             state.next_id += 1;
             let ask = PermissionAsk {
                 request_id: format!("desktop-{}", state.next_id),
@@ -416,12 +466,12 @@ impl Desktop {
                 tool_use_id: body.tool_use_id,
             };
             state.pending.insert(ask.request_id.clone(), Pending { session: body.session.clone(), ask: ask.clone(), reply: tx });
-            ask
+            (ask, wait)
         };
         let guard = PendingGuard { desktop: self.clone(), session: body.session.clone(), request_id: ask.request_id.clone() };
-        tracing::info!(session = %body.session, tool = %ask.tool_name, "desktop permission held for a phone");
+        tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), "desktop permission held for a phone");
         self.emit(DesktopEvent::Permission { session: body.session, ask });
-        Some((rx, guard))
+        Some((rx, guard, wait))
     }
 }
 
@@ -547,6 +597,9 @@ struct PermissionBody {
     #[serde(default)]
     input: Value,
     tool_use_id: Option<String>,
+    /// How long the mod waits for the answer; older mods don't say, and wait three minutes.
+    #[serde(default)]
+    wait_ms: Option<u64>,
 }
 
 // MARK: HTTP over the Unix socket
@@ -639,12 +692,12 @@ async fn handle(
 }
 
 async fn permission(desktop: &Arc<Desktop>, body: PermissionBody) -> Value {
-    let Some((rx, guard)) = desktop.hold_permission(body) else {
+    let Some((rx, guard, wait)) = desktop.hold_permission(body) else {
         return json!({ "decision": DesktopDecision::Ask });
     };
     // Dropped with this future when the mod stops waiting (its connection closed). A phone that
     // doesn't answer in time leaves it to the Mac, whose person may be waiting on the dialog.
-    let answer = match tokio::time::timeout(PERMISSION_WAIT, rx).await {
+    let answer = match tokio::time::timeout(wait, rx).await {
         Ok(Ok(answer)) => answer,
         _ => Answer::ask(),
     };
@@ -780,7 +833,7 @@ mod tests {
     async fn permission_goes_to_the_mac_unless_a_phone_watches() {
         let desktop = Arc::new(Desktop::default());
         poll(&desktop, "s", true).await;
-        let body = || PermissionBody { session: "s".into(), tool_name: "Bash".into(), input: json!({"command": "ls"}), tool_use_id: None };
+        let body = || PermissionBody { session: "s".into(), tool_name: "Bash".into(), input: json!({"command": "ls"}), tool_use_id: None, wait_ms: None };
         assert_eq!(permission(&desktop, body()).await["decision"], "ask");
 
         let watch = desktop.watch("s");
@@ -850,5 +903,57 @@ mod tests {
         }
         drop(watch);
         assert_eq!(waiting.await.unwrap()["decision"], "ask");
+    }
+
+    #[tokio::test]
+    async fn left_alone_the_mac_hands_decisions_to_phones_until_it_is_used() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let body = PermissionBody {
+            session: "s".into(),
+            tool_name: "Bash".into(),
+            input: json!({"command": "ls"}),
+            tool_use_id: None,
+            wait_ms: Some(65 * 60 * 1000),
+        };
+
+        // The mod hears it at once: a poll that last heard "not watched" comes back.
+        let held = tokio::spawn({
+            let desktop = desktop.clone();
+            async move {
+                desktop
+                    .poll(PollBody {
+                        session: "s".into(),
+                        cwd: None,
+                        surface: Some("desktop".into()),
+                        busy: true,
+                        watched: Some(false),
+                        wait_ms: Some(20_000),
+                    })
+                    .await
+            }
+        });
+        tokio::task::yield_now().await;
+        desktop.set_away(true);
+        let answer = tokio::time::timeout(Duration::from_secs(2), held).await.expect("the poll returned").unwrap();
+        assert_eq!(answer["watched"], true);
+
+        // Held for a phone though none has the session open; back at the Mac, its dialog asks.
+        let mut events = desktop.events();
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { permission(&desktop, body).await }
+        });
+        loop {
+            if let DesktopEvent::Permission { .. } = &*events.recv().await.unwrap() {
+                break;
+            }
+        }
+        assert!(!desktop.watched("s"));
+        assert_eq!(desktop.pending("s").len(), 1);
+        desktop.set_away(false);
+        let answer = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("released").unwrap();
+        assert_eq!(answer["decision"], "ask");
+        assert!(desktop.pending("s").is_empty());
     }
 }

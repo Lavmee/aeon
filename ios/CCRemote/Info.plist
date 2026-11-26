@@ -5,6 +5,10 @@
 	<!-- ForeskoChatSDK moves the keyboard and composer frame by frame: allow 120 Hz. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- The team the app is signed by, "TEAMID.": the Mac signs this phone's pushes with that
+	     team's key. -->
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
