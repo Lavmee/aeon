@@ -50,6 +50,15 @@ struct SessionChatView: View {
             message: model.isLoaded ? "Напишите Claude, что сделать в этой сессии." : nil
         )
         .environment(model)
+        // The model and effort, out of the composer's chip, over the whole chat.
+        .overlay {
+            if let anchor = model.runSettingsAnchor {
+                RunSettingsCard(choice: $model.choice, models: ModelCatalog.shared.models(hostId: model.hostId),
+                                note: "Для следующего запуска", anchor: anchor) {
+                    model.runSettingsAnchor = nil
+                }
+            }
+        }
         // The title is a menu, as the desktop app's; under it the folder and branch.
         .navigationTitle(title)
         .navigationSubtitle(SessionMenu.place(of: model) ?? "")
@@ -139,8 +148,8 @@ private struct SessionMenu: View {
         if model.desktop != nil {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
-                Label("Решать на Mac", systemImage: "desktopcomputer")
-                Text("Вопросы Claude останутся на Mac")
+                Label("Решать на \(model.hostWord)", systemImage: "desktopcomputer")
+                Text("Вопросы Claude останутся на \(model.hostWord)")
             }
         }
     }
@@ -149,7 +158,7 @@ private struct SessionMenu: View {
     /// the banner over the field tells of the Mac.
     static func place(of model: SessionModel) -> String? {
         if model.streamError != nil, !model.isLoaded {
-            return "нет связи с Mac"
+            return "нет связи с \(model.hostWord)"
         }
         let folder = model.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
         let branch = model.gitBranch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }

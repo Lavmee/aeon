@@ -25,8 +25,12 @@ struct ComposerCard<Leading: View>: View {
     var attachments: ComposerAttachments?
     /// What the session can run as `/name`, for the menu over the card.
     var commands: [SlashCommand] = []
+    /// Fast mode is on: ↯ at the end of the field, as Claude Code has it by its prompt.
+    var isFast = false
     @ViewBuilder let leading: Leading
     @FocusState private var isFocused: Bool
+    /// Where the card is in the window, for one over the chat to stand above it.
+    @State private var frame = WindowFrame()
 
     var body: some View {
         VStack(spacing: 8) {
@@ -48,13 +52,25 @@ struct ComposerCard<Leading: View>: View {
             if let attachments, !attachments.isEmpty {
                 AttachmentStrip(attachments: attachments)
             }
-            TextField(placeholder, text: $text, axis: .vertical)
-                .textStyle(.bodyLarge)
-                .lineLimit(1...8)
-                .focused($isFocused)
-                .tint(.accent)
-                .padding(.horizontal, 6)
-                .padding(.top, 6)
+            HStack(alignment: .top, spacing: 8) {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .textStyle(.bodyLarge)
+                    .lineLimit(1...8)
+                    .focused($isFocused)
+                    .tint(.accent)
+                if isFast {
+                    // As tall as the field's first line, beside it: the card keeps its height.
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.accent)
+                        .frame(height: 22)
+                        .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        .accessibilityLabel("Быстрый режим")
+                }
+            }
+            .animation(.spring(duration: 0.4, bounce: 0.4), value: isFast)
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
             HStack(spacing: 2) {
                 leading
                 Spacer(minLength: 8)
@@ -65,6 +81,8 @@ struct ComposerCard<Leading: View>: View {
         .padding(.top, 10)
         .padding(.bottom, 6)
         .background(.surface, in: .rect(cornerRadius: 26, style: .continuous))
+        .background(WindowFrameProbe(frame: frame))
+        .environment(\.composerFrame, frame)
         // A tap anywhere on the card writes; its buttons keep their own taps.
         .contentShape(.rect)
         .onTapGesture { isFocused = true }
@@ -153,27 +171,35 @@ struct ComposerMenuLabel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.accent)
             }
+            // A model's name beside the mode's fills the row: `Спрашивать` and `Opus 4.8` fit a
+            // little smaller rather than cut.
             Text(title)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.inkSecondary)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(minHeight: 44)
         .contentShape(.rect)
     }
 }
 
-/// The permission mode, model and thinking a run of Claude starts with, as the composer's menus,
-/// as in the desktop app.
+/// The permission mode as the composer's menu, and the chip with the model and how hard it works,
+/// which opens the card over the chat (`RunSettingsCard`), as in the desktop app.
 struct RunSettingsButtons: View {
     @Binding var mode: PermissionMode
-    @Binding var claudeModel: ClaudeModel
-    @Binding var thinking: Bool
-    /// Under the choices: when they apply.
+    let choice: RunChoice
+    let models: [ModelOption]
+    /// While the card is open over the chip: the chip's place across, from the composer's top
+    /// edge down, in the window.
+    @Binding var card: CGRect?
+    /// Under the modes: when they apply.
     var note = "Для следующего запуска"
+    @State private var chip = WindowFrame()
+    @Environment(\.composerFrame) private var composer
 
     var body: some View {
         Menu {
@@ -183,26 +209,33 @@ struct RunSettingsButtons: View {
             ComposerMenuLabel(title: mode.title)
         }
         .accessibilityLabel("Режим разрешений: \(mode.title)")
-        Menu {
-            Section("Модель") {
-                ForEach(ClaudeModel.allCases, id: \.self) { option in
-                    Toggle(option.pickerTitle, isOn: Binding(get: { claudeModel == option }, set: { if $0 { claudeModel = option } }))
-                }
-            }
-            Section {
-                Toggle(isOn: $thinking) {
-                    Text("Размышления")
-                    Text("Думает перед ответом")
-                    Image(systemName: "lightbulb")
-                }
-            }
-            Text(note)
+        Button {
+            // The card grows out of the chip and stands above the whole composer, whatever is
+            // written in it: the chip's place across, the composer's top edge down.
+            guard let chip = chip.current else { return }
+            let top = composer?.current?.minY ?? chip.minY
+            card = CGRect(x: chip.minX, y: top, width: chip.width, height: chip.maxY - top)
         } label: {
-            ComposerMenuLabel(title: claudeModel.shortTitle, thinks: thinking)
+            ModelChipLabel(title: ModelChoice.shortTitle(choice.model, in: models),
+                           rank: choice.level(in: models).flatMap(Effort.rank),
+                           thinks: choice.thinking, isOpen: card != nil)
         }
-        .menuOrder(.fixed)
-        .accessibilityLabel("Модель: \(claudeModel.title)")
-        .accessibilityValue(thinking ? "Размышления включены" : "")
+        .buttonStyle(.plain)
+        .background(WindowFrameProbe(frame: chip))
+        .accessibilityLabel("Модель: \(ModelChoice.shortTitle(choice.model, in: models))")
+        .accessibilityValue(chipValue)
+        .accessibilityHint("Модель, усилие и быстрый режим")
+    }
+
+    private var chipValue: String {
+        var parts: [String] = []
+        if let level = choice.level(in: models) {
+            parts.append("усилие: \(Effort.title(level).lowercased())")
+        } else {
+            parts.append(choice.thinking ? "с размышлениями" : "без размышлений")
+        }
+        if choice.isFast(in: models) { parts.append("быстрый режим") }
+        return parts.joined(separator: ", ")
     }
 }
 

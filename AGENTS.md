@@ -14,9 +14,13 @@
 | `cli/` | терминальный клиент вместо телефона, для проверки | Rust |
 | `ios/CCRemoteCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
 | `ios/CCRemote/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
-| `mac/` | CC Remote — приложение в строке меню, запускает демон | Swift |
+| `mac/` | Aeon — приложение в строке меню, запускает демон | Swift |
 | `plugin/` | мод `cc-remote` для Claude Code: сессии, открытые на Mac | TypeScript |
 | `scripts/` | сборка ядра для iOS и приложения для Mac, заглушка Claude | bash, Python |
+
+Приложения — на iPhone и в строке меню Mac — называются Aeon. Репозиторий, демон `cc-remoted`,
+CLI, мод `cc-remote`, протокол `cc-remote/0`, bundle id и имена в Xcode остались прежними:
+переименование мода и bundle id сломает установку, подпись и разрешения на Mac.
 
 Протокол живёт в трёх местах сразу: `proto/src/lib.rs`, `ios/CCRemoteCore/Sources/CCRemoteCore`
 (`Request.swift`, `Response.swift`, `RunRequest.swift`, `Desktop.swift`) и `cli/`. Меняете
@@ -32,7 +36,7 @@ cargo clippy --workspace --all-targets
 scripts/build-ios-core.sh                  # xcframework для CCRemoteCore (в .gitignore, собрать до iOS)
 tsc -p plugin                              # мод: типы
 claude plugin validate plugin              # мод: проверка движком
-scripts/build-app.sh                       # dist/CC Remote.app (демон + приложение в строке меню)
+scripts/build-app.sh                       # dist/Aeon.app (демон + приложение в строке меню)
 ```
 
 Swift-ядро тестируется только на симуляторе: у xcframework нет среза для macOS, и
@@ -59,16 +63,38 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
 
 ## Как изменения доходят до работающей установки
 
-- `scripts/build-app.sh` собирает только `dist/CC Remote.app`. Работает копия в
-  `/Applications/CC Remote.app`: демон `cc-remoted serve --exit-with-stdin` — её дочерний
+- `scripts/build-app.sh` собирает только `dist/Aeon.app`. Работает копия в
+  `/Applications/Aeon.app`: демон `cc-remoted serve --exit-with-stdin` — её дочерний
   процесс. Изменение демона действует, только когда копию из `dist` положили в
   `/Applications` и перезапустили приложение.
-- `osascript -e 'quit app "CC Remote"'` его не закрывает; закрывает `kill -TERM` процесса
-  `CCRemoteMenu`, демон уходит вместе с ним. Потом `open "/Applications/CC Remote.app"`.
+- Картинка в строке меню — шаблон `mac/Resources/cc-remoteTemplate.png` (и `@2x`): строка меню
+  красит его альфу сама, белым или чёрным. `build-app.sh` кладёт его в `Contents/Resources`, приложение
+  берёт по имени и дорисовывает состояние: тусклый шлем — демон остановлен, точка — телефон
+  подключён, при ошибке вместо шлема треугольник.
+- `osascript -e 'quit app "Aeon"'` его не закрывает; закрывает `kill -TERM` процесса
+  `CCRemoteMenu`, демон уходит вместе с ним. Потом `open "/Applications/Aeon.app"`.
 - Перед перезапуском проверьте, что у демона нет дочерних `claude`: запуски, начатые с
   телефона, оборвутся. Проверить, что работает новый демон, — по времени старта в `ps`.
 - Мод читается прямо из `plugin/` (так он установлен через marketplace в корне репозитория).
   Правка мода действует в сессиях, открытых на Mac после неё.
+- Linux-сервер (`scripts/install-linux.sh`): копия репозитория на сервере, сборка там же
+  (`nice`, на сервере работает и другое), бинарники в `/usr/local/bin`, служба systemd
+  `cc-remoted`. Обновить — снова прислать файлы и запустить скрипт: он пересобирает и
+  перезапускает службу. Платформу демон сообщает в ссылке подключения (`os` в `pair_uri`),
+  телефон хранит её в `PairedHost.os`: нет поля — Mac. В текстах приложения сервер зовётся своим
+  именем (`PairedHost.word`, «нет связи с Annex»), демон — `HERE` («на Mac» / «на сервере»).
+  «Без дела» на сервере — время с последнего ввода в терминалах (`/dev/pts`, `idle_time` в
+  `daemon/src/push.rs`). Мод ищет домашнюю папку демона по `$.session.info().platform`.
+- Синхронизация Claude Code между компьютерами — дело телефона: демон только отдаёт список
+  (`ClaudeInventory`: проекты с git remote и файлами памяти, скиллы, моды с источником
+  маркетплейса, `settings.json` без ключей модов), читает и пишет файлы (`daemon/src/claude_files.rs`,
+  только `projects/<ключ>/memory/<файл>` и `skills/<имя>/…`, не `synced`) и ставит моды через
+  `claude plugin`. План — `ClaudeSyncPlan` в `CCRemoteCore` (с тестами), экран —
+  `Settings/ClaudeSyncScreen.swift`, выбор для пары — `ClaudeSyncSetup`. Папку проекта демон берёт
+  из транскриптов: `cwd`, совпадающий с ключом папки (сессия могла начаться в другой папке и
+  перейти), а remote — из `.git/config` сам, без git; последний известный — в
+  `claude-remotes.json` в папке демона, для проектов на неподключённом диске. На Mac клоны без
+  сессий не ищутся: обход домашней папки спросил бы доступ к Документам.
 - Приложение на телефоне хранит строки транскриптов в SQLite (`Shared/LocalStore.swift`).
   Если демон начинает отдавать строки иначе, поднимите `linesFormat`: кэш сбросится один раз.
 
@@ -139,6 +165,24 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
   С телефона команда уходит обычным сообщением `/name args`: мод запускает её `$.command.run`,
   headless-запуск понимает сам. В транскрипте команда — `<command-name>` с `<command-args>`,
   телефон показывает её как сообщение, а вывод (`<local-command-stdout>`) — тихой строкой.
+- Модели для меню телефона — список, который Claude Code отдаёт в ответе на `initialize`
+  (`models`: уровни усилия, быстрый режим), тот же, что в его `/model` и в десктопе
+  (`daemon/src/models.rs`). Усилия по умолчанию в нём нет: его даёт `get_settings`
+  (`applied.effort`) после `set_model` на каждую модель, с `/effort` владельца для неё. Пока
+  списка нет или он старше 6 часов, демон на запрос `list_models` запускает Claude только ради
+  этих запросов: без сообщения, с `--no-session-persistence` и `disableAllHooks` — модель не
+  вызывается, сессия не пишется (около 10 с на 14 моделей). Запуск демона с другими моделями в
+  своём `initialize` делает список старым. Последний список — в `models.json` (`FORMAT`: список
+  старого формата спрашивается заново). Запуск берёт усилие флагом `--effort`, быстрый режим —
+  `--settings {"fastMode":true}`: в запусках SDK Claude Code включает его только так.
+- Телефон держит списки Mac в `Shared/ModelCatalog.swift`. Выбор запуска — `RunChoice`
+  (`Shared/RunChoice.swift`): модель, усилие (нет — по умолчанию модели, и тогда оно следует за
+  новой моделью), быстрый режим, размышления для модели без усилия. Он и режим запоминаются
+  (`RunChoice.lastPicked`, `PermissionMode.lastPicked`); одобрение плана с переходом в режим —
+  только для своей сессии. Карточка «Модель и усилие» (`Shared/RunSettingsCard.swift`) рисуется
+  поверх всего экрана чата, а не из поля: поле живёт в своём hosting controller внутри SDK и за
+  свои края рисовать не может. Где чип и верх поля, карточка узнаёт в координатах окна через
+  UIKit (`WindowFrame`): `.global` у SwiftUI — пространство своего hosting controller.
 - Демон облегчает строки для телефона (`daemon/src/light.rs`): убирает байты картинок (размер
   оставляет: `width`/`height` рядом с `omitted_bytes`), подписи размышлений, файлы из результатов
   правок, режет длинные тексты.

@@ -190,7 +190,7 @@ struct PictureViewer: View {
                     .ignoresSafeArea()
                     .accessibilityLabel("Картинка")
             } else if failed {
-                Text("Картинку не удалось загрузить с Mac")
+                Text("Картинку не удалось загрузить")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.7))
             } else {

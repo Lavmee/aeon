@@ -132,7 +132,7 @@ final class ComposerAttachments {
             return
         }
         guard let host else {
-            items.append(ComposerAttachment(name: name, preview: preview, state: .failed("Mac не подключён")))
+            items.append(ComposerAttachment(name: name, preview: preview, state: .failed("Нет подключения")))
             return
         }
         let item = ComposerAttachment(name: name, preview: preview, state: .uploading)

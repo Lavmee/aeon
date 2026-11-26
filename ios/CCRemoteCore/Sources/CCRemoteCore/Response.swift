@@ -37,15 +37,21 @@ public enum Response: Decodable, Sendable {
     case uploaded(path: String)
     /// The slash commands of a `list_commands`, in Claude Code's order.
     case commands([SlashCommand])
+    /// The models of a `list_models`, in Claude Code's order: its default first.
+    case models([ModelOption])
     /// The picture of an `image` request: its type and bytes.
     case image(mediaType: String, data: Data)
+    case claudeInventory(ClaudeInventory)
+    case claudeFiles([ClaudeFile])
+    case claudeWritten(written: Int, plugins: [PluginResult])
     case error(message: String)
     /// A frame type this version of the app does not know.
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands
+        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
         case tokens, window, parts, error, system, tools, data
+        case inventory, files, written, plugins
         case mediaType = "media_type"
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
@@ -126,8 +132,17 @@ public enum Response: Decodable, Sendable {
             self = .uploaded(path: try c.decode(String.self, forKey: .path))
         case "commands":
             self = .commands(try c.decode([SlashCommand].self, forKey: .commands))
+        case "models":
+            self = .models(try c.decode([ModelOption].self, forKey: .models))
         case "image":
             self = .image(mediaType: try c.decode(String.self, forKey: .mediaType), data: try c.decode(Data.self, forKey: .data))
+        case "claude_inventory":
+            self = .claudeInventory(try c.decode(ClaudeInventory.self, forKey: .inventory))
+        case "claude_files":
+            self = .claudeFiles(try c.decode([ClaudeFile].self, forKey: .files))
+        case "claude_written":
+            self = .claudeWritten(written: try c.decode(Int.self, forKey: .written),
+                                  plugins: try c.decodeIfPresent([PluginResult].self, forKey: .plugins) ?? [])
         case "error":
             self = .error(message: try c.decode(String.self, forKey: .message))
         default:

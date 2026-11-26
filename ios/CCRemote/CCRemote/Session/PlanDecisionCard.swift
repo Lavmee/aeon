@@ -48,7 +48,7 @@ struct PlanDecisionCard: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                 if onMac {
-                    Text("Начать можно только на Mac")
+                    Text("Начать можно только на \(model.hostWord)")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 } else if model.turnChanges() == nil {
@@ -85,7 +85,7 @@ struct PlanDecisionCard: View {
                     model.answer(request, allow: true, mode: mode)
                 }
             } label: {
-                Text(onMac ? "Решить на Mac" : "Начать")
+                Text(onMac ? "Решить на \(model.hostWord)" : "Начать")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)

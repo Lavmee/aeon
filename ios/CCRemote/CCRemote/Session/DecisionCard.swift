@@ -127,7 +127,7 @@ struct DecisionCard: View {
 
         if model.isFromMac(request) {
             // The session is open on the Mac: the person there can take this one.
-            link("Решить на Mac") { model.passToMac(request) }
+            link("Решить на \(model.hostWord)") { model.passToMac(request) }
         } else {
             link("Отклонить и объяснить") { explain() }
         }

@@ -174,7 +174,7 @@ fn cut(text: &str, max: usize) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}\n… (ещё {} КБ на Mac)", &text[..end], (text.len() - end).div_ceil(1024))
+    format!("{}\n… (ещё {} КБ {})", &text[..end], (text.len() - end).div_ceil(1024), crate::HERE)
 }
 
 #[cfg(test)]
@@ -278,6 +278,6 @@ mod tests {
         assert_eq!(blocks[0]["content"][0]["source"]["omitted_bytes"], 100_000);
         assert!(blocks[0]["content"][0]["source"].get("data").is_none());
         let text = blocks[1]["content"].as_str().unwrap();
-        assert!(text.len() < MAX_TEXT + 100 && text.ends_with("КБ на Mac)"), "{}", &text[text.len() - 40..]);
+        assert!(text.len() < MAX_TEXT + 100 && text.ends_with(&format!("КБ {})", crate::HERE)), "{}", &text[text.len() - 40..]);
     }
 }

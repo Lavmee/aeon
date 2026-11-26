@@ -129,6 +129,31 @@ struct ProtocolTests {
         ])
     }
 
+    @Test func listsModels() throws {
+        let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels)) as? [String: Any])
+        #expect(request["type"] as? String == "list_models")
+        let frame = #"{"type":"models","models":[{"value":"default","display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","display_name":"Opus 4.6"}]}"#
+        guard case .models(let models) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("models"); return
+        }
+        #expect(models == [
+            ModelOption(value: "default", displayName: "Default (recommended)", description: "Opus 5.5", resolvedModel: "claude-opus-5-5",
+                        effortLevels: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", fastMode: true),
+            ModelOption(value: "claude-opus-4-6", displayName: "Opus 4.6"),
+        ])
+        let run = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.run(RunRequest(sessionId: "s", prompt: "p", model: "opus", effort: "xhigh", fast: true)))) as? [String: Any])
+        #expect(run["effort"] as? String == "xhigh")
+        #expect(run["fast"] as? Bool == true)
+        let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.run(RunRequest(sessionId: "s", prompt: "p")))) as? [String: Any])
+        #expect(plain["effort"] == nil && plain["fast"] == nil)
+        #expect(models[0].isDefault)
+        // Kept by the app as the Mac sent it.
+        let kept = try JSONDecoder().decode([ModelOption].self, from: JSONEncoder().encode(models))
+        #expect(kept == models)
+    }
+
     @Test func setsPush() throws {
         let target = PushTarget(token: "ab12", topic: "tech.app", team: "TEAM", sandbox: true, finished: true)
         let on = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(target))) as? [String: Any])
@@ -195,6 +220,10 @@ struct ProtocolTests {
         #expect(link?.hostId == id)
         #expect(link?.token == "tok")
         #expect(link?.hostName == "Sam's Mac")
+        // From a daemon older than the field: it ran on a Mac.
+        #expect(link?.os == nil && link?.isMac == true)
+        let server = PairingLink("ccremote://pair?id=\(id)&token=tok&name=Annex&os=linux")
+        #expect(server?.os == "linux" && server?.isMac == false)
         #expect(PairingLink("https://example.com") == nil)
         #expect(PairingLink("ccremote://pair?id=short&token=t") == nil)
     }

@@ -11,7 +11,8 @@
 //! besides the conversation (`ContextBase`), as the transcript records it.
 //!
 //! `ListCommands` gives the slash commands a session in a folder can run, for the
-//! phone's composer: a message that starts with `/name` runs that command.
+//! phone's composer: a message that starts with `/name` runs that command. `ListModels`
+//! gives the models Claude on the Mac offers, as its own model picker lists them.
 //!
 //! `SetPush` gives the daemon where to send this phone's push notifications: a session
 //! on the Mac that waits for a decision while nobody uses the Mac.
@@ -86,6 +87,13 @@ pub enum Request {
         /// Whether Claude thinks before it answers; the Mac's settings decide when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thinking: Option<bool>,
+        /// How hard Claude works: one of the model's `effort_levels` (`low` to `max`); the
+        /// model's default when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        /// Fast mode, for a model that has it: faster output, at a higher price.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fast: Option<bool>,
     },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
     /// (the desktop app, a terminal) through the `cc-remote` mod running inside
@@ -104,6 +112,9 @@ pub enum Request {
     /// last listed them for that folder (or for another, when it hasn't yet). Answered with
     /// `Commands`; an empty list when none was seen yet.
     ListCommands { cwd: String },
+    /// The models a run can start with, as Claude Code on the Mac lists them for its own picker
+    /// (the desktop app's too). Answered with `Models`; an empty list when Claude couldn't say.
+    ListModels,
     /// Where this phone takes push notifications, or none to stop them. Answered with `Done`.
     SetPush {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,6 +125,114 @@ pub enum Request {
     TestPush,
     /// One picture with its bytes. Answered with `Image`, or `Error` when there is none there.
     Image { source: ImageSource },
+    /// What Claude Code keeps on this machine that a phone may carry to another one: projects'
+    /// memory, skills, mods and settings. Answered with `ClaudeInventory`. The phone matches
+    /// two machines' inventories and moves files between them with `ClaudeRead` and
+    /// `ClaudeWrite`: machines don't talk to each other.
+    ClaudeInventory,
+    /// Files of the inventory with their bytes, by their paths in it. Answered with
+    /// `ClaudeFiles`; only a project's memory and skills are read.
+    ClaudeRead { paths: Vec<String> },
+    /// Puts files of another machine's inventory here, with their modification times, sets
+    /// settings and installs mods. Answered with `ClaudeWritten`.
+    ClaudeWrite {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<ClaudeFile>,
+        /// Top-level keys of Claude Code's `settings.json` to set to these values.
+        #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+        settings: serde_json::Map<String, Value>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plugins: Vec<PluginInstall>,
+    },
+}
+
+/// What Claude Code keeps on a machine, for `Request::ClaudeInventory`. Paths are relative to
+/// Claude Code's folder (`~/.claude`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct ClaudeInventory {
+    /// Projects with a git remote: Claude Code's own (those it has transcripts or memory for)
+    /// and, on a server, clones it has none for yet, whose memory a phone may bring.
+    #[serde(default)]
+    pub projects: Vec<ClaudeProject>,
+    /// The files of the skills in `skills/`, but those the account syncs itself (`synced`).
+    #[serde(default)]
+    pub skills: Vec<ClaudeEntry>,
+    /// Mods, enabled or not, with where they come from.
+    #[serde(default)]
+    pub plugins: Vec<ClaudePlugin>,
+    /// `settings.json`, but the mods' keys (`enabledPlugins`, `extraKnownMarketplaces`).
+    #[serde(default)]
+    pub settings: serde_json::Map<String, Value>,
+}
+
+/// A project, by the folder Claude Code keeps it under in `projects/`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeProject {
+    /// The folder's name, the project's path with every other character than letters and
+    /// digits as `-`: where its memory is, `projects/<key>/memory/`.
+    pub key: String,
+    /// The project's folder on the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Its git remote as `host/owner/repo` (`github.com/Lavmee/cc-remote`): how a project is
+    /// told on two machines, whose paths differ.
+    pub remote: String,
+    /// The memory files, `projects/<key>/memory/<name>`.
+    #[serde(default)]
+    pub memory: Vec<ClaudeEntry>,
+}
+
+/// A file of the inventory and when it last changed.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeEntry {
+    pub path: String,
+    pub mtime_ms: u64,
+}
+
+/// A file of the inventory with its bytes, base64.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeFile {
+    pub path: String,
+    pub data: String,
+    pub mtime_ms: u64,
+}
+
+/// A mod, `name@marketplace`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ClaudePlugin {
+    pub id: String,
+    pub enabled: bool,
+    /// Where its marketplace comes from; none when the machine doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<PluginSource>,
+}
+
+/// A marketplace's source, as `claude plugin marketplace add` takes it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PluginSource {
+    /// `github` (`owner/repo`), `git` and `url` (a URL), `directory` (a folder on that machine).
+    pub kind: String,
+    pub value: String,
+    /// A folder's git remote, `host/owner/repo`: the same marketplace on another machine is
+    /// that machine's clone of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+}
+
+/// A mod to install: its marketplace added from `source`, then `id` installed from it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PluginInstall {
+    pub id: String,
+    pub source: String,
+}
+
+/// How installing a mod went.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PluginResult {
+    pub id: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// Where a picture a phone asks for is.
@@ -321,10 +440,25 @@ pub enum Response {
     Commands {
         commands: Vec<SlashCommand>,
     },
+    /// The models of `Request::ListModels`, in Claude Code's order: its default first.
+    Models {
+        models: Vec<ModelOption>,
+    },
     /// The picture of `Request::Image`: its type (`image/png`) and its bytes, base64.
     Image {
         media_type: String,
         data: String,
+    },
+    ClaudeInventory {
+        inventory: ClaudeInventory,
+    },
+    ClaudeFiles {
+        files: Vec<ClaudeFile>,
+    },
+    ClaudeWritten {
+        written: usize,
+        #[serde(default)]
+        plugins: Vec<PluginResult>,
     },
     Error {
         message: String,
@@ -386,6 +520,32 @@ pub struct SlashCommand {
     /// What it takes after the name, as the command says it: `[file]`, `<pr>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
+}
+
+/// A model a run can start with, as Claude Code lists it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ModelOption {
+    /// What `claude --model` takes: an alias (`opus`), a full id (`claude-opus-4-6`), or
+    /// `default`, the account's default, which a run gets without `--model`.
+    pub value: String,
+    /// `Opus 5.5`; `Default (recommended)` for `default`.
+    pub display_name: String,
+    /// Claude Code's line on what it is good for.
+    #[serde(default)]
+    pub description: String,
+    /// The model the value stands for now (`claude-opus-5-5`): which one the default is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_model: Option<String>,
+    /// The effort levels it takes, from `low` to `max`; none for a model without effort, whose
+    /// thinking is only on or off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort_levels: Vec<String>,
+    /// The level a run gets without `effort`: the model's own, or the one set for it on the Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+    /// Whether it has fast mode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast_mode: bool,
 }
 
 /// What fills a context window, in tokens, as `/context` estimates it.
@@ -469,11 +629,13 @@ pub fn truncate(s: &str, max_chars: usize) -> String {
     out
 }
 
-/// Pairing URI shown as a QR code by `cc-remoted pair`.
-pub fn pair_uri(endpoint_id: &str, token: &str, host_name: &str) -> String {
+/// Pairing URI shown as a QR code by `cc-remoted pair`. `os` is the daemon's
+/// (`std::env::consts::OS`): the phone speaks of a Mac or of a server by it.
+pub fn pair_uri(endpoint_id: &str, token: &str, host_name: &str, os: &str) -> String {
     format!(
-        "{PAIR_SCHEME}?id={endpoint_id}&token={token}&name={}",
-        percent_encode(host_name)
+        "{PAIR_SCHEME}?id={endpoint_id}&token={token}&name={}&os={}",
+        percent_encode(host_name),
+        percent_encode(os)
     )
 }
 
@@ -482,6 +644,8 @@ pub struct PairInfo {
     pub endpoint_id: String,
     pub token: String,
     pub host_name: Option<String>,
+    /// None from a daemon older than the field: those ran on a Mac only.
+    pub os: Option<String>,
 }
 
 pub fn parse_pair_uri(uri: &str) -> Result<PairInfo> {
@@ -489,13 +653,14 @@ pub fn parse_pair_uri(uri: &str) -> Result<PairInfo> {
         .strip_prefix(PAIR_SCHEME)
         .and_then(|rest| rest.strip_prefix('?'))
         .with_context(|| format!("not a {PAIR_SCHEME} URI"))?;
-    let (mut id, mut token, mut name) = (None, None, None);
+    let (mut id, mut token, mut name, mut os) = (None, None, None, None);
     for pair in query.split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         match k {
             "id" => id = Some(v.to_string()),
             "token" => token = Some(v.to_string()),
             "name" => name = Some(percent_decode(v)),
+            "os" => os = Some(percent_decode(v)),
             _ => {}
         }
     }
@@ -503,6 +668,7 @@ pub fn parse_pair_uri(uri: &str) -> Result<PairInfo> {
         endpoint_id: id.context("missing id")?,
         token: token.context("missing token")?,
         host_name: name,
+        os,
     })
 }
 
@@ -543,11 +709,15 @@ mod tests {
 
     #[test]
     fn pair_uri_roundtrip() {
-        let uri = pair_uri("abc123", "tok", "Sam's MacBook Pro");
+        let uri = pair_uri("abc123", "tok", "Sam's MacBook Pro", "linux");
         let info = parse_pair_uri(&uri).unwrap();
         assert_eq!(info.endpoint_id, "abc123");
         assert_eq!(info.token, "tok");
         assert_eq!(info.host_name.as_deref(), Some("Sam's MacBook Pro"));
+        assert_eq!(info.os.as_deref(), Some("linux"));
+        // From a daemon older than the field.
+        let old = parse_pair_uri("ccremote://pair?id=abc123&token=tok&name=Mac").unwrap();
+        assert_eq!(old.os, None);
     }
 
     #[test]
@@ -563,18 +733,23 @@ mod tests {
 
     #[test]
     fn run_says_thinking_only_when_chosen() {
-        let run = |thinking| Request::Run {
+        let run = |thinking, effort: Option<&str>, fast| Request::Run {
             session_id: Some("s".into()),
             cwd: None,
             prompt: "p".into(),
             permission_mode: None,
             model: None,
             thinking,
+            effort: effort.map(str::to_string),
+            fast,
         };
-        assert!(!serde_json::to_string(&run(None)).unwrap().contains("thinking"));
-        assert!(serde_json::to_string(&run(Some(false))).unwrap().contains(r#""thinking":false"#));
+        let plain = serde_json::to_string(&run(None, None, None)).unwrap();
+        assert!(!plain.contains("thinking") && !plain.contains("effort") && !plain.contains("fast"));
+        assert!(serde_json::to_string(&run(Some(false), None, None)).unwrap().contains(r#""thinking":false"#));
+        let tuned = serde_json::to_string(&run(None, Some("xhigh"), Some(true))).unwrap();
+        assert!(tuned.contains(r#""effort":"xhigh""#) && tuned.contains(r#""fast":true"#));
         let old: Request = serde_json::from_str(r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#).unwrap();
-        assert!(matches!(old, Request::Run { thinking: None, .. }));
+        assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, .. }));
     }
 
     #[test]
@@ -650,6 +825,46 @@ mod tests {
                 {"name": "review", "description": "Review a PR", "argument_hint": "<pr>"},
             ]})
         );
+    }
+
+    #[test]
+    fn models_json_shape() {
+        let req: Request = serde_json::from_str(r#"{"type":"list_models"}"#).unwrap();
+        assert!(matches!(req, Request::ListModels));
+        let reply = Response::Models {
+            models: vec![
+                ModelOption {
+                    value: "default".into(),
+                    display_name: "Default (recommended)".into(),
+                    description: "Opus 5.5 · Best for everyday tasks".into(),
+                    resolved_model: Some("claude-opus-5-5".into()),
+                    effort_levels: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into(), "max".into()],
+                    default_effort: Some("medium".into()),
+                    fast_mode: true,
+                },
+                ModelOption {
+                    value: "claude-haiku-4-5".into(),
+                    display_name: "Haiku 4.5".into(),
+                    description: String::new(),
+                    resolved_model: None,
+                    effort_levels: Vec::new(),
+                    default_effort: None,
+                    fast_mode: false,
+                },
+            ],
+        };
+        assert_eq!(
+            serde_json::to_value(&reply).unwrap(),
+            serde_json::json!({"type": "models", "models": [
+                {"value": "default", "display_name": "Default (recommended)", "description": "Opus 5.5 · Best for everyday tasks",
+                 "resolved_model": "claude-opus-5-5", "effort_levels": ["low", "medium", "high", "xhigh", "max"],
+                 "default_effort": "medium", "fast_mode": true},
+                {"value": "claude-haiku-4-5", "display_name": "Haiku 4.5", "description": ""},
+            ]})
+        );
+        // As the daemon before effort sent it.
+        let old: ModelOption = serde_json::from_str(r#"{"value":"opus","display_name":"Opus"}"#).unwrap();
+        assert!(old.effort_levels.is_empty() && old.default_effort.is_none() && !old.fast_mode);
     }
 
     #[test]

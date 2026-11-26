@@ -1,7 +1,7 @@
 # cc-remote mod
 
 Connects Claude Code sessions open on this Mac (the Claude desktop app, a terminal) to
-`cc-remoted`, the CC Remote daemon, so the CC Remote iPhone app can work in them directly
+`cc-remoted`, the Aeon daemon, so the Aeon iPhone app can work in them directly
 instead of starting a second Claude in the same session.
 
 What it does in each interactive session:

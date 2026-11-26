@@ -16,6 +16,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::process::{ChildStdin, Command};
 
 pub const PERMISSION_MODES: &[&str] = &["default", "manual", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"];
+/// What `claude --effort` takes.
+pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 pub struct RunSpec {
     pub claude_bin: PathBuf,
@@ -26,6 +28,8 @@ pub struct RunSpec {
     pub limits: std::sync::Arc<crate::limits::Limits>,
     /// Where the slash commands Claude lists go, for phones' composers.
     pub commands: std::sync::Arc<crate::commands::Commands>,
+    /// Where the models Claude lists for its picker go, for phones' model menus.
+    pub models: std::sync::Arc<crate::models::Models>,
     /// Hears the session's id each time a turn ends, for a push to say so.
     pub turns: tokio::sync::broadcast::Sender<String>,
     /// Resume this session, or create it with this id when `new_session`.
@@ -36,11 +40,23 @@ pub struct RunSpec {
     pub model: Option<String>,
     /// Whether Claude thinks before it answers; the Mac's settings decide when `None`.
     pub thinking: Option<bool>,
+    /// `--effort`; the model's default when `None`.
+    pub effort: Option<String>,
+    /// Fast mode, for a model that has it.
+    pub fast: bool,
 }
 
-/// Settings for `--settings` that turn Claude's thinking on or off for this run, over the Mac's.
-fn thinking_settings(thinking: bool) -> String {
-    json!({ "alwaysThinkingEnabled": thinking }).to_string()
+/// Settings for `--settings` over the Mac's, for this run: thinking on or off, and fast mode,
+/// which Claude Code takes from a run of the Agent SDK's kind only so. None when there are none.
+fn run_settings(thinking: Option<bool>, fast: bool) -> Option<String> {
+    let mut settings = serde_json::Map::new();
+    if let Some(thinking) = thinking {
+        settings.insert("alwaysThinkingEnabled".into(), thinking.into());
+    }
+    if fast {
+        settings.insert("fastMode".into(), true.into());
+    }
+    (!settings.is_empty()).then(|| Value::Object(settings).to_string())
 }
 
 /// A partial event as the phone takes it: the start of a thinking block of the main thread, or
@@ -105,8 +121,11 @@ where
     if let Some(model) = &spec.model {
         cmd.args(["--model", model]);
     }
-    if let Some(thinking) = spec.thinking {
-        cmd.args(["--settings", &thinking_settings(thinking)]);
+    if let Some(effort) = &spec.effort {
+        cmd.args(["--effort", effort]);
+    }
+    if let Some(settings) = run_settings(spec.thinking, spec.fast) {
+        cmd.args(["--settings", &settings]);
     }
     for dir in &spec.read_dirs {
         // One `=` form each: the option takes a list, and would take what follows too.
@@ -179,9 +198,11 @@ where
                             None
                         }
                     }
-                    // The answer to `initialize` lists the slash commands this folder has.
+                    // The answer to `initialize` lists the slash commands this folder has, and
+                    // the models.
                     Some("control_response") => {
                         spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
+                        spec.models.observe_run(&msg);
                         None
                     }
                     Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => {
@@ -310,9 +331,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thinking_goes_as_a_setting() {
-        assert_eq!(thinking_settings(true), r#"{"alwaysThinkingEnabled":true}"#);
-        assert_eq!(thinking_settings(false), r#"{"alwaysThinkingEnabled":false}"#);
+    fn thinking_and_fast_mode_go_as_settings() {
+        assert_eq!(run_settings(Some(true), false).as_deref(), Some(r#"{"alwaysThinkingEnabled":true}"#));
+        assert_eq!(run_settings(Some(false), false).as_deref(), Some(r#"{"alwaysThinkingEnabled":false}"#));
+        assert_eq!(run_settings(None, true).as_deref(), Some(r#"{"fastMode":true}"#));
+        assert_eq!(run_settings(None, false), None);
     }
 
     #[test]

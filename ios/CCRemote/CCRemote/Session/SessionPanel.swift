@@ -239,7 +239,7 @@ private struct ContextSection: View {
             .tint(.accent)
             // Claude Code compacts between turns only.
             .disabled(model.desktop?.busy == true)
-            .accessibilityHint(model.desktop?.busy == true ? "Можно, когда Claude закончит ход" : "Как /compact на Mac")
+            .accessibilityHint(model.desktop?.busy == true ? "Можно, когда Claude закончит ход" : "Как /compact на \(model.hostWord)")
         }
     }
 

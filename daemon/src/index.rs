@@ -102,7 +102,9 @@ impl Index {
     pub fn summary(&self, file: &FileStat) -> Result<Option<SessionInfo>> {
         let cached = self.summaries.lock().unwrap().get(&file.path).cloned();
         let summary = match cached {
-            Some(s) if s.modified == Some(file.modified) && s.seen <= file.len => s,
+            // Read to the end and not touched since. The time alone isn't enough: on Linux it moves
+            // in steps of milliseconds, and an append within one keeps it.
+            Some(s) if s.modified == Some(file.modified) && s.seen == file.len => s,
             Some(s) if s.seen <= file.len => extend(&file.path, s, file)?,
             _ => summarize(&file.path, file)?,
         };

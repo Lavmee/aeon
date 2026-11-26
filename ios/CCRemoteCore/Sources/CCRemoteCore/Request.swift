@@ -14,15 +14,24 @@ public enum Request: Encodable, Sendable {
     case upload(name: String, data: Data)
     /// The slash commands a session in `cwd` can run.
     case listCommands(cwd: String)
+    /// The models a run can start with, as Claude Code on the Mac lists them.
+    case listModels
     /// Where this phone takes push notifications; none stops them.
     case setPush(PushTarget?)
     /// A push to this phone, to show that pushes reach it.
     case testPush
     /// One picture with its bytes: transcript lines come without them.
     case image(ImageSource)
+    /// What Claude Code keeps there that may go to another machine.
+    case claudeInventory
+    /// Files of the inventory with their bytes.
+    case claudeRead(paths: [String])
+    /// Files of another machine's inventory, settings to set and mods to install there.
+    case claudeWrite(files: [ClaudeFile], settings: [String: JSONValue], plugins: [PluginInstall])
 
     private enum CodingKeys: String, CodingKey {
-        case type, token, limit, tail, prompt, cwd, model, thinking, action, name, data, target, source
+        case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
+        case paths, files, settings, plugins
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -65,6 +74,8 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(run.permissionMode?.rawValue, forKey: .permissionMode)
             try container.encodeIfPresent(run.model, forKey: .model)
             try container.encodeIfPresent(run.thinking, forKey: .thinking)
+            try container.encodeIfPresent(run.effort, forKey: .effort)
+            try container.encodeIfPresent(run.fast, forKey: .fast)
         case .desktop(let sessionId, let action):
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
@@ -76,6 +87,8 @@ public enum Request: Encodable, Sendable {
         case .listCommands(let cwd):
             try container.encode("list_commands", forKey: .type)
             try container.encode(cwd, forKey: .cwd)
+        case .listModels:
+            try container.encode("list_models", forKey: .type)
         case .setPush(let target):
             try container.encode("set_push", forKey: .type)
             try container.encodeIfPresent(target, forKey: .target)
@@ -84,6 +97,16 @@ public enum Request: Encodable, Sendable {
         case .image(let source):
             try container.encode("image", forKey: .type)
             try container.encode(source, forKey: .source)
+        case .claudeInventory:
+            try container.encode("claude_inventory", forKey: .type)
+        case .claudeRead(let paths):
+            try container.encode("claude_read", forKey: .type)
+            try container.encode(paths, forKey: .paths)
+        case .claudeWrite(let files, let settings, let plugins):
+            try container.encode("claude_write", forKey: .type)
+            if !files.isEmpty { try container.encode(files, forKey: .files) }
+            if !settings.isEmpty { try container.encode(settings, forKey: .settings) }
+            if !plugins.isEmpty { try container.encode(plugins, forKey: .plugins) }
         }
     }
 }

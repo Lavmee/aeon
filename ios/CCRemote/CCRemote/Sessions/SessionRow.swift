@@ -128,7 +128,7 @@ struct SessionRow: View {
             if isLive, session.desktop?.surface == "terminal" {
                 Image(systemName: "apple.terminal")
                     .font(.system(size: 12))
-                    .accessibilityLabel("Открыта в терминале на Mac")
+                    .accessibilityLabel("Открыта в терминале")
             }
             if attention == .running, let since = activity?.since {
                 // How long Claude has been at it, ticking each second where it can be seen.

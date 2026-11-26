@@ -85,9 +85,9 @@ struct SessionListMenu: View {
         .overlay {
             if model.sessions.isEmpty {
                 if model.connection == .connecting {
-                    ProgressView("Подключение к Mac…")
+                    ProgressView("Подключение к \(model.host?.word ?? "Mac")…")
                 } else if model.connection == .connected {
-                    NoSessions(hostName: model.host?.name ?? "Mac") { open(.new(folder: nil)) }
+                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac") { open(.new(folder: nil)) }
                 }
             }
         }
@@ -162,12 +162,12 @@ struct SessionListMenu: View {
     /// Which Mac's sessions these are, and the others to switch to: a chip with a dot for the link.
     private var hostRow: some View {
         Menu {
-            Picker("Mac", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
+            Picker("Компьютер", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
                 ForEach(model.hosts) { host in
-                    Label(host.name, systemImage: "laptopcomputer").tag(host.id)
+                    Label(host.name, systemImage: host.isMac ? "laptopcomputer" : "server.rack").tag(host.id)
                 }
             }
-            Button("Подключить ещё Mac", systemImage: "plus") { isAddingMac = true }
+            Button("Подключить ещё Mac или сервер", systemImage: "plus") { isAddingMac = true }
         } label: {
             HStack(spacing: 7) {
                 Circle()
@@ -191,7 +191,7 @@ struct SessionListMenu: View {
         .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .accessibilityLabel("Mac: \(model.host?.name ?? ""), \(connectionWord). Сменить или добавить Mac")
+        .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Сменить или добавить Mac или сервер")
     }
 
     private var isOffline: Bool {
@@ -258,7 +258,7 @@ private struct OfflineNotice: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(isRetrying ? "Подключаюсь…" : "Нет связи с Mac")
+                Text(isRetrying ? "Подключаюсь…" : "Нет связи с \(model.host?.word ?? "Mac")")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.waitingInk)
                 Text(message ?? listAge)
@@ -303,9 +303,10 @@ private struct OfflineNotice: View {
     }
 }
 
-/// A Mac with no sessions yet: where they will come from, and the first to start.
+/// A Mac or a server with no sessions yet: where they will come from, and the first to start.
 private struct NoSessions: View {
     let hostName: String
+    let hostWord: String
     let start: () -> Void
 
     var body: some View {
@@ -320,7 +321,7 @@ private struct NoSessions: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
-            Text("Здесь будут сессии с \(hostName): начатые с iPhone и открытые в терминале на Mac.")
+            Text("Здесь будут сессии с \(hostName): начатые с iPhone и открытые в терминале на \(hostWord).")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)

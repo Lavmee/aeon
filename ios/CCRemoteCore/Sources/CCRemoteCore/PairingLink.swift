@@ -1,10 +1,15 @@
 import Foundation
 
-/// The `ccremote://pair?id=…&token=…&name=…` link shown as a QR code by the Mac.
+/// The `ccremote://pair?id=…&token=…&name=…&os=…` link shown as a QR code by the Mac, or printed by
+/// `cc-remoted pair` on a server.
 public struct PairingLink: Sendable, Hashable {
     public let hostId: String
     public let token: String
     public let hostName: String?
+    /// The daemon's system (`linux`); none from a daemon older than the field, which ran on a Mac.
+    public let os: String?
+
+    public var isMac: Bool { os == nil || os == "macos" }
 
     public init?(_ text: String) {
         guard let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -20,5 +25,6 @@ public struct PairingLink: Sendable, Hashable {
         hostId = id
         self.token = token
         hostName = value("name")
+        os = value("os")
     }
 }

@@ -9,7 +9,12 @@ struct CCRemoteApp: App {
         MenuBarExtra {
             MenuContent(controller: controller)
         } label: {
-            Image(systemName: controller.menuBarSymbol)
+            if let helmet = controller.menuBarImage {
+                Image(nsImage: helmet)
+                    .accessibilityLabel("Aeon")
+            } else {
+                Image(systemName: controller.menuBarSymbol)
+            }
         }
 
         Window("Подключить телефон", id: PairingView.windowID) {
@@ -21,6 +26,38 @@ struct CCRemoteApp: App {
 }
 
 extension DaemonController {
+    /// The helmet in the menu bar: dimmed while the daemon is stopped, with a dot while a phone is
+    /// connected. None when the daemon failed, which the warning sign says better, and when the
+    /// app runs outside its bundle (`swift run`) without the picture.
+    var menuBarImage: NSImage? {
+        if case .failed = phase { return nil }
+        let connected = status?.devices.contains(where: \.connected) == true && phase != .stopped
+        return Self.helmet(dimmed: phase == .stopped, dot: connected)
+    }
+
+    /// The bundle's template, drawn over again: a template's alpha is what the menu bar paints, in
+    /// black or white as the bar is.
+    private static func helmet(dimmed: Bool, dot: Bool) -> NSImage? {
+        guard let base = NSImage(named: "cc-remoteTemplate") else { return nil }
+        let image = NSImage(size: base.size, flipped: false) { rect in
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
+            if dot {
+                // In the corner under the wing, with a gap cut around it so that it reads apart
+                // from the helmet's chin.
+                let spot = NSRect(x: rect.maxX - 4, y: rect.minY, width: 4, height: 4)
+                NSGraphicsContext.current?.compositingOperation = .clear
+                NSBezierPath(ovalIn: spot.insetBy(dx: -1, dy: -1)).fill()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: spot).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    /// Without the picture: what the daemon does, as a symbol.
     var menuBarSymbol: String {
         switch phase {
         case .failed: return "exclamationmark.triangle"

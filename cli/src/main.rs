@@ -64,6 +64,11 @@ enum Command {
     Upload { file: PathBuf },
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
     Commands { cwd: String },
+    /// The models a run can start with, as the phone's model menu lists them.
+    Models,
+    /// What Claude Code keeps on the machine that a phone may carry to another: projects with
+    /// their remote and memory, skills, mods, settings keys.
+    Claude,
     /// Save a picture as a phone gets it: the INDEX-th of a transcript line, or with --upload a
     /// file a phone sent.
     Image {
@@ -90,6 +95,12 @@ enum Command {
         mode: Option<String>,
         #[arg(long)]
         model: Option<String>,
+        /// low | medium | high | xhigh | max
+        #[arg(long)]
+        effort: Option<String>,
+        /// Fast mode, for a model that has it.
+        #[arg(long)]
+        fast: bool,
         /// Answer permission prompts automatically: allow | deny.
         #[arg(long)]
         auto: Option<String>,
@@ -260,6 +271,49 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
+        Command::Models => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListModels).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Models { models }) => {
+                    for m in models {
+                        let resolved = m.resolved_model.filter(|r| *r != m.value).map(|r| format!(" → {r}")).unwrap_or_default();
+                        let effort = if m.effort_levels.is_empty() {
+                            "no effort".to_string()
+                        } else {
+                            format!("effort {} (default {})", m.effort_levels.join("/"), m.default_effort.as_deref().unwrap_or("?"))
+                        };
+                        let fast = if m.fast_mode { ", fast mode" } else { "" };
+                        println!("{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
+                    }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Claude => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ClaudeInventory).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::ClaudeInventory { inventory }) => {
+                    for p in &inventory.projects {
+                        println!("{}  memory {}  {}", p.remote, p.memory.len(), p.path.as_deref().unwrap_or(&p.key));
+                    }
+                    let skills: std::collections::BTreeSet<_> =
+                        inventory.skills.iter().filter_map(|e| e.path.split('/').nth(1)).collect();
+                    println!("skills: {}", skills.into_iter().collect::<Vec<_>>().join(", "));
+                    for m in &inventory.plugins {
+                        let from = m.source.as_ref().map(|s| format!("{} {}", s.kind, s.value)).unwrap_or_default();
+                        println!("mod {}{}  {from}", m.id, if m.enabled { "" } else { " (off)" });
+                    }
+                    println!("settings: {}", inventory.settings.keys().cloned().collect::<Vec<_>>().join(", "));
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
         Command::Image { out, session_id, line, index, upload } => {
             let source = match (session_id, line, index, upload) {
                 (Some(session_id), Some(line), Some(index), None) => ImageSource::Line { session_id, line, index },
@@ -289,9 +343,18 @@ async fn main() -> Result<()> {
             desktop(&conn, &session_id, DesktopAction::Compact).await?;
             println!("compact sent");
         }
-        Command::Run { prompt, session, cwd, mode, model, auto } => {
+        Command::Run { prompt, session, cwd, mode, model, effort, fast, auto } => {
             let conn = connect(&endpoint, &home).await?;
-            let req = Request::Run { session_id: session, cwd, prompt, permission_mode: mode, model, thinking: None };
+            let req = Request::Run {
+                session_id: session,
+                cwd,
+                prompt,
+                permission_mode: mode,
+                model,
+                thinking: None,
+                effort,
+                fast: fast.then_some(true),
+            };
             let (mut send, mut recv) = request(&conn, &req).await?;
             let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
             while let Some(resp) = recv.next::<Response>().await? {

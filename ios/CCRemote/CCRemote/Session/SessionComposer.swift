@@ -37,7 +37,8 @@ struct SessionComposer: View {
                     NextStepCard(step: step, canAnswer: model.canSend, onReply: { model.send($0) }, onClose: model.closeNextStep)
                 }
                 ComposerCard(placeholder: placeholder, text: $text, action: action,
-                             onSend: send, onStop: model.interrupt, attachments: attachments, commands: model.commands) {
+                             onSend: send, onStop: model.interrupt, attachments: attachments, commands: model.commands,
+                             isFast: model.desktop == nil && model.choice.isFast(in: models)) {
                     AttachButton(attachments: attachments)
                     if let desktop = model.desktop {
                         Text(desktop.surface == "terminal" ? "Открыта в терминале — его настройки" : "Открыта на Mac — его настройки")
@@ -47,7 +48,7 @@ struct SessionComposer: View {
                             .minimumScaleFactor(0.85)
                             .padding(.horizontal, 4)
                     } else {
-                        RunSettingsButtons(mode: $model.mode, claudeModel: $model.claudeModel, thinking: $model.thinking)
+                        RunSettingsButtons(mode: $model.mode, choice: model.choice, models: models, card: $model.runSettingsAnchor)
                     }
                 }
             }
@@ -56,8 +57,12 @@ struct SessionComposer: View {
         .composerBackdrop()
     }
 
+    private var models: [ModelOption] {
+        ModelCatalog.shared.models(hostId: model.hostId)
+    }
+
     private var placeholder: String {
-        if model.isOffline { return "Отправится, когда Mac вернётся" }
+        if model.isOffline { return "Отправится, когда связь вернётся" }
         return isBusy ? "Уточнить для Claude…" : "Ответьте Claude…"
     }
 
@@ -136,10 +141,10 @@ private struct OfflineBanner: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Нет связи с Mac")
+                    Text("Нет связи с \(model.hostWord)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.waitingInk)
-                    Text("Проверьте, что Mac не спит")
+                    Text(model.pairedHost?.isMac == false ? "Проверьте, что cc-remoted на нём запущен" : "Проверьте, что Mac не спит")
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                 }

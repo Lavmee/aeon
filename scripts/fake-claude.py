@@ -66,13 +66,34 @@ def read():
     return json.loads(line)
 
 
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
+MODELS = [
+    {"value": "default", "resolvedModel": "fake-large", "displayName": "Default (recommended)", "description": "Fake Large · For tests",
+     "supportsEffort": True, "supportedEffortLevels": LEVELS, "supportsFastMode": True},
+    {"value": "large", "resolvedModel": "fake-large", "displayName": "Fake Large", "description": "For tests",
+     "supportsEffort": True, "supportedEffortLevels": LEVELS, "supportsFastMode": True},
+    {"value": "fake-small-1", "displayName": "Fake Small 1", "description": "An older one"},
+]
+current_model = "default"
+
 out({"type": "system", "subtype": "init", "session_id": session, "cwd": os.getcwd(), "model": "fake", "argv": args})
 while True:
     msg = read()
     if msg is None:
         break
     if msg.get("type") == "control_request":
-        out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
+        request = msg.get("request", {})
+        response = {}
+        if request.get("subtype") == "initialize":
+            response["models"] = MODELS
+        elif request.get("subtype") == "set_model":
+            current_model = request.get("model") or "default"
+            response["model"] = current_model
+        elif request.get("subtype") == "get_settings":
+            # The large model runs at medium unless told otherwise; the small one has no effort.
+            effort = None if current_model == "fake-small-1" else "medium"
+            response = {"effective": {}, "sources": [], "applied": {"model": current_model, "effort": effort}}
+        out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": response}})
         continue
     if msg.get("type") != "user":
         continue

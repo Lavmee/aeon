@@ -1,7 +1,8 @@
 import CCRemoteCore
 import SwiftUI
 
-/// First screen: pair with a Mac by scanning the QR code it shows, or pasting its link.
+/// First screen: pair with a Mac by scanning the QR code it shows, or pasting its link; a server
+/// shows the same code in a terminal.
 struct PairingView: View {
     /// Called once paired: a sheet adding another Mac closes then.
     var onPaired: (() -> Void)?
@@ -28,6 +29,11 @@ struct PairingView: View {
                     .padding(.top, 8)
                 steps
                     .padding(.top, 36)
+                Text("Сервер на Linux покажет такой же код в терминале: cc-remoted pair.")
+                    .font(.footnote)
+                    .foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 12)
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
@@ -92,7 +98,7 @@ struct PairingView: View {
     /// What to do on the Mac, in three steps.
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
-            step(1, "Откройте CC Remote в строке меню на Mac")
+            step(1, "Откройте Aeon в строке меню на Mac")
             step(2, "Выберите «Подключить телефон…»")
             step(3, "Наведите камеру на QR-код")
         }
@@ -119,7 +125,7 @@ struct PairingView: View {
     /// The link the Mac shows under its QR code, from the clipboard.
     private func pasteLink() {
         guard let text = UIPasteboard.general.string, !text.isEmpty else {
-            errorMessage = "В буфере обмена нет ссылки. Скопируйте её на Mac под QR-кодом."
+            errorMessage = "В буфере обмена нет ссылки. Скопируйте её под QR-кодом на Mac или в терминале сервера."
             return
         }
         take(text)

@@ -57,7 +57,7 @@ struct UserMessageView: View {
                     .foregroundStyle(.inkMuted)
             case .queued:
                 Label {
-                    Text("Отправится, когда Mac вернётся")
+                    Text("Отправится, когда связь вернётся")
                 } icon: {
                     Image(systemName: "clock")
                         .font(.system(size: 12, weight: .semibold))

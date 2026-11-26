@@ -31,7 +31,7 @@ public final class RemoteNode: Sendable {
         switch try await stream.next() {
         case .paired(let hostName): return hostName
         case .error(let message): throw RemoteError(message)
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 

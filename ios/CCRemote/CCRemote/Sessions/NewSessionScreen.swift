@@ -15,9 +15,10 @@ struct NewSessionScreen: View {
         get { choice.folder }
         nonmutating set { choice.folder = newValue }
     }
-    @State private var mode = PermissionMode.standard
-    @State private var claudeModel = ClaudeModel.standard
-    @State private var thinking = SessionModel.thinksByDefault
+    @State private var mode = PermissionMode.lastPicked
+    @State private var runChoice = RunChoice.lastPicked
+    /// The composer's chip in the window while the card with the model and effort is open over it.
+    @State private var runSettingsAnchor: CGRect?
     /// The first message while Claude starts with it, and after, if it didn't.
     @State private var first: ChatMessage?
     @State private var errorMessage: String?
@@ -38,7 +39,7 @@ struct NewSessionScreen: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Claude запускается на Mac…")
+                        Text("Claude запускается на \(model.host?.word ?? "Mac")…")
                             .textStyle(.footnote, weight: .medium)
                             .foregroundStyle(.inkSecondary)
                         Spacer(minLength: 0)
@@ -48,11 +49,21 @@ struct NewSessionScreen: View {
                 }
                 NewSessionField(folderName: folder.map { URL(fileURLWithPath: $0).lastPathComponent }, isStarting: isStarting,
                                 commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder) } ?? [],
-                                mode: $mode, claudeModel: $claudeModel, thinking: $thinking, start: start)
+                                mode: $mode, choice: runChoice, card: $runSettingsAnchor,
+                                models: ModelCatalog.shared.models(hostId: model.currentHostId), start: start)
             }
             .composerBackdrop()
         }
         .onRetrySending { _ in start(prompt) }
+        // The model and effort, out of the composer's chip, over the whole screen.
+        .overlay {
+            if let anchor = runSettingsAnchor {
+                RunSettingsCard(choice: $runChoice, models: ModelCatalog.shared.models(hostId: model.currentHostId),
+                                note: "Для этой сессии", anchor: anchor) {
+                    runSettingsAnchor = nil
+                }
+            }
+        }
         .chatAppearance(.remote)
         .chatEmptyState {
             FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name) {
@@ -69,24 +80,35 @@ struct NewSessionScreen: View {
                 }
             }
         }
-        .alert("Папка на Mac", isPresented: $isTypingFolder) {
+        .alert("Папка на \(model.host?.word ?? "Mac")", isPresented: $isTypingFolder) {
             TextField("/Users/…", text: $typedFolder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Отмена", role: .cancel) {}
             Button("Выбрать") {
                 let path = typedFolder.trimmingCharacters(in: .whitespaces)
-                if !path.isEmpty { folder = path }
+                if !path.isEmpty { choice.pick(path) }
             }
         } message: {
             Text("Полный путь к папке, в которой запустить Claude.")
         }
         .onAppear {
-            folder = folder ?? initialFolder ?? model.recentFolders.first
+            if let initialFolder, folder == nil { choice.pick(initialFolder) }
+            folder = folder ?? model.recentFolders.first
         }
-        // The folders come with the list of sessions, which may come after this screen.
+        // The folders come with the list of sessions, which may come after this screen, kept from
+        // before and then the Mac's: until one is picked, the newest session's folder.
         .onChange(of: model.recentFolders.first) { _, recent in
-            if folder == nil { folder = recent }
+            if !choice.isPicked { folder = recent }
+        }
+        // Only the drawer watches the list: opened before it, this screen would have no folders.
+        .task(id: model.currentHostId) {
+            await model.loadSessions()
+        }
+        // The Mac's models, for the composer's menu.
+        .task(id: model.currentHostId) {
+            guard let hostId = model.currentHostId, let host = model.remote else { return }
+            await ModelCatalog.shared.refresh(hostId: hostId, host: host)
         }
         // The folder's own commands, for the composer's menu.
         .task(id: folder) {
@@ -107,7 +129,7 @@ struct NewSessionScreen: View {
         first = ChatMessage(id: first?.id ?? UUID().uuidString, .outgoing, shown, date: .now, status: .sending(progress: 0))
         Task {
             do {
-                let route = try await model.startSession(in: folder, prompt: prompt, mode: mode, claudeModel: claudeModel, thinking: thinking)
+                let route = try await model.startSession(in: folder, prompt: prompt, mode: mode, choice: runChoice)
                 onStarted(route)
             } catch {
                 first?.status = .failed
@@ -125,8 +147,9 @@ private struct NewSessionField: View {
     /// What a session in the folder can run as `/name`.
     let commands: [SlashCommand]
     @Binding var mode: PermissionMode
-    @Binding var claudeModel: ClaudeModel
-    @Binding var thinking: Bool
+    let choice: RunChoice
+    @Binding var card: CGRect?
+    let models: [ModelOption]
     let start: (String) -> Void
     @State private var text = ""
     @State private var attachments = ComposerAttachments()
@@ -142,10 +165,11 @@ private struct NewSessionField: View {
                 attachments.clear()
             },
             attachments: attachments,
-            commands: commands
+            commands: commands,
+            isFast: choice.isFast(in: models)
         ) {
             AttachButton(attachments: attachments)
-            RunSettingsButtons(mode: $mode, claudeModel: $claudeModel, thinking: $thinking, note: "Для этой сессии")
+            RunSettingsButtons(mode: $mode, choice: choice, models: models, card: $card, note: "Для этой сессии")
         }
     }
 
@@ -160,6 +184,13 @@ private struct NewSessionField: View {
 @MainActor
 final class FolderChoice {
     var folder: String?
+    /// Picked or given, rather than the newest session's: it stays as the list comes in.
+    private(set) var isPicked = false
+
+    func pick(_ path: String) {
+        folder = path
+        isPicked = true
+    }
 }
 
 /// Where Claude works: the folders recent sessions were in, the chosen one ticked, and another
@@ -189,7 +220,7 @@ private struct FolderList: View {
             VStack(spacing: 0) {
                 ForEach(listed, id: \.self) { path in
                     Button {
-                        choice.folder = path
+                        choice.pick(path)
                     } label: {
                         row(path, isChosen: choice.folder == path)
                     }
@@ -204,7 +235,7 @@ private struct FolderList: View {
                         Menu {
                             ForEach(rest, id: \.self) { path in
                                 Button {
-                                    choice.folder = path
+                                    choice.pick(path)
                                 } label: {
                                     Text(URL(fileURLWithPath: path).lastPathComponent)
                                     Text(verbatim: PathFormatting.short(path))

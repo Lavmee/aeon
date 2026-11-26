@@ -43,7 +43,7 @@ struct PushSettingsSection: View {
                 .foregroundStyle(.inkSecondary)
                 .textCase(nil)
         } footer: {
-            Text("Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. Mac отправляет их через Apple своим ключом APNs.")
+            Text(footer)
         }
         .task { await push.refresh() }
     }
@@ -71,14 +71,25 @@ struct PushSettingsSection: View {
             try await remote.testPush()
             testResult = "Отправлено с «\(model.host?.name ?? "Mac")» — придёт через пару секунд."
         } catch {
-            testResult = Self.reason(error.localizedDescription)
+            testResult = reason(error.localizedDescription)
         }
     }
 
-    /// The Mac's reason, in the app's words where it is known.
-    private static func reason(_ message: String) -> String {
-        if message.contains("no APNs key") { return "На Mac нет ключа APNs: положите AuthKey_….p8 в ~/Library/Application Support/cc-remoted." }
-        if message.contains("push token") { return "Mac ещё не получил адрес этого iPhone. Подождите пару секунд и попробуйте снова." }
+    private var footer: String {
+        guard let host = model.host, !host.isMac else {
+            return "Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. Mac отправляет их через Apple своим ключом APNs."
+        }
+        return "Приходят, когда в терминалах \(host.word) пару минут никто не печатает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда. Пока сессия открыта на телефоне, пушей о ней нет. \(host.word) отправляет их через Apple своим ключом APNs."
+    }
+
+    /// The Mac's or the server's reason, in the app's words where it is known.
+    private func reason(_ message: String) -> String {
+        let word = model.host?.word ?? "Mac"
+        if message.contains("no APNs key") {
+            let home = model.host?.isMac == false ? "~/.config/cc-remoted" : "~/Library/Application Support/cc-remoted"
+            return "На \(word) нет ключа APNs: положите AuthKey_….p8 в \(home)."
+        }
+        if message.contains("push token") { return "\(word) ещё не получил адрес этого iPhone. Подождите пару секунд и попробуйте снова." }
         return "Не отправлено: \(message)"
     }
 }

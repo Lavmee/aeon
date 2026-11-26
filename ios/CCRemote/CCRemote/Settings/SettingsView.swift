@@ -16,12 +16,12 @@ struct SettingsView: View {
                     ForEach(model.hosts) { host in
                         Menu {
                             if host.id != model.currentHostId {
-                                Button("Показать сессии этого Mac", systemImage: "arrow.left.arrow.right") {
+                                Button(host.isMac ? "Показать сессии этого Mac" : "Показать сессии этого сервера", systemImage: "arrow.left.arrow.right") {
                                     model.select(hostId: host.id)
                                     dismiss()
                                 }
                             }
-                            Button("Отключить этот Mac", systemImage: "laptopcomputer.slash", role: .destructive) { forgetting = host }
+                            Button(host.isMac ? "Отключить этот Mac" : "Отключить этот сервер", systemImage: "laptopcomputer.slash", role: .destructive) { forgetting = host }
                         } label: {
                             hostRow(host)
                         }
@@ -36,17 +36,28 @@ struct SettingsView: View {
                             Image(systemName: "plus")
                                 .font(.system(size: 17, weight: .semibold))
                                 .frame(width: 34, height: 34)
-                            Text("Подключить Mac")
+                            Text("Подключить Mac или сервер")
                         }
                         .foregroundStyle(.accent)
                         .frame(minHeight: 36)
                     }
                 } header: {
-                    header("Mac")
+                    header(onlyMacs ? "Mac" : "Mac и серверы")
                 } footer: {
-                    Text("Чтобы Mac тоже забыл этот iPhone, удалите его в меню CC Remote на Mac.")
+                    Text(onlyMacs ? "Чтобы Mac тоже забыл этот iPhone, удалите его в меню Aeon на Mac." : "Чтобы Mac тоже забыл этот iPhone, удалите его в меню Aeon на Mac; на сервере — cc-remoted revoke.")
                 }
                 PushSettingsSection()
+                Section {
+                    if model.hosts.count > 1 {
+                        NavigationLink("Синхронизация Claude") { ClaudeSyncScreen() }
+                    } else {
+                        Text("Подключите второй Mac или сервер, чтобы переносить между ними память Claude, скиллы, моды и настройки.")
+                            .font(.footnote)
+                            .foregroundStyle(.inkSecondary)
+                    }
+                } header: {
+                    header("Claude на компьютерах")
+                }
                 if let limits = model.limits {
                     Section {
                         VStack(alignment: .leading, spacing: 16) {
@@ -58,11 +69,11 @@ struct SettingsView: View {
                     } header: {
                         header("Лимиты подписки")
                     } footer: {
-                        Text("Обновлено \(Self.observed(limits.observedAt)). Цифры приходят с запросами Claude на Mac.")
+                        Text("Обновлено \(Self.observed(limits.observedAt)). Цифры приходят с запросами Claude на \(model.host?.word ?? "Mac").")
                     }
                 }
                 Section {
-                    LabeledContent("Имя на Mac", value: DeviceName.current)
+                    LabeledContent("Имя телефона", value: DeviceName.current)
                     LabeledContent("Ключ устройства", value: "В Keychain")
                     LabeledContent("ID") {
                         Text(String(model.phoneId.prefix(16)) + "…")
@@ -75,7 +86,7 @@ struct SettingsView: View {
                 }
                 Section {
                 } footer: {
-                    Text("CC Remote \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                    Text("Aeon \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -88,8 +99,8 @@ struct SettingsView: View {
                     model.forget(hostId: host.id)
                     if model.hosts.isEmpty { dismiss() }
                 }
-            } message: { _ in
-                Text("Чтобы подключиться снова, понадобится новый QR-код. Сохранённые на телефоне сессии этого Mac удалятся.")
+            } message: { host in
+                Text("Чтобы подключиться снова, понадобится новый QR-код. Сохранённые на телефоне сессии \(host.isMac ? "этого Mac" : "этого сервера") удалятся.")
             }
             .sheet(isPresented: $isAddingMac) {
                 NavigationStack {
@@ -102,12 +113,15 @@ struct SettingsView: View {
         }
     }
 
-    /// A Mac: a tile, green while it is the one on the line, its name and how it stands.
+    /// Only Macs are paired: the section speaks of nothing else.
+    private var onlyMacs: Bool { model.hosts.allSatisfy(\.isMac) }
+
+    /// A Mac or a server: a tile, green while it is the one on the line, its name and how it stands.
     private func hostRow(_ host: PairedHost) -> some View {
         let isCurrent = host.id == model.currentHostId
         let isOnline = isCurrent && model.connection == .connected
         return HStack(spacing: 12) {
-            Image(systemName: "laptopcomputer")
+            Image(systemName: host.isMac ? "laptopcomputer" : "server.rack")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(isOnline ? Color.success : Color.inkSecondary)
                 .frame(width: 34, height: 34)

@@ -10,6 +10,9 @@
 //! developer account, put in the daemon's home. The phone tells its app, team and token
 //! (`Request::SetPush`). Without the key, or without a phone that asked, there are no pushes and
 //! the Mac shows its dialogs as before.
+//!
+//! On a Linux server the same holds, with the terminals in place of the keyboard: nobody typing
+//! in one for two minutes, or none open, and the server is left alone.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -27,7 +30,8 @@ use crate::index::FileStat;
 use crate::server::Daemon;
 use crate::sessions;
 
-/// Nobody touched the keyboard or the mouse for this long: the Mac is left alone.
+/// Nobody touched the keyboard or the mouse (on a server: typed in a terminal) for this long:
+/// the Mac is left alone.
 const IDLE_AFTER: Duration = Duration::from_secs(120);
 /// How often the Mac is looked at.
 const CHECK_EVERY: Duration = Duration::from_secs(10);
@@ -73,7 +77,7 @@ pub enum Kind {
 
 impl Pusher {
     pub fn new(home: &Path) -> Result<Self> {
-        // Claude Code's pushes go to Apple over HTTP/2, with the Mac's own trusted roots.
+        // Claude Code's pushes go to Apple over HTTP/2, with the system's own trusted roots.
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().context("building the push client")?;
         Ok(Self { home: home.to_path_buf(), client, bearer: Mutex::new(None) })
@@ -118,8 +122,8 @@ impl Pusher {
             bail!("this phone has not given the Mac its push token")
         };
         let alert = Alert {
-            title: "CC Remote".into(),
-            body: "Уведомления с этого Mac доходят".into(),
+            title: "Aeon".into(),
+            body: if cfg!(target_os = "macos") { "Уведомления с этого Mac доходят" } else { "Уведомления с этого сервера доходят" }.into(),
             session: String::new(),
             kind: Kind::Decision,
         };
@@ -191,7 +195,7 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
             let mut tick = tokio::time::interval(CHECK_EVERY);
             loop {
                 tick.tick().await;
-                let idle = tokio::task::spawn_blocking(mac_idle).await.ok().flatten();
+                let idle = tokio::task::spawn_blocking(idle_time).await.ok().flatten();
                 let away = idle.is_some_and(|idle| idle >= IDLE_AFTER) && pusher.ready(&daemon);
                 daemon.desktop.set_away(away);
             }
@@ -284,12 +288,28 @@ fn wanting(targets: Vec<(String, PushTarget)>, kind: Kind) -> Vec<(String, PushT
 }
 
 /// How long since the keyboard or the mouse was last used; `None` when that can't be read.
-fn mac_idle() -> Option<Duration> {
+#[cfg(target_os = "macos")]
+fn idle_time() -> Option<Duration> {
     let out = std::process::Command::new("/usr/sbin/ioreg").args(["-c", "IOHIDSystem", "-r", "-d", "1", "-k", "HIDIdleTime"]).output().ok()?;
     parse_idle(&String::from_utf8_lossy(&out.stdout))
 }
 
+/// How long since anyone typed in a terminal. A server has no keyboard of its own: someone who
+/// could answer Claude there is in a terminal (SSH, tmux), and a terminal's access time is its
+/// last input, as `w` reads it. With no terminal open nobody is there at all.
+#[cfg(not(target_os = "macos"))]
+fn idle_time() -> Option<Duration> {
+    let last = std::fs::read_dir("/dev/pts")
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.bytes().all(|b| b.is_ascii_digit())))
+        .filter_map(|entry| entry.metadata().ok()?.accessed().ok())
+        .max();
+    Some(last.map_or(Duration::MAX, |at| at.elapsed().unwrap_or_default()))
+}
+
 /// `"HIDIdleTime" = 703790750`, in nanoseconds.
+#[cfg(any(target_os = "macos", test))]
 fn parse_idle(ioreg: &str) -> Option<Duration> {
     let line = ioreg.lines().find(|l| l.contains("\"HIDIdleTime\""))?;
     let nanos: u64 = line.rsplit('=').next()?.trim().parse().ok()?;
@@ -342,7 +362,7 @@ fn finished_text(ending: &Ending) -> Option<String> {
         Ending::Said(text) => format!("Готово. {}", ending::plain(text)),
         Ending::Failed { kind, text } => match kind.as_str() {
             "rate_limit" => "Остановлено: кончился лимит".into(),
-            "authentication_failed" => "Остановлено: Claude на Mac не вошёл в аккаунт".into(),
+            "authentication_failed" => format!("Остановлено: Claude {} не вошёл в аккаунт", crate::HERE),
             _ if text.is_empty() => "Остановлено с ошибкой".into(),
             _ => format!("Остановлено с ошибкой: {}", one_line(text, MAX_BODY_CHARS)),
         },

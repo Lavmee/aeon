@@ -9,7 +9,7 @@ struct QRScannerSheet: View {
         NavigationStack {
             QRScannerView(onCode: onCode)
                 .ignoresSafeArea()
-                .navigationTitle("QR-код с Mac")
+                .navigationTitle("QR-код")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

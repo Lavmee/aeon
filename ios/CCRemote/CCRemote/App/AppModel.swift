@@ -140,7 +140,7 @@ final class AppModel {
     func pair(_ link: PairingLink, deviceName: String) async throws {
         guard let node else { throw RemoteError(startupError ?? "Нет ключа устройства") }
         let name = try await node.pair(link, deviceName: deviceName)
-        let host = PairedHost(id: link.hostId, name: name)
+        let host = PairedHost(id: link.hostId, name: name, os: link.os)
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
             hosts[index] = host
         } else {
@@ -206,13 +206,7 @@ final class AppModel {
     /// each change it sends. Returns when the calling task is cancelled or the Mac shown changes.
     func watchSessions() async {
         guard let hostId = currentHostId, let remote = remote(for: hostId) else { return }
-        if sessions.isEmpty {
-            let kept = await store.sessions(host: hostId)
-            if currentHostId == hostId, sessions.isEmpty, !kept.isEmpty {
-                sessions = kept
-                hasMoreSessions = true
-            }
-        }
+        await showKept(hostId: hostId)
         var failures = 0
         var watching = true
         while !Task.isCancelled, currentHostId == hostId {
@@ -248,10 +242,30 @@ final class AppModel {
                     watching = false
                     continue
                 }
-                connection = .failed(Self.explain(error))
+                connection = .failed(explain(error))
             }
             failures += 1
             try? await Task.sleep(for: .seconds(min(30, pow(2, Double(failures - 1)))))
+        }
+    }
+
+    /// The list for a screen that needs it without showing it: a new session's folders come from
+    /// it, and the app may open on one before the drawer was ever out. The kept list at once, then
+    /// the Mac's newest page unless the list is fresh; the drawer keeps watching it, this doesn't.
+    func loadSessions() async {
+        guard let hostId = currentHostId else { return }
+        await showKept(hostId: hostId)
+        guard currentHostId == hostId, lastRefreshAt.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true else { return }
+        await refresh()
+    }
+
+    /// What the phone kept of the list, while there is nothing else to show.
+    private func showKept(hostId: String) async {
+        guard sessions.isEmpty else { return }
+        let kept = await store.sessions(host: hostId)
+        if currentHostId == hostId, sessions.isEmpty, !kept.isEmpty {
+            sessions = kept
+            hasMoreSessions = true
         }
     }
 
@@ -320,7 +334,7 @@ final class AppModel {
             Task { await store.save(page.sessions, host: hostId) }
         } catch {
             guard currentHostId == hostId else { return }
-            connection = .failed(Self.explain(error))
+            connection = .failed(explain(error))
         }
     }
 
@@ -333,17 +347,21 @@ final class AppModel {
             takeNewest(page, hostId: hostId)
         } catch {
             guard currentHostId == hostId else { return }
-            connection = .failed(Self.explain(error))
+            connection = .failed(explain(error))
         }
     }
 
-    private static let unreachable = "Mac не отвечает: он спит, офлайн, или CC Remote на нём не запущен."
+    private var unreachable: String {
+        guard let host, !host.isMac else { return "Mac не отвечает: он спит, офлайн, или Aeon на нём не запущен." }
+        return "\(host.word) не отвечает: он офлайн, или cc-remoted на нём не запущен."
+    }
 
     /// What a failed connection means for the person, instead of the transport's words.
-    private static func explain(_ error: any Error) -> String {
+    private func explain(_ error: any Error) -> String {
         let text = error.localizedDescription
         if text.localizedCaseInsensitiveContains("not paired") {
-            return "Mac забыл этот iPhone. Отсканируйте новый QR-код в меню CC Remote на Mac."
+            guard let host, !host.isMac else { return "Mac забыл этот iPhone. Отсканируйте новый QR-код в меню Aeon на Mac." }
+            return "\(host.word) забыл этот iPhone. Новый QR-код покажет cc-remoted pair на сервере."
         }
         if RemoteError.isOffline(error) {
             return unreachable
@@ -369,7 +387,7 @@ final class AppModel {
 
     /// The Mac is out of reach, rather than saying no.
     var isUnreachable: Bool {
-        if case .failed(let message) = connection { return message == Self.unreachable }
+        if case .failed(let message) = connection { return message == unreachable }
         return false
     }
 
@@ -399,7 +417,7 @@ final class AppModel {
         }
         guard let remote = remote(for: route.hostId) else { return nil }
         let model = SessionModel(hostId: route.hostId, sessionId: route.sessionId, host: remote)
-        model.hostName = hosts.first { $0.id == route.hostId }?.name ?? "Mac"
+        model.pairedHost = hosts.first { $0.id == route.hostId }
         sessionModels[key] = model
         use(key)
         return model
@@ -431,11 +449,11 @@ final class AppModel {
     }
 
     /// Starts Claude in `folder` on the Mac shown and returns once it reports the new session's id.
-    func startSession(in folder: String, prompt: String, mode: PermissionMode, claudeModel: ClaudeModel = .standard,
-                      thinking: Bool = SessionModel.thinksByDefault) async throws -> SessionRoute {
-        guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError("Mac не подключён") }
-        let run = try await remote.run(RunRequest(cwd: folder, prompt: prompt, permissionMode: mode, model: claudeModel.cliValue,
-                                                  thinking: thinking))
+    func startSession(in folder: String, prompt: String, mode: PermissionMode, choice: RunChoice) async throws -> SessionRoute {
+        guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError("\(host?.word ?? "Mac") не подключён") }
+        let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
+        let run = try await remote.run(RunRequest(cwd: folder, prompt: prompt, permissionMode: mode, model: asked.model,
+                                                  thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
         // Relay the events: the first ones carry the session id, and the session
         // screen must still see all of them.
         let (events, relay) = AsyncThrowingStream<RunEvent, any Error>.makeStream()
@@ -471,11 +489,10 @@ final class AppModel {
         }
         let route = SessionRoute(hostId: hostId, sessionId: sessionId, title: String(prompt.prefix(60)))
         let model = SessionModel(hostId: hostId, sessionId: sessionId, host: remote)
-        model.hostName = host?.name ?? "Mac"
+        model.pairedHost = host
         // Every later message starts a run of its own: it keeps what was chosen here.
         model.mode = mode
-        model.claudeModel = claudeModel
-        model.thinking = thinking
+        model.choice = choice
         model.attach(run, events: events)
         sessionModels[Self.key(hostId, sessionId)] = model
         use(Self.key(hostId, sessionId))
@@ -485,6 +502,9 @@ final class AppModel {
     // MARK: Lifecycle
 
     func scenePhaseChanged(from oldPhase: ScenePhase, to newPhase: ScenePhase) async {
+        if newPhase == .active {
+            Task { await ClaudeSyncAutomation.runIfDue(app: self) }
+        }
         guard newPhase == .active, oldPhase == .background else { return }
         // Connections rarely survive a suspension; start fresh rather than wait for timeouts.
         await node?.resetConnections()

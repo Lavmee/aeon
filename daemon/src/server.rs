@@ -19,6 +19,7 @@ use crate::images;
 use crate::index::Index;
 use crate::commands::Commands;
 use crate::limits::Limits;
+use crate::models::Models;
 use crate::push::Pusher;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
 use crate::sessions::{self, Tail};
@@ -57,6 +58,10 @@ pub struct Daemon {
     pub limits: Arc<Limits>,
     /// The slash commands Claude Code last listed in each folder.
     pub commands: Arc<Commands>,
+    /// The models Claude Code last listed for its picker.
+    pub models: Arc<Models>,
+    /// Claude Code's memory, skills, mods and settings, for a phone to carry to another machine.
+    pub claude_files: Arc<crate::claude_files::ClaudeFiles>,
     /// Sends push notifications to phones; none when it couldn't be set up.
     pub pusher: Option<Arc<Pusher>>,
     /// Sessions whose turn just ended in a run of this daemon's, for pushes to say so.
@@ -229,6 +234,27 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::ListCommands { cwd } => write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await,
+        Request::ListModels => {
+            let models = daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await;
+            write_frame(send, &Response::Models { models }).await
+        }
+        Request::ClaudeInventory => {
+            let files = daemon.claude_files.clone();
+            let inventory = tokio::task::spawn_blocking(move || files.inventory()).await?;
+            write_frame(send, &Response::ClaudeInventory { inventory }).await
+        }
+        Request::ClaudeRead { paths } => {
+            let files = daemon.claude_files.clone();
+            let files = tokio::task::spawn_blocking(move || files.read(&paths)).await??;
+            write_frame(send, &Response::ClaudeFiles { files }).await
+        }
+        Request::ClaudeWrite { files, settings, plugins } => {
+            let claude_files = daemon.claude_files.clone();
+            let written = tokio::task::spawn_blocking(move || claude_files.write(&files, &settings)).await??;
+            let plugins = crate::claude_files::install(&daemon.claude_bin, &plugins).await;
+            tracing::info!(peer = %peer.fmt_short(), written, plugins = plugins.len(), "claude files written");
+            write_frame(send, &Response::ClaudeWritten { written, plugins }).await
+        }
         Request::Image { source } => {
             let index = daemon.index.clone();
             let projects_dir = daemon.projects_dir.clone();
@@ -255,7 +281,7 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), on, "push notifications set");
             write_frame(send, &Response::Done).await
         }
-        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking } => {
+        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
                     bail!("unknown permission mode {mode}");
@@ -266,6 +292,11 @@ async fn dispatch(
             }
             if let Some(model) = &model {
                 run::validate_model(model)?;
+            }
+            if let Some(effort) = &effort
+                && !run::EFFORT_LEVELS.contains(&effort.as_str())
+            {
+                bail!("unknown effort level {effort}");
             }
             if prompt.trim().is_empty() {
                 bail!("empty prompt");
@@ -296,6 +327,7 @@ async fn dispatch(
                 read_dirs: vec![uploads::dir(daemon.store.home())],
                 limits: daemon.limits.clone(),
                 commands: daemon.commands.clone(),
+                models: daemon.models.clone(),
                 turns: daemon.turns.clone(),
                 session_id,
                 new_session,
@@ -303,6 +335,8 @@ async fn dispatch(
                 permission_mode,
                 model,
                 thinking,
+                effort,
+                fast: fast == Some(true),
             };
             run::run(spec, reader, send).await
         }
@@ -619,9 +653,13 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
+        Request::ListModels => "list_models",
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
         Request::Image { .. } => "image",
+        Request::ClaudeInventory => "claude_inventory",
+        Request::ClaudeRead { .. } => "claude_read",
+        Request::ClaudeWrite { .. } => "claude_write",
     }
 }
 

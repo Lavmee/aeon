@@ -31,8 +31,10 @@ struct PendingPairing {
     expires_at_ms: u64,
 }
 
-/// `devices.json` as read, and the modification time it had then.
-type DevicesRead = (SystemTime, Vec<Device>);
+/// `devices.json` as read, and what told that file apart then: its modification time, size and
+/// inode. The time alone isn't enough on Linux, where it moves in steps of milliseconds; a write
+/// replaces the file (`write_private` renames), so a new inode tells it in any case.
+type DevicesRead = ((SystemTime, u64, u64), Vec<Device>);
 
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -74,7 +76,7 @@ impl Store {
     pub fn devices(&self) -> Result<Vec<Device>> {
         let path = self.home.join("devices.json");
         let modified = match std::fs::metadata(&path) {
-            Ok(meta) => meta.modified()?,
+            Ok(meta) => (meta.modified()?, meta.len(), std::os::unix::fs::MetadataExt::ino(&meta)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
         };

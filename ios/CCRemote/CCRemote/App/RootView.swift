@@ -40,7 +40,7 @@ struct RootView: View {
         .onChange(of: chat, initial: true) { _, chat in
             PushNotifications.shared.onScreen = chat.sessionId
         }
-        .alert("Не удалось подключить Mac", isPresented: Binding(
+        .alert("Не удалось подключить", isPresented: Binding(
             get: { model.pairingError != nil },
             set: { if !$0 { model.pairingError = nil } }
         )) {
@@ -54,7 +54,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { oldPhase, newPhase in
             Task { await model.scenePhaseChanged(from: oldPhase, to: newPhase) }
         }
-        .alert("Подключить ещё один Mac?", isPresented: $model.isConfirmingNewHost, presenting: model.pendingLink) { link in
+        .alert(model.pendingLink?.isMac == false ? "Подключить сервер?" : "Подключить ещё один Mac?", isPresented: $model.isConfirmingNewHost, presenting: model.pendingLink) { link in
             Button("Подключить") {
                 Task { await model.pairPendingLink() }
             }
@@ -62,7 +62,7 @@ struct RootView: View {
                 model.pendingLink = nil
             }
         } message: { link in
-            Text("«\(link.hostName ?? "Новый Mac")» добавится к вашим Mac; переключаться между ними можно над списком сессий.")
+            Text("«\(link.hostName ?? (link.isMac ? "Новый Mac" : "Сервер"))» добавится к остальным; переключаться между ними можно над списком сессий.")
         }
     }
 }

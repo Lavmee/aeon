@@ -1,6 +1,6 @@
 import type { ContextCategory, EngineInterface, PermissionRequestDecision, Register } from 'claude-code'
 
-// Talks to cc-remoted, the CC Remote daemon, over bridge.sock in its home
+// Talks to cc-remoted, the Aeon daemon, over bridge.sock in its home
 // (HTTP over a Unix socket; the protocol is in the daemon's desktop.rs).
 // Every call fails quietly when the daemon is not running: the session then
 // behaves exactly as without this mod.
@@ -256,6 +256,16 @@ async function compact($: EngineInterface): Promise<void> {
 }
 
 /** Joins the daemon's list once this session is one a person works in. */
+/** The daemon's home where it keeps it by default: Rust's config folder, which differs by system. */
+async function daemonHome($: EngineInterface): Promise<string> {
+  const home = (await $.env.get('HOME')) ?? ''
+  const { platform } = await $.session.info()
+  if (platform === undefined || platform === 'macos') {
+    return `${home}/Library/Application Support/cc-remoted`
+  }
+  return `${(await $.env.get('XDG_CONFIG_HOME')) ?? `${home}/.config`}/cc-remoted`
+}
+
 async function activate($: EngineInterface): Promise<void> {
   if (socket !== undefined) {
     return
@@ -268,8 +278,7 @@ async function activate($: EngineInterface): Promise<void> {
   if (surfaces.length === 0) {
     return
   }
-  const home =
-    (await $.env.get('CC_REMOTED_HOME')) ?? `${(await $.env.get('HOME')) ?? ''}/Library/Application Support/cc-remoted`
+  const home = (await $.env.get('CC_REMOTED_HOME')) ?? (await daemonHome($))
   socket = `${home}/bridge.sock`
   uploads = `${home}/uploads/`
   surface = surfaces[0] ?? null
@@ -346,7 +355,7 @@ export const register: Register = on => {
     }
     const verdict = await next(e)
     if (verdict.decision === 'ask' && isUpload(e.tool, e.input)) {
-      return { decision: 'allow', reason: 'A file sent from the phone through CC Remote.' }
+      return { decision: 'allow', reason: 'A file sent from the phone through Aeon.' }
     }
     if (verdict.decision === 'ask' && e.op === undefined && e.tool_use_id !== undefined) {
       lastAsk = { tool: e.tool, toolUseId: e.tool_use_id }

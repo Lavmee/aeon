@@ -278,7 +278,7 @@ impl Desktop {
             sessions.dedup();
             sessions.into_iter().filter(|s| state.watchers.get(s).copied().unwrap_or(0) == 0).collect()
         };
-        tracing::info!(away, "the Mac is {}", if away { "left alone: decisions go to phones" } else { "in use again" });
+        tracing::info!(away, "this computer is {}", if away { "left alone: decisions go to phones" } else { "in use again" });
         if !away {
             for session in unwatched {
                 self.release_pending(&session);

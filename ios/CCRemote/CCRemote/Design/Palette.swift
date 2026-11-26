@@ -22,6 +22,8 @@ extension ShapeStyle where Self == Color {
     static var surface: Color { Color(.secondarySystemBackground) }
     /// A secondary button on a surface: "Отклонить", "Копировать".
     static var surfaceRaised: Color { Color(.systemGray5) }
+    /// A card over the chat, as a menu's: white in the light, raised gray in the dark.
+    static var popover: Color { Color(light: 0xFFFFFF, dark: 0x2C2C2E) }
     /// Chips, the open session in the list, the selected row.
     static var fillMuted: Color { Color(.tertiarySystemFill) }
     /// A recessed panel inside a card: a tool's input or output.

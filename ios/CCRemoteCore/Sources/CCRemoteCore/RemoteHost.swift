@@ -30,7 +30,7 @@ public final class RemoteHost: Sendable {
         case .hello(let version, let name, let paired):
             return HostInfo(name: name, daemonVersion: version, paired: paired)
         case .error(let message): throw RemoteError(message)
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 
@@ -41,7 +41,7 @@ public final class RemoteHost: Sendable {
         switch try await stream.next() {
         case .sessions(let sessions, let more): return SessionPage(sessions: sessions, more: more)
         case .error(let message): throw RemoteError(message)
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 
@@ -123,7 +123,7 @@ public final class RemoteHost: Sendable {
             default: break
             }
         }
-        throw RemoteError("The Mac closed the history before its end")
+        throw RemoteError("The host closed the history before its end")
     }
 
     /// Acts on a session open in Claude on the Mac, through the cc-remote mod in it.
@@ -133,7 +133,7 @@ public final class RemoteHost: Sendable {
         switch try await stream.next() {
         case .done: return
         case .error(let message): throw RemoteError(message)
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 
@@ -145,7 +145,7 @@ public final class RemoteHost: Sendable {
         switch try await stream.next() {
         case .uploaded(let path): return path
         case .error(let message): throw RemoteError(message)
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 
@@ -159,8 +159,57 @@ public final class RemoteHost: Sendable {
         case .error(let message): throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
         case nil: return []
-        default: throw RemoteError("Unexpected answer from the Mac")
+        default: throw RemoteError("Unexpected answer from the host")
         }
+    }
+
+    /// The models a run can start with, as Claude Code on the Mac lists them; none from a Mac
+    /// whose Claude couldn't say, and from an older one that doesn't tell.
+    public func models() async throws -> [ModelOption] {
+        let stream = try await open(.listModels)
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .models(let models): return models
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: return []
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    /// What Claude Code keeps there that may go to another machine.
+    public func claudeInventory() async throws -> ClaudeInventory {
+        switch try await ask(.claudeInventory) {
+        case .claudeInventory(let inventory): return inventory
+        case .error(let message): throw RemoteError(message)
+        case nil: throw RemoteError("Обновите Aeon на Mac или cc-remoted на сервере")
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    public func claudeRead(_ paths: [String]) async throws -> [ClaudeFile] {
+        switch try await ask(.claudeRead(paths: paths)) {
+        case .claudeFiles(let files): return files
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    /// Puts files there, sets settings and installs mods; how each mod went.
+    public func claudeWrite(files: [ClaudeFile], settings: [String: JSONValue], plugins: [PluginInstall]) async throws -> [PluginResult] {
+        switch try await ask(.claudeWrite(files: files, settings: settings, plugins: plugins)) {
+        case .claudeWritten(_, let results): return results
+        case .error(let message): throw RemoteError(message)
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    /// One request, its first answer; none when the stream closed without one, as an older
+    /// daemon closes it on a request it doesn't know.
+    private func ask(_ request: Request) async throws -> Response? {
+        let stream = try await open(request)
+        defer { stream.cancel() }
+        return try await stream.next()
     }
 
     /// A picture's bytes, from its place on the Mac.
@@ -171,8 +220,8 @@ public final class RemoteHost: Sendable {
         case .image(_, let data): return data
         case .error(let message): throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
-        case nil: throw RemoteError("Обновите CC Remote на Mac")
-        default: throw RemoteError("Unexpected answer from the Mac")
+        case nil: throw RemoteError("Обновите Aeon на Mac или cc-remoted на сервере")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 
@@ -193,8 +242,8 @@ public final class RemoteHost: Sendable {
         case .done: return
         case .error(let message): throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
-        case nil: throw RemoteError("Обновите CC Remote на Mac")
-        default: throw RemoteError("Unexpected answer from the Mac")
+        case nil: throw RemoteError("Обновите Aeon на Mac или cc-remoted на сервере")
+        default: throw RemoteError("Unexpected answer from the host")
         }
     }
 

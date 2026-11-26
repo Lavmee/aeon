@@ -33,20 +33,32 @@ final class SessionModel {
 
     let hostId: String
     let sessionId: String
-    /// The Mac's name, for what the chat says of it.
-    var hostName = "Mac"
+    /// The Mac or server the session is on, for what the chat says of it.
+    var pairedHost: PairedHost?
+    var hostName: String { pairedHost?.name ?? "Mac" }
+    /// "Mac", or the server's name: see `PairedHost.word`.
+    var hostWord: String { pairedHost?.word ?? "Mac" }
     private(set) var transcript = TranscriptState()
     private(set) var isLoaded = false
     private(set) var phase = Phase.idle
     private(set) var streamError: String?
     var runError: String?
-    var mode = PermissionMode.standard
-    var claudeModel = ClaudeModel.standard
-    /// Claude thinks before it answers, in runs this phone starts; the last choice is every
-    /// session's.
-    var thinking = SessionModel.thinksByDefault {
-        didSet { UserDefaults.standard.set(thinking, forKey: Self.thinkingKey) }
+    /// The mode this phone's next run in the session starts in: the one picked or a plan went on
+    /// in here, otherwise the one last picked anywhere.
+    var mode: PermissionMode {
+        get { chosenMode ?? .lastPicked }
+        set { chosenMode = newValue }
     }
+    private var chosenMode: PermissionMode?
+    /// The model, effort and fast mode this phone's next run in the session starts with: the
+    /// ones picked here, otherwise the ones last picked anywhere.
+    var choice: RunChoice {
+        get { chosenChoice ?? .lastPicked }
+        set { chosenChoice = newValue }
+    }
+    private var chosenChoice: RunChoice?
+    /// The composer's chip in the window while the card with the model and effort is open over it.
+    var runSettingsAnchor: CGRect?
     var selectedTool: ToolDetail?
     /// Bumped when the chat should start over: the session opening (see `showFromEnd`), or its
     /// transcript rewritten on the Mac. Earlier messages go above the others without it: the chat
@@ -239,7 +251,7 @@ final class SessionModel {
     /// What the session is doing, for the line over the composer; `nil` while idle.
     func status(now: Date) -> SessionStatus? {
         if streamError != nil, isLoaded {
-            return SessionStatus(kind: .offline, text: "Нет связи с Mac · переподключение…", since: nil)
+            return SessionStatus(kind: .offline, text: "Нет связи с \(hostWord) · переподключение…", since: nil)
         }
         if unansweredPrompts > 0 {
             return SessionStatus(kind: .waiting, text: "Ждёт вашего решения", since: runStartedAt)
@@ -251,10 +263,10 @@ final class SessionModel {
             return SessionStatus(kind: .working, text: currentToolText ?? "Claude работает…", since: runStartedAt)
         case .idle:
             if desktop?.busy == true {
-                return SessionStatus(kind: .macWorking, text: currentToolText ?? "Claude работает на Mac", since: desktopTurnStartedAt)
+                return SessionStatus(kind: .macWorking, text: currentToolText ?? "Claude работает на \(hostWord)", since: desktopTurnStartedAt)
             }
             if awaitingClaude, let lastEntryDate, now.timeIntervalSince(lastEntryDate) < 90 {
-                return SessionStatus(kind: .macBusy, text: currentToolText ?? "Claude работает на Mac", since: nil)
+                return SessionStatus(kind: .macBusy, text: currentToolText ?? "Claude работает на \(hostWord)", since: nil)
             }
             return nil
         }
@@ -305,12 +317,6 @@ final class SessionModel {
     func toggleThought(messageID: String, thoughtID: String) {
         guard let index = index(of: messageID) else { return }
         transcript.toggleThought(thoughtID, at: index)
-    }
-
-    private static let thinkingKey = "run.thinking"
-    /// Thinking stays on until someone turns it off.
-    static var thinksByDefault: Bool {
-        UserDefaults.standard.object(forKey: thinkingKey) as? Bool ?? true
     }
 
     // MARK: Transcript
@@ -422,6 +428,9 @@ final class SessionModel {
                 if let cwd {
                     Task { await CommandCatalog.shared.refresh(hostId: hostId, cwd: cwd, host: host) }
                 }
+                if desktop == nil {
+                    Task { await ModelCatalog.shared.refresh(hostId: hostId, host: host) }
+                }
                 await sendQueued()
             case .desktop(let presence):
                 setDesktop(presence)
@@ -441,7 +450,7 @@ final class SessionModel {
             case .contextBase(let base):
                 if contextBase != base { contextBase = base }
             case .compacted(let error):
-                endCompacting(error: error.map(Self.compactionError))
+                endCompacting(error: error.map(compactionError))
             }
         }
     }
@@ -731,8 +740,9 @@ final class SessionModel {
                 try await host.desktop(sessionId: sessionId, .message(text))
             } else {
                 phase = .starting
-                let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: claudeModel.cliValue,
-                                                        thinking: thinking))
+                let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
+                let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: asked.model,
+                                                        thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
                 attach(run, events: run.events())
                 runMessageID = id
             }
@@ -791,7 +801,8 @@ final class SessionModel {
         self.run = run
         runIsClosing = false
         runStartedAt = .now
-        runThinks = thinking
+        // A model with effort thinks as it sees fit: the transcript tells.
+        runThinks = choice.request(in: ModelCatalog.shared.models(hostId: hostId)).thinking
         runMessageID = nil
         runReachedClaude = false
         phase = .working
@@ -813,14 +824,14 @@ final class SessionModel {
                 case .claude(let event) where event["type"]?.string == "result":
                     let failed = event["is_error"]?.bool == true
                     if failed {
-                        runError = Self.explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
+                        runError = explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
                     }
                     transcript.append(.custom(.incoming, Self.summary(of: event, failed: failed, changes: turnChanges())))
                     // One turn per run: Claude exits after it, and the next message resumes the session.
                     runIsClosing = true
                     await run.finish()
                 case .failure(let message):
-                    runError = Self.explain(message)
+                    runError = explain(message)
                     if !runReachedClaude { markNotSent() }
                 case .finished(_, let exitCode):
                     if let exitCode, exitCode != 0, runError == nil {
@@ -833,7 +844,7 @@ final class SessionModel {
         } catch {
             // The phone lost the connection, usually after being in the background. Claude keeps
             // going on the Mac until it needs an answer; the transcript shows what it did.
-            transcript.append(.custom(.incoming, Notice(text: "Связь с Mac прервалась — Claude мог продолжить работу там")))
+            transcript.append(.custom(.incoming, Notice(text: "Связь с \(hostWord) прервалась — Claude мог продолжить работу там")))
         }
         requestsAwaitingTool = requestsAwaitingTool.filter { desktopRequests.contains($0.value.requestId) }
         for (requestId, ref) in promptRefs where !desktopRequests.contains(requestId) && prompt(for: ref)?.answer == nil {
@@ -1006,7 +1017,7 @@ final class SessionModel {
             do {
                 try await host.desktop(sessionId: sessionId, .compact)
             } catch {
-                endCompacting(error: Self.compactionError(error.localizedDescription))
+                endCompacting(error: compactionError(error.localizedDescription))
             }
         }
     }
@@ -1019,12 +1030,12 @@ final class SessionModel {
     }
 
     /// Why the Mac didn't compact, in the app's words where they are known.
-    private static func compactionError(_ reason: String) -> String {
+    private func compactionError(_ reason: String) -> String {
         if reason.contains("is working") {
             return "Claude ещё работает: сжать разговор можно, когда он закончит"
         }
         if reason.contains("not open") {
-            return "Сессия уже не открыта на Mac"
+            return "Сессия уже не открыта на \(hostWord)"
         }
         return "Не удалось сжать разговор: \(reason)"
     }
@@ -1158,15 +1169,18 @@ final class SessionModel {
         runMessageID = nil
     }
 
-    private static func explain(_ error: String) -> String {
+    private func explain(_ error: String) -> String {
         // `working directory /Volumes/LVM/Numen does not exist`
         if error.hasPrefix("working directory "), error.hasSuffix(" does not exist") {
             let path = error.dropFirst("working directory ".count).dropLast(" does not exist".count)
             let onDisk = path.hasPrefix("/Volumes/") ? " Похоже, диск с ней не подключён." : ""
-            return "Папки сессии нет на Mac: \(path).\(onDisk)"
+            return "Папки сессии нет на \(hostWord): \(path).\(onDisk)"
         }
         if error.localizedCaseInsensitiveContains("not logged in") {
-            return "Claude на Mac не вошёл в аккаунт. В Терминале на Mac запустите claude, выполните /login, потом в меню CC Remote нажмите «Перезапустить демон»."
+            guard let pairedHost, !pairedHost.isMac else {
+                return "Claude на Mac не вошёл в аккаунт. В Терминале на Mac запустите claude, выполните /login, потом в меню Aeon нажмите «Перезапустить демон»."
+            }
+            return "Claude на \(hostWord) не вошёл в аккаунт. На сервере запустите claude, выполните /login, потом systemctl restart cc-remoted."
         }
         return error
     }

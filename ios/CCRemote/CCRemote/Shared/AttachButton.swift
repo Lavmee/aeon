@@ -126,7 +126,7 @@ struct AttachmentStrip: View {
 
     private func accessibility(_ item: ComposerAttachment) -> String {
         switch item.state {
-        case .uploading: "\(item.name), отправляется на Mac"
+        case .uploading: "\(item.name), отправляется"
         case .uploaded: item.name
         case .failed(let reason): "\(item.name), не отправлено: \(reason)"
         }

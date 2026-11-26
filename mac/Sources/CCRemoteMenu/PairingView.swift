@@ -29,7 +29,7 @@ struct PairingView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = pairing.expiresAt.timeIntervalSince(context.date)
             VStack(spacing: 16) {
-                Text("Отсканируйте камерой iPhone в приложении CC Remote")
+                Text("Отсканируйте камерой iPhone в приложении Aeon")
                     .font(.headline)
                     .multilineTextAlignment(.center)
 

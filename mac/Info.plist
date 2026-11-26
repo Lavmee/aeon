@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>CC Remote</string>
+	<string>Aeon</string>
 	<key>CFBundleDisplayName</key>
-	<string>CC Remote</string>
+	<string>Aeon</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.ccremote.menubar</string>
 	<key>CFBundleExecutable</key>
@@ -23,6 +23,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>CC Remote finds your iPhone on the local network so it can connect directly.</string>
+	<string>Aeon finds your iPhone on the local network so it can connect directly.</string>
 </dict>
 </plist>

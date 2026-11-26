@@ -2,6 +2,7 @@
 //! over iroh (direct QUIC with hole punching, relay fallback, mDNS on the LAN).
 
 mod changes;
+mod claude_files;
 mod commands;
 mod desktop;
 mod ending;
@@ -9,6 +10,7 @@ mod images;
 mod index;
 mod light;
 mod limits;
+mod models;
 mod push;
 mod run;
 mod server;
@@ -94,6 +96,9 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|_| "cc_remoted=info,iroh=warn,iroh_mdns_address_lookup=warn".into()),
         )
         .with_writer(std::io::stderr)
+        // Colours only in a terminal: the menu bar app's log file and systemd's journal keep the
+        // escapes as text.
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         // When the menu bar app dies, stderr is a closed pipe. By default the
         // subscriber then reports the failed write with eprintln!, which panics.
         .log_internal_errors(false)
@@ -141,14 +146,17 @@ async fn main() -> Result<()> {
             }
 
             let projects_dir_for_changes = projects_dir.clone();
+            let store_home = store.home().to_path_buf();
             let sidebar = Arc::new(sidebar::Sidebar::new(sidebar::Sidebar::default_root()));
             let commands = Arc::new(commands::Commands::load(Some(store.home().join("commands.json"))));
+            let models = Arc::new(models::Models::load(Some(store.home().join("models.json"))));
+            let host_name = name.unwrap_or_else(|| host_name(store.home()));
             let pusher = push::Pusher::new(store.home()).map(Arc::new).inspect_err(|e| tracing::warn!("push notifications off: {e:#}")).ok();
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
                 claude_bin,
-                host_name: name.unwrap_or_else(host_name),
+                host_name,
                 allow_bypass,
                 running: Mutex::new(Default::default()),
                 connections: Mutex::new(Default::default()),
@@ -159,6 +167,11 @@ async fn main() -> Result<()> {
                 changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),
                 sidebar,
                 commands,
+                models,
+                claude_files: Arc::new(claude_files::ClaudeFiles::new(
+                    projects_dir_for_changes.parent().map(PathBuf::from).unwrap_or_default(),
+                    store_home.as_path(),
+                )),
                 pusher,
                 turns: tokio::sync::broadcast::channel(64).0,
                 endpoint_id: endpoint.id().to_string(),
@@ -214,7 +227,8 @@ async fn main() -> Result<()> {
         Command::Pair { name, uri_only } => {
             let id = store.secret_key()?.public();
             let token = store.begin_pairing()?;
-            let uri = pair_uri(&id.to_string(), &token, &name.unwrap_or_else(host_name));
+            let name = name.unwrap_or_else(|| host_name(store.home()));
+            let uri = pair_uri(&id.to_string(), &token, &name, std::env::consts::OS);
             if !uri_only {
                 print_qr(&uri)?;
                 println!("Scan with the app within {} minutes (single use).", PAIRING_TTL.as_secs() / 60);
@@ -253,12 +267,23 @@ fn print_qr(data: &str) -> Result<()> {
     Ok(())
 }
 
+/// Where the daemon runs, as the phone's words say it: a Mac, or a server (Linux).
+pub const HERE: &str = if cfg!(target_os = "macos") { "на Mac" } else { "на сервере" };
+
 /// Exit code when another daemon already holds the lock.
 const EXIT_ALREADY_RUNNING: i32 = 75;
 
-/// The name from System Settings › General › Sharing, else the host name.
-fn host_name() -> String {
-    if let Ok(out) = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output()
+/// The name kept in the home (`name`, written when installing on a server, whose host name is
+/// often a provider's serial), else the one from System Settings › General › Sharing on a Mac,
+/// else the host name.
+fn host_name(home: &std::path::Path) -> String {
+    if let Ok(kept) = std::fs::read_to_string(home.join("name"))
+        && !kept.trim().is_empty()
+    {
+        return kept.trim().to_string();
+    }
+    if cfg!(target_os = "macos")
+        && let Ok(out) = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output()
         && out.status.success()
     {
         let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
