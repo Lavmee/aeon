@@ -19,6 +19,9 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     /// The last turn ended in an error and nothing was said since: its kind, as Claude Code names
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     public let lastError: String?
+    /// Pinned in the sidebar of Claude's desktop app on the Mac: its place among the pinned there,
+    /// from 0, as arranged there. Older daemons don't say.
+    public let pinned: Int?
 
     private enum CodingKeys: String, CodingKey {
         case id, project, cwd, title, running, entrypoint, desktop
@@ -28,6 +31,12 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
         case sizeBytes = "size_bytes"
         case busySinceMs = "busy_since_ms"
         case lastError = "last_error"
+        case pinned
+    }
+
+    /// Pinned in the sidebar of Claude's desktop app on the Mac.
+    public var isPinned: Bool {
+        pinned != nil
     }
 
     /// When the turn Claude is in started.

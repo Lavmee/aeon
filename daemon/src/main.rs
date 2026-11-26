@@ -9,6 +9,7 @@ mod limits;
 mod run;
 mod server;
 mod shape;
+mod sidebar;
 mod sessions;
 mod status;
 mod store;
@@ -136,6 +137,7 @@ async fn main() -> Result<()> {
             }
 
             let projects_dir_for_changes = projects_dir.clone();
+            let sidebar = Arc::new(sidebar::Sidebar::new(sidebar::Sidebar::default_root()));
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -148,7 +150,8 @@ async fn main() -> Result<()> {
                 desktop: Arc::new(desktop::Desktop::default()),
                 index: Default::default(),
                 limits: Default::default(),
-                changes: changes::Changes::start(&projects_dir_for_changes),
+                changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),
+                sidebar,
             });
             // Where phones' files go; Claude is let read there before the first one comes.
             std::fs::create_dir_all(uploads::dir(daemon.store.home()))?;

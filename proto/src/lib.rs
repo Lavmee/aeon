@@ -308,6 +308,10 @@ pub struct SessionInfo {
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// Pinned in the sidebar of Claude's desktop app on the Mac: its place among the pinned
+    /// there, from 0, as the person arranged them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<u32>,
 }
 
 /// What fills a context window, in tokens, as `/context` estimates it.

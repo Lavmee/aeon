@@ -27,7 +27,7 @@ struct ProtocolTests {
             #"{"type":"permission_request","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":null,"description":"List"}"#,
             #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":"/Users/x/app","title":null,"last_prompt":"fix it","git_branch":"main","entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":true}]}"#,
             #"{"type":"something_new"}"#,
-            #"{"type":"sessions_changed","sessions":[{"id":"b","project":"-x","cwd":null,"title":"Сборка","last_prompt":null,"git_branch":null,"entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":false,"last_error":"rate_limit"}]}"#,
+            #"{"type":"sessions_changed","sessions":[{"id":"b","project":"-x","cwd":null,"title":"Сборка","last_prompt":null,"git_branch":null,"entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":false,"last_error":"rate_limit","pinned":2}]}"#,
         ]
         let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
         guard case .caughtUp(12, nil) = decoded[0] else { Issue.record("caught_up"); return }
@@ -37,9 +37,11 @@ struct ProtocolTests {
         #expect(sessions[0].displayTitle == "fix it")
         #expect(sessions[0].folderName == "app")
         #expect(sessions[0].lastError == nil)
+        #expect(!sessions[0].isPinned)
         guard case .unknown("something_new") = decoded[3] else { Issue.record("unknown"); return }
         guard case .sessionsChanged(let changed, _) = decoded[4] else { Issue.record("sessions_changed"); return }
         #expect(changed[0].lastError == "rate_limit")
+        #expect(changed[0].isPinned && changed[0].pinned == 2)
     }
 
     @Test func speaksTheDesktopBridge() throws {

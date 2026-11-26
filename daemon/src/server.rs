@@ -20,6 +20,7 @@ use crate::limits::Limits;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
 use crate::sessions::{self, Tail};
 use crate::shape::{self, Base};
+use crate::sidebar::Sidebar;
 use crate::store::{Store, now_ms};
 use crate::uploads;
 
@@ -47,6 +48,8 @@ pub struct Daemon {
     pub index: Arc<Index>,
     /// Transcripts written, runs started or ended.
     pub changes: Changes,
+    /// What the desktop app's sidebar pins.
+    pub sidebar: Arc<Sidebar>,
     /// The subscription's limits as Claude last saw them.
     pub limits: Arc<Limits>,
 }
@@ -385,6 +388,7 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
     let limit = limit.unwrap_or(50).clamp(1, 500);
     let dir = daemon.projects_dir.clone();
     let index = daemon.index.clone();
+    let sidebar = daemon.sidebar.clone();
     let (mut sessions, more) = tokio::task::spawn_blocking(move || -> Result<(Vec<SessionInfo>, bool)> {
         let files = Index::files(&dir)?;
         index.retain(&files);
@@ -397,6 +401,10 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
                 Ok(None) => {}
                 Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
             }
+        }
+        let pinned = sidebar.pinned();
+        for info in &mut out {
+            info.pinned = pinned.get(&info.id).copied();
         }
         Ok((out, candidates.peek().is_some()))
     })

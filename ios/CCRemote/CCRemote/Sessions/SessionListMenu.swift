@@ -35,8 +35,11 @@ struct SessionListMenu: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            let waiting = model.sessions.filter { attention[$0.id] == .waiting }
-            let running = model.sessions.filter { attention[$0.id] == .running }
+            // A pinned session stays where the desktop app's sidebar has it, its mark saying what
+            // it waits for or does, rather than moving up and back as it works.
+            let waiting = model.sessions.filter { !$0.isPinned && attention[$0.id] == .waiting }
+            let running = model.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
+            let pinned = model.sessions.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
             // Sections' own headers stand far apart and stick; these are rows, close to theirs.
             if !waiting.isEmpty {
                 header("Нужно решение")
@@ -50,9 +53,15 @@ struct SessionListMenu: View {
                     row(session, attention: .running, showsFolder: true)
                 }
             }
+            if !pinned.isEmpty {
+                header("Закреплённые")
+                ForEach(pinned) { session in
+                    row(session, attention: attention[session.id] ?? .none, showsFolder: true)
+                }
+            }
             ForEach(model.groups) { group in
-                // A session that needs you or runs is in its section above, not twice.
-                let resting = group.sessions.filter { (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
+                // A session that needs you, runs or is pinned is in its section above, not twice.
+                let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
                 if !resting.isEmpty {
                     header(group.name)
                     ForEach(resting) { session in
