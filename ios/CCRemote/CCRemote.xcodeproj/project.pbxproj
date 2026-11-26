@@ -288,7 +288,7 @@
 			repositoryURL = "https://github.com/Foresko/ForeskoChatSDK.git";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.4.14;
+				minimumVersion = 0.4.15;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

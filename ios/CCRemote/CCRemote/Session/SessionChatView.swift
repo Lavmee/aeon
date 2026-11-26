@@ -20,7 +20,7 @@ struct SessionChatView: View {
         ChatView(messageCount: messages.count + (status == nil ? 0 : 1), message: { messages.indices.contains($0) ? messages[$0] : status! }) {
             SessionComposer(model: model)
         }
-        // Earlier messages put before the others: the chat starts over with them.
+        // The session opening anew: the chat starts over. Earlier messages go above without it.
         .id(model.historyGeneration)
         .chatStyle(.assistant)
         .chatAccentColor(.accent)

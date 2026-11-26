@@ -48,8 +48,9 @@ final class SessionModel {
         didSet { UserDefaults.standard.set(thinking, forKey: Self.thinkingKey) }
     }
     var selectedTool: ToolDetail?
-    /// Bumped when the chat should start over: earlier messages put before the others, or the
-    /// session opening (see `showFromEnd`).
+    /// Bumped when the chat should start over: the session opening (see `showFromEnd`), or its
+    /// transcript rewritten on the Mac. Earlier messages go above the others without it: the chat
+    /// keeps its place.
     private(set) var historyGeneration = 0
     /// The session is being opened: the first lines it catches up with are history, not news.
     private var isOpening = false
@@ -516,7 +517,9 @@ final class SessionModel {
     }
 
     /// The chat again from `lines`, with what the phone added that the transcript doesn't have:
-    /// messages not yet in it, and prompts still waiting.
+    /// messages not yet in it, and prompts still waiting. The messages that were shown come out
+    /// the same, with the same ids, below the earlier ones: the chat takes them as a page put
+    /// above and stays where it is.
     private func rebuild(with lines: [TranscriptLine], from: UInt64) async {
         let expands = isDetailed
         var state = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from, expandsSteps: expands) }.value
@@ -535,7 +538,6 @@ final class SessionModel {
         transcript = state
         promptRefs = [:]
         loosePrompts = [:]
-        historyGeneration += 1
         for request in waiting {
             show(request)
         }

@@ -1,34 +1,44 @@
 import SwiftUI
 
-/// The top row of a session whose earlier messages are still on the Mac: a tap brings a page of
-/// them, from what the phone kept or from the Mac.
+/// The top row of a session whose earlier messages are still on the Mac. Coming on screen as you
+/// scroll up, it brings a page of them, from what the phone kept or from the Mac: they go above,
+/// and the chat stays where it is. When that fails, a tap tries again.
 struct EarlierMessagesView: View {
     @Environment(SessionModel.self) private var model
     let row: EarlierMessages
 
     var body: some View {
-        Button {
-            model.loadEarlier()
-        } label: {
-            HStack(spacing: 8) {
-                if row.state == .loading {
+        Group {
+            if row.state == .failed {
+                Button {
+                    model.loadEarlier()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.arrow.circlepath")
+                        Text("Не загрузилось · Повторить")
+                    }
+                    .foregroundStyle(.dangerInk)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.fillMuted, in: .capsule)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                } else {
-                    Image(systemName: row.state == .failed ? "exclamationmark.arrow.circlepath" : "arrow.up.circle")
+                    Text("Загружаю ранние сообщения")
+                        .foregroundStyle(.inkSecondary)
                 }
-                Text(row.state == .failed ? "Не загрузилось · Повторить" : "Показать ранние сообщения")
+                .accessibilityElement(children: .combine)
             }
-            .textStyle(.footnote, weight: .medium)
-            .foregroundStyle(row.state == .failed ? Color.dangerInk : Color.inkSecondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.fillMuted, in: .capsule)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(row.state == .loading)
+        .textStyle(.footnote, weight: .medium)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 44)
+        .onAppear {
+            if row.state == .idle { model.loadEarlier() }
+        }
     }
 }
