@@ -44,6 +44,8 @@ pub struct RunSpec {
     pub effort: Option<String>,
     /// Fast mode, for a model that has it.
     pub fast: bool,
+    /// Phones' messages that wait for the turn to end.
+    pub held: std::sync::Arc<crate::held::Held>,
 }
 
 /// Settings for `--settings` over the Mac's, for this run: thinking on or off, and fast mode,
@@ -171,6 +173,10 @@ where
     let mut pending: HashMap<String, Value> = HashMap::new();
     let mut client_open = true;
     let mut client_reading = true;
+    // A turn runs: the prompt above began one. Messages that come meanwhile wait in `held`.
+    let mut in_turn = true;
+    // The client is gone but messages still wait: stdin closes once they have gone.
+    let mut draining = false;
 
     loop {
         tokio::select! {
@@ -180,12 +186,14 @@ where
                     Ok(None) => break,
                     Err(e) => { tracing::warn!("unreadable CLI output: {e:#}"); continue; }
                 };
+                let ends_turn = msg.get("type").and_then(Value::as_str) == Some("result");
                 let reply = match msg.get("type").and_then(Value::as_str) {
                     Some("control_request") => {
                         let id = msg.get("request_id").and_then(Value::as_str).unwrap_or_default().to_string();
                         let req = msg.get("request").cloned().unwrap_or(Value::Null);
                         if req.get("subtype").and_then(Value::as_str) == Some("can_use_tool") {
-                            if client_reading {
+                            // Nobody to answer once the client stopped sending.
+                            if client_reading && client_open {
                                 pending.insert(id.clone(), req.get("input").cloned().unwrap_or_else(|| json!({})));
                                 Some(permission_request(id, &req))
                             } else {
@@ -232,13 +240,28 @@ where
                         Some(Response::Claude { event: msg })
                     }
                 };
+                if ends_turn {
+                    in_turn = false;
+                    // The next message that waited, a turn of its own: Claude has it before the
+                    // phone hears the turn ended, so taking it back from now on fails.
+                    if let Some(text) = spec.held.pop(&spec.session_id) {
+                        write_line(&mut stdin, &user_message(&text)).await;
+                        in_turn = true;
+                    } else if draining {
+                        stdin = None;
+                    }
+                }
                 if let Some(reply) = reply
                     && client_reading
                     && write_frame(out, &reply).await.is_err()
                 {
                     client_reading = false;
                     client_open = false;
-                    hang_up(&mut stdin, &mut pending).await;
+                    deny_pending(&mut stdin, &mut pending).await;
+                    draining = !spec.held.is_empty(&spec.session_id);
+                    if !draining {
+                        stdin = None;
+                    }
                 }
             }
             input_frame = input.next::<RunInput>(), if client_open => {
@@ -259,20 +282,33 @@ where
                         };
                         write_line(&mut stdin, &reply).await;
                     }
-                    Ok(Some(RunInput::Message { text })) => write_line(&mut stdin, &user_message(&text)).await,
+                    Ok(Some(RunInput::Message { text, id })) => {
+                        if in_turn {
+                            spec.held.push(&spec.session_id, id.unwrap_or_else(&mut req_id), text);
+                        } else {
+                            write_line(&mut stdin, &user_message(&text)).await;
+                            in_turn = true;
+                        }
+                    }
                     Ok(Some(RunInput::Interrupt)) => {
                         write_line(&mut stdin, &json!({"type":"control_request","request_id": req_id(),"request":{"subtype":"interrupt"}})).await;
                     }
                     Ok(None) | Err(_) => {
-                        // The client is done sending: let the current turn finish, then exit.
+                        // The client is done sending: let the current turn finish, and those of
+                        // the messages that still wait, then exit.
                         client_open = false;
-                        hang_up(&mut stdin, &mut pending).await;
+                        deny_pending(&mut stdin, &mut pending).await;
+                        draining = !spec.held.is_empty(&spec.session_id);
+                        if !draining {
+                            stdin = None;
+                        }
                     }
                 }
             }
         }
     }
 
+    spec.held.clear(&spec.session_id);
     let status = child.wait().await?;
     let stderr_tail = stderr_tail.await.unwrap_or_default();
     tracing::info!(session = %spec.session_id, ?status, "claude exited");
@@ -283,12 +319,11 @@ where
     Ok(())
 }
 
-/// Denies whatever is still waiting and closes stdin, so the CLI winds down.
-async fn hang_up(stdin: &mut Option<ChildStdin>, pending: &mut HashMap<String, Value>) {
+/// Denies the permissions that wait for a client gone.
+async fn deny_pending(stdin: &mut Option<ChildStdin>, pending: &mut HashMap<String, Value>) {
     for id in pending.drain().map(|(id, _)| id).collect::<Vec<_>>() {
         write_line(stdin, &deny(&id, "The remote client disconnected.")).await;
     }
-    *stdin = None;
 }
 
 fn permission_request(request_id: String, req: &Value) -> Response {
@@ -329,6 +364,77 @@ async fn write_line(stdin: &mut Option<ChildStdin>, msg: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run of the fake Claude: a message that comes during a turn waits for it to end and goes
+    /// as a turn of its own; one taken back meanwhile never reaches Claude.
+    #[tokio::test]
+    async fn messages_during_a_turn_wait_for_it_and_can_be_taken_back() {
+        let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fake-claude.py");
+        let held = std::sync::Arc::new(crate::held::Held::default());
+        let session = crate::server::new_uuid().unwrap();
+        let spec = RunSpec {
+            claude_bin: fake,
+            cwd: std::env::temp_dir(),
+            read_dirs: Vec::new(),
+            limits: Default::default(),
+            commands: std::sync::Arc::new(crate::commands::Commands::load(None)),
+            models: std::sync::Arc::new(crate::models::Models::load(None)),
+            turns: tokio::sync::broadcast::channel(4).0,
+            session_id: session.clone(),
+            new_session: true,
+            prompt: "one".into(),
+            permission_mode: None,
+            model: None,
+            thinking: None,
+            effort: None,
+            fast: false,
+            held: held.clone(),
+        };
+        let (mut to_run, run_in) = tokio::io::duplex(1 << 16);
+        let (mut run_out, from_run) = tokio::io::duplex(1 << 16);
+        let task = tokio::spawn(async move {
+            let mut input = FrameReader::new(run_in);
+            run(spec, &mut input, &mut run_out).await
+        });
+        let mut replies = FrameReader::new(from_run);
+        let mut said = Vec::new();
+        // Answers each permission and notes what Claude said, until a turn's result.
+        async fn turn(replies: &mut FrameReader<tokio::io::DuplexStream>, to_run: &mut tokio::io::DuplexStream,
+                      said: &mut Vec<String>, before_answer: impl AsyncFnOnce(&mut tokio::io::DuplexStream)) {
+            let mut before_answer = Some(before_answer);
+            loop {
+                match replies.next::<Response>().await.unwrap().unwrap() {
+                    Response::PermissionRequest { request_id, .. } => {
+                        if let Some(first) = before_answer.take() {
+                            first(to_run).await;
+                        }
+                        let allow = RunInput::PermissionDecision { request_id, allow: true, message: None, updated_input: None, updated_permissions: None };
+                        write_frame(to_run, &allow).await.unwrap();
+                    }
+                    Response::Claude { event } if event["type"] == "assistant" => said.push(event.to_string()),
+                    Response::Claude { event } if event["type"] == "result" => return,
+                    _ => {}
+                }
+            }
+        }
+        let message = |text: &str, id: &str| RunInput::Message { text: text.into(), id: Some(id.into()) };
+        turn(&mut replies, &mut to_run, &mut said, async |to_run: &mut tokio::io::DuplexStream| {
+            // Claude waits for an answer: its turn runs.
+            write_frame(to_run, &message("two", "m2")).await.unwrap();
+            write_frame(to_run, &message("three", "m3")).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert!(held.withdraw(&session, "m3"));
+        })
+        .await;
+        assert!(!held.withdraw(&session, "m2"), "it went once the turn ended");
+        turn(&mut replies, &mut to_run, &mut said, async |_: &mut tokio::io::DuplexStream| {}).await;
+        // The client goes: nothing waits, so the run ends.
+        drop(to_run);
+        task.await.unwrap().unwrap();
+        let text = said.join("\n");
+        assert!(text.contains("«one»") && text.contains("«two»"), "{text}");
+        assert!(!text.contains("«three»"), "taken back: {text}");
+    }
 
     #[test]
     fn thinking_and_fast_mode_go_as_settings() {

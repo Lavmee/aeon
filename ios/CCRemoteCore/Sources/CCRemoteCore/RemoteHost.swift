@@ -177,6 +177,25 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Takes back a message that still waits for the turn to end; throws once Claude has it.
+    public func withdrawMessage(sessionId: String, id: String) async throws {
+        try await done(.withdrawMessage(sessionId: sessionId, id: id))
+    }
+
+    /// Other words for a message that still waits for the turn to end; throws once Claude has it.
+    public func editMessage(sessionId: String, id: String, text: String) async throws {
+        try await done(.editMessage(sessionId: sessionId, id: id, text: text))
+    }
+
+    private func done(_ request: Request) async throws {
+        switch try await ask(request) {
+        case .done: return
+        case .error(let message): throw RemoteError(message)
+        case nil: throw RemoteError("Обновите Aeon на Mac или cc-remoted на сервере")
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
     /// What Claude Code keeps there that may go to another machine.
     public func claudeInventory() async throws -> ClaudeInventory {
         switch try await ask(.claudeInventory) {

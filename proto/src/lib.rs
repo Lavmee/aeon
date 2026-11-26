@@ -125,6 +125,12 @@ pub enum Request {
     TestPush,
     /// One picture with its bytes. Answered with `Image`, or `Error` when there is none there.
     Image { source: ImageSource },
+    /// Takes back a message that waits for the session's turn to end (`DesktopAction::Message`,
+    /// `RunInput::Message` with this `id`). Answered with `Done`, or `Error` once Claude has it.
+    WithdrawMessage { session_id: String, id: String },
+    /// Puts other words in a message that waits for the session's turn to end. Answered with
+    /// `Done`, or `Error` once Claude has it.
+    EditMessage { session_id: String, id: String, text: String },
     /// What Claude Code keeps on this machine that a phone may carry to another one: projects'
     /// memory, skills, mods and settings. Answered with `ClaudeInventory`. The phone matches
     /// two machines' inventories and moves files between them with `ClaudeRead` and
@@ -269,8 +275,14 @@ pub struct PushTarget {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DesktopAction {
-    /// A message, submitted as if typed in that session.
-    Message { text: String },
+    /// A message, submitted as if typed in that session. While Claude works there it waits on
+    /// the daemon, to go once the turn ends: until then `WithdrawMessage` and `EditMessage` reach
+    /// it by `id`, the phone's own.
+    Message {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// Stops the running turn.
     Interrupt,
     /// Compacts the conversation, as `/compact` there does: only between turns. How it went
@@ -318,8 +330,14 @@ pub enum RunInput {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         updated_permissions: Option<Value>,
     },
-    /// A follow-up user message in the same run.
-    Message { text: String },
+    /// A follow-up user message in the same run. While a turn runs it waits on the daemon and
+    /// goes once the turn ends, one per turn: until then `WithdrawMessage` and `EditMessage`
+    /// reach it by `id`, the phone's own.
+    Message {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// Stops the current turn.
     Interrupt,
 }

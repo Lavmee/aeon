@@ -22,6 +22,10 @@ public enum Request: Encodable, Sendable {
     case testPush
     /// One picture with its bytes: transcript lines come without them.
     case image(ImageSource)
+    /// Takes back a message that waits for the session's turn to end.
+    case withdrawMessage(sessionId: String, id: String)
+    /// Other words for a message that waits for the session's turn to end.
+    case editMessage(sessionId: String, id: String, text: String)
     /// What Claude Code keeps there that may go to another machine.
     case claudeInventory
     /// Files of the inventory with their bytes.
@@ -31,7 +35,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins
+        case paths, files, settings, plugins, id, text
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -97,6 +101,15 @@ public enum Request: Encodable, Sendable {
         case .image(let source):
             try container.encode("image", forKey: .type)
             try container.encode(source, forKey: .source)
+        case .withdrawMessage(let sessionId, let id):
+            try container.encode("withdraw_message", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(id, forKey: .id)
+        case .editMessage(let sessionId, let id, let text):
+            try container.encode("edit_message", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(id, forKey: .id)
+            try container.encode(text, forKey: .text)
         case .claudeInventory:
             try container.encode("claude_inventory", forKey: .type)
         case .claudeRead(let paths):

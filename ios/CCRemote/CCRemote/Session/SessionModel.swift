@@ -717,6 +717,65 @@ final class SessionModel {
         Task { await deliver(message.text, id: messageID) }
     }
 
+    /// A message that waits for the turn, open for other words.
+    var editingMessage: EditingMessage?
+    /// Messages being taken back or changed right now: their buttons rest meanwhile.
+    private(set) var changingMessages: Set<String> = []
+
+    /// Takes back a message that waits for the turn; once Claude has it, says so instead.
+    func withdraw(messageID: String) {
+        guard let index = index(of: messageID), waitingText(at: index) != nil, !changingMessages.contains(messageID) else { return }
+        changingMessages.insert(messageID)
+        Task {
+            defer { changingMessages.remove(messageID) }
+            do {
+                try await host.withdrawMessage(sessionId: sessionId, id: messageID)
+                guard let index = self.index(of: messageID) else { return }
+                transcript.pendingOutgoing.removeAll { $0.index == index }
+                transcript.setUserState(.withdrawn, at: index)
+            } catch {
+                runError = Self.tooLate(error)
+            }
+        }
+    }
+
+    /// Opens a waiting message for other words.
+    func edit(messageID: String) {
+        guard let index = index(of: messageID), let text = waitingText(at: index) else { return }
+        editingMessage = EditingMessage(id: messageID, text: text)
+    }
+
+    /// Puts the new words in the waiting message, on the Mac and here.
+    func saveEdit(_ editing: EditingMessage, text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        editingMessage = nil
+        guard !text.isEmpty, text != editing.text, let index = index(of: editing.id), waitingText(at: index) != nil else { return }
+        changingMessages.insert(editing.id)
+        Task {
+            defer { changingMessages.remove(editing.id) }
+            do {
+                try await host.editMessage(sessionId: sessionId, id: editing.id, text: text)
+                guard let index = self.index(of: editing.id) else { return }
+                transcript.setUserText(text, at: index)
+                if let pending = transcript.pendingOutgoing.firstIndex(where: { $0.index == index }) {
+                    transcript.pendingOutgoing[pending].text = text
+                }
+            } catch {
+                runError = Self.tooLate(error)
+            }
+        }
+    }
+
+    private func waitingText(at index: Int) -> String? {
+        guard let message = transcript.messages[index].custom?.value(as: UserMessage.self), message.state == .waiting else { return nil }
+        return message.text
+    }
+
+    /// The Mac's no, in the app's words: Claude got there first.
+    private static func tooLate(_ error: any Error) -> String {
+        error.localizedDescription.contains("already has") ? "Claude уже прочёл это сообщение" : error.localizedDescription
+    }
+
     private func queue(_ text: String, id: String) async {
         await store.enqueue(LocalStore.Queued(id: id, host: hostId, session: sessionId, text: text, createdAt: .now))
     }
@@ -733,11 +792,12 @@ final class SessionModel {
             if runIsClosing {
                 await waitForRunToEnd()
             }
+            // Sent during a turn, it waits on the Mac for the turn to end.
+            let waits = (run != nil && phase == .working) || desktop?.busy == true
             if let run {
-                try await run.send(text)
+                try await run.send(text, id: id)
             } else if desktop != nil {
-                // The Mac's own Claude takes it, queued behind a turn it may be running.
-                try await host.desktop(sessionId: sessionId, .message(text))
+                try await host.desktop(sessionId: sessionId, .message(text, id: id))
             } else {
                 phase = .starting
                 let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
@@ -748,7 +808,7 @@ final class SessionModel {
             }
             await store.dequeue(id)
             if let index = index(of: id), transcript.messages[index].custom?.value(as: UserMessage.self)?.state == .sending {
-                transcript.setUserState(.sent, at: index)
+                transcript.setUserState(waits ? .waiting : .sent, at: index)
             }
         } catch {
             if run == nil {
@@ -1193,6 +1253,12 @@ extension RemoteError {
         return ["did not answer", "could not connect", "timed out", "connection", "network", "not connected"]
             .contains { text.localizedCaseInsensitiveContains($0) }
     }
+}
+
+/// A message that waits for the turn, open for other words.
+struct EditingMessage: Identifiable, Hashable {
+    let id: String
+    let text: String
 }
 
 /// Claude's plan, open in full.

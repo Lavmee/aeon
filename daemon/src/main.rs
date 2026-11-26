@@ -4,6 +4,7 @@
 mod changes;
 mod claude_files;
 mod commands;
+mod held;
 mod desktop;
 mod ending;
 mod images;
@@ -172,6 +173,7 @@ async fn main() -> Result<()> {
                     projects_dir_for_changes.parent().map(PathBuf::from).unwrap_or_default(),
                     store_home.as_path(),
                 )),
+                held: Default::default(),
                 pusher,
                 turns: tokio::sync::broadcast::channel(64).0,
                 endpoint_id: endpoint.id().to_string(),

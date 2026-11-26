@@ -89,6 +89,48 @@ impl State {
     fn reachable(&self, session: &str) -> bool {
         self.away || self.watchers.get(session).copied().unwrap_or(0) > 0
     }
+
+    fn is_busy(&self, session: &str) -> bool {
+        self.sessions.get(session).is_some_and(|p| p.busy)
+    }
+
+    /// Something the mod may have now: anything but a message while Claude works. A message the
+    /// mod submits runs only once the turn ends anyway (a mod's prompt waits for an idle
+    /// session); waiting here instead, it can still be taken back or changed from the phone.
+    fn has_deliverable(&self, session: &str) -> bool {
+        let busy = self.is_busy(session);
+        self.queues.get(session).is_some_and(|q| q.iter().any(|c| !busy || !matches!(c, Command::Message { .. })))
+    }
+
+    /// What the mod gets now: everything but messages while Claude works, and of the messages
+    /// the first alone, a turn of its own; the next waits for that turn to end.
+    fn take_deliverable(&mut self, session: &str) -> Vec<Command> {
+        let busy = self.is_busy(session);
+        let Some(queue) = self.queues.get_mut(session) else { return Vec::new() };
+        let mut out = Vec::new();
+        let mut message_given = busy;
+        queue.retain(|command| {
+            let is_message = matches!(command, Command::Message { .. });
+            if is_message && message_given {
+                return true;
+            }
+            message_given |= is_message;
+            out.push(command.clone());
+            false
+        });
+        if queue.is_empty() {
+            self.queues.remove(session);
+        }
+        // The message just given starts a turn: the next waits as if it had started, until the
+        // mod says how it stands.
+        if !busy
+            && out.iter().any(|c| matches!(c, Command::Message { .. }))
+            && let Some(presence) = self.sessions.get_mut(session)
+        {
+            presence.set_busy(true);
+        }
+        out
+    }
 }
 
 struct Presence {
@@ -238,11 +280,11 @@ impl Desktop {
         state.next_id += 1;
         let id = state.next_id.to_string();
         let command = match action {
-            DesktopAction::Message { text } => {
+            DesktopAction::Message { text, id: phone_id } => {
                 if text.trim().is_empty() {
                     bail!("empty message");
                 }
-                Command::Message { id, text }
+                Command::Message { id: phone_id.unwrap_or(id), text }
             }
             DesktopAction::Interrupt => Command::Interrupt { id },
             DesktopAction::Compact => Command::Compact { id },
@@ -252,6 +294,31 @@ impl Desktop {
         drop(state);
         self.wake.notify_waiters();
         Ok(())
+    }
+
+    /// Takes back a phone's message that still waits for the session's turn to end. False when
+    /// there is none such: the mod has it, or never had.
+    pub fn withdraw(&self, session: &str, message: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let Some(queue) = state.queues.get_mut(session) else { return false };
+        let before = queue.len();
+        queue.retain(|c| !matches!(c, Command::Message { id, .. } if id == message));
+        queue.len() != before
+    }
+
+    /// Other words for a phone's message that still waits; false when there is none such.
+    pub fn edit(&self, session: &str, message: &str, words: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let Some(queue) = state.queues.get_mut(session) else { return false };
+        for command in queue.iter_mut() {
+            if let Command::Message { id, text } = command
+                && id == message
+            {
+                *text = words.to_string();
+                return true;
+            }
+        }
+        false
     }
 
     /// Nobody uses the Mac and a phone takes pushes.
@@ -379,7 +446,7 @@ impl Desktop {
             woken.as_mut().enable();
             {
                 let state = self.state.lock().unwrap();
-                let queued = state.queues.get(&poll.session).is_some_and(|q| !q.is_empty());
+                let queued = state.has_deliverable(&poll.session);
                 let watched = state.reachable(&poll.session);
                 if queued || poll.watched != Some(watched) {
                     break;
@@ -393,7 +460,7 @@ impl Desktop {
         let mut state = self.state.lock().unwrap();
         // "Watched" to the mod: its decisions come here, for a phone.
         let watched = state.reachable(&poll.session);
-        let commands: Vec<Command> = state.queues.remove(&poll.session).map(Vec::from).unwrap_or_default();
+        let commands = state.take_deliverable(&poll.session);
         json!({ "commands": commands, "watched": watched })
     }
 
@@ -411,6 +478,8 @@ impl Desktop {
                 if !busy {
                     // A permission still held when the turn ended was abandoned (Stop at the Mac).
                     self.release_pending(&event.session);
+                    // Messages that waited for the turn may go.
+                    self.wake.notify_waiters();
                 }
                 self.emit(DesktopEvent::State { session: event.session, presence: Some(presence) });
             }
@@ -743,15 +812,43 @@ mod tests {
     #[tokio::test]
     async fn messages_wait_for_the_next_poll() {
         let desktop = Arc::new(Desktop::default());
-        assert!(desktop.act("s", DesktopAction::Message { text: "hi".into() }).is_err(), "not open yet");
+        assert!(desktop.act("s", DesktopAction::Message { text: "hi".into(), id: None }).is_err(), "not open yet");
         poll(&desktop, "s", false).await;
-        desktop.act("s", DesktopAction::Message { text: "hi".into() }).unwrap();
+        desktop.act("s", DesktopAction::Message { text: "hi".into(), id: None }).unwrap();
         desktop.act("s", DesktopAction::Interrupt).unwrap();
         let answer = poll(&desktop, "s", false).await;
         assert_eq!(answer["commands"][0]["kind"], "message");
         assert_eq!(answer["commands"][0]["text"], "hi");
         assert_eq!(answer["commands"][1]["kind"], "interrupt");
         assert_eq!(poll(&desktop, "s", false).await["commands"].as_array().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn messages_wait_for_the_turn_and_can_be_taken_back_meanwhile() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let message = |text: &str, id: &str| DesktopAction::Message { text: text.into(), id: Some(id.into()) };
+        desktop.act("s", message("first", "a")).unwrap();
+        desktop.act("s", message("second", "b")).unwrap();
+        desktop.act("s", message("third", "c")).unwrap();
+        desktop.act("s", DesktopAction::Interrupt).unwrap();
+        // Claude works: Stop goes, the messages wait.
+        let answer = poll(&desktop, "s", true).await;
+        assert_eq!(answer["commands"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["commands"][0]["kind"], "interrupt");
+        assert!(desktop.withdraw("s", "b"));
+        assert!(desktop.edit("s", "c", "third, better"));
+        assert!(!desktop.withdraw("s", "b"), "already gone");
+        // The turn ended: the first goes, a turn of its own; the next waits for it.
+        let answer = poll(&desktop, "s", false).await;
+        assert_eq!(answer["commands"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["commands"][0]["id"], "a");
+        assert!(!desktop.withdraw("s", "a"), "the mod has it");
+        assert!(desktop.presence("s").unwrap().busy, "its turn is taken as started");
+        poll(&desktop, "s", true).await;
+        let answer = poll(&desktop, "s", false).await;
+        assert_eq!(answer["commands"][0]["text"], "third, better");
+        assert!(!desktop.edit("s", "c", "too late"));
     }
 
     #[tokio::test]
@@ -811,7 +908,7 @@ mod tests {
         // A message comes: answered at once.
         let waiting = held(false);
         tokio::task::yield_now().await;
-        desktop.act("s", DesktopAction::Message { text: "hi".into() }).unwrap();
+        desktop.act("s", DesktopAction::Message { text: "hi".into(), id: None }).unwrap();
         let answer = waiting.await.unwrap();
         assert_eq!(answer["commands"][0]["text"], "hi");
 

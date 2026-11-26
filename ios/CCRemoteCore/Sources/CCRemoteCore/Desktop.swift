@@ -17,8 +17,9 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
 
 /// What a phone can do to a session open on the Mac. Mirrors `DesktopAction` in `proto/src/lib.rs`.
 public enum DesktopAction: Encodable, Sendable {
-    /// A message, submitted as if typed in that session.
-    case message(String)
+    /// A message, submitted as if typed in that session. While Claude works there it waits on the
+    /// Mac until the turn ends, and `id` (the phone's) takes it back or changes it meanwhile.
+    case message(String, id: String? = nil)
     /// Stops the running turn.
     case interrupt
     /// Compacts the conversation, as `/compact` there does: only between turns. How it went comes
@@ -31,7 +32,7 @@ public enum DesktopAction: Encodable, Sendable {
                 updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil)
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, decision, message
+        case type, text, decision, message, id
         case requestId = "request_id"
         case updatedInput = "updated_input"
         case updatedPermissions = "updated_permissions"
@@ -40,9 +41,10 @@ public enum DesktopAction: Encodable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .message(let text):
+        case .message(let text, let id):
             try container.encode("message", forKey: .type)
             try container.encode(text, forKey: .text)
+            try container.encodeIfPresent(id, forKey: .id)
         case .interrupt:
             try container.encode("interrupt", forKey: .type)
         case .compact:

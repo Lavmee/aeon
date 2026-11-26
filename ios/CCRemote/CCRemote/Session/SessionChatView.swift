@@ -112,6 +112,9 @@ struct SessionChatView: View {
         .sheet(item: $model.shownPlan) { plan in
             PlanSheet(plan: plan)
         }
+        .sheet(item: $model.editingMessage) { editing in
+            WaitingMessageEditor(editing: editing) { model.saveEdit(editing, text: $0) }
+        }
         // Followed while the app is in front: in the background the Mac asks its own questions,
         // and the phone's radio rests.
         .task(id: scenePhase == .active) {

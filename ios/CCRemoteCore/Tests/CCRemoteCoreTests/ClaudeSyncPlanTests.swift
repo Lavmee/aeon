@@ -138,6 +138,19 @@ struct ClaudeSyncPlanTests {
         #expect(both["setting:attribution"]?.detail == "→ {…}")
     }
 
+    @Test func encodesMessageIdsAndTheirTakingBackLikeTheRustSide() throws {
+        func object(_ value: some Encodable) throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+        }
+        let edit = try object(Request.editMessage(sessionId: "s", id: "m", text: "new"))
+        #expect(edit["type"] as? String == "edit_message" && edit["session_id"] as? String == "s")
+        #expect(edit["id"] as? String == "m" && edit["text"] as? String == "new")
+        let message = try object(DesktopAction.message("hi", id: "m"))
+        #expect(message["type"] as? String == "message" && message["id"] as? String == "m")
+        #expect(try object(DesktopAction.message("hi"))["id"] == nil)
+        #expect(try object(RunInput.message(text: "hi", id: "m"))["id"] as? String == "m")
+    }
+
     @Test func encodesTheWriteRequestLikeTheRustSide() throws {
         let request = Request.claudeWrite(files: [ClaudeFile(path: "skills/a/SKILL.md", data: Data("hi".utf8), mtimeMs: 5)],
                                           settings: ["theme": .string("dark")], plugins: [])

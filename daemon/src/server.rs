@@ -62,6 +62,8 @@ pub struct Daemon {
     pub models: Arc<Models>,
     /// Claude Code's memory, skills, mods and settings, for a phone to carry to another machine.
     pub claude_files: Arc<crate::claude_files::ClaudeFiles>,
+    /// Phones' messages to this daemon's runs that wait for the turn to end.
+    pub held: Arc<crate::held::Held>,
     /// Sends push notifications to phones; none when it couldn't be set up.
     pub pusher: Option<Arc<Pusher>>,
     /// Sessions whose turn just ended in a run of this daemon's, for pushes to say so.
@@ -238,6 +240,24 @@ async fn dispatch(
             let models = daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await;
             write_frame(send, &Response::Models { models }).await
         }
+        Request::WithdrawMessage { session_id, id } => {
+            if daemon.desktop.withdraw(&session_id, &id) || daemon.held.withdraw(&session_id, &id) {
+                tracing::info!(session = %session_id, "message taken back before Claude read it");
+                write_frame(send, &Response::Done).await
+            } else {
+                bail!("Claude already has this message")
+            }
+        }
+        Request::EditMessage { session_id, id, text } => {
+            if text.trim().is_empty() {
+                bail!("empty message");
+            }
+            if daemon.desktop.edit(&session_id, &id, &text) || daemon.held.edit(&session_id, &id, &text) {
+                write_frame(send, &Response::Done).await
+            } else {
+                bail!("Claude already has this message")
+            }
+        }
         Request::ClaudeInventory => {
             let files = daemon.claude_files.clone();
             let inventory = tokio::task::spawn_blocking(move || files.inventory()).await?;
@@ -337,6 +357,7 @@ async fn dispatch(
                 thinking,
                 effort,
                 fast: fast == Some(true),
+                held: daemon.held.clone(),
             };
             run::run(spec, reader, send).await
         }
@@ -605,7 +626,7 @@ fn permission_request(ask: &PermissionAsk) -> Response {
     }
 }
 
-fn new_uuid() -> Result<String> {
+pub(crate) fn new_uuid() -> Result<String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -657,6 +678,8 @@ fn request_kind(r: &Request) -> &'static str {
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
         Request::Image { .. } => "image",
+        Request::WithdrawMessage { .. } => "withdraw_message",
+        Request::EditMessage { .. } => "edit_message",
         Request::ClaudeInventory => "claude_inventory",
         Request::ClaudeRead { .. } => "claude_read",
         Request::ClaudeWrite { .. } => "claude_write",

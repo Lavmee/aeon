@@ -84,6 +84,12 @@ struct UserMessageView: View {
                 }
                 .font(.footnote)
                 .padding(.trailing, 31)
+            case .waiting:
+                WaitingActions(id: id)
+            case .withdrawn:
+                Text("Отменено")
+                    .font(.footnote)
+                    .foregroundStyle(.inkSecondary)
             case .sent, .delivered:
                 EmptyView()
             }
@@ -92,16 +98,61 @@ struct UserMessageView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    /// What you wrote; while it waits for the Mac, quieter.
+    /// What you wrote; while it waits for the Mac or the turn, quieter, and outlined while it may
+    /// still change; taken back, struck through.
     private func bubble(_ text: String) -> some View {
-        Text(text)
+        let quiet = [.queued, .waiting, .withdrawn].contains(message.state)
+        return Text(text)
             .textStyle(.bodyLarge)
-            .foregroundStyle(message.state == .queued ? Color.inkSecondary : Color.ink)
+            .strikethrough(message.state == .withdrawn, color: .inkSecondary)
+            .foregroundStyle(quiet ? Color.inkSecondary : Color.ink)
             .tint(.accent)
             .textSelection(.enabled)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))
+            .background(message.state == .waiting ? Color.clear : Color.surface, in: .rect(cornerRadius: 20, style: .continuous))
+            .overlay {
+                if message.state == .waiting {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.inkFaint, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                }
+            }
+            .opacity(message.state == .withdrawn ? 0.6 : 1)
+    }
+}
+
+/// Under a message sent while Claude works: it waits for the turn, and until then it can be
+/// changed or taken back.
+private struct WaitingActions: View {
+    @Environment(SessionModel.self) private var model
+    let id: String
+
+    var body: some View {
+        let busy = model.changingMessages.contains(id)
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.inkSecondary)
+                .accessibilityHidden(true)
+            Text("После этого хода")
+                .foregroundStyle(.inkSecondary)
+            Text("·")
+                .foregroundStyle(.inkSecondary)
+                .accessibilityHidden(true)
+            Button("Изменить") { model.edit(messageID: id) }
+                .foregroundStyle(.accent)
+            Text("·")
+                .foregroundStyle(.inkSecondary)
+                .accessibilityHidden(true)
+            Button("Отменить") { model.withdraw(messageID: id) }
+                .foregroundStyle(.dangerInk)
+        }
+        .font(.footnote)
+        .fontWeight(.medium)
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .opacity(busy ? 0.5 : 1)
+        .frame(minHeight: 28)
     }
 }
 

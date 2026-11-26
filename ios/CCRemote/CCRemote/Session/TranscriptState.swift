@@ -378,6 +378,12 @@ struct TranscriptState: Sendable {
         }
     }
 
+    /// Other words for one of your messages that waits for the turn.
+    mutating func setUserText(_ text: String, at index: Int) {
+        guard messages.indices.contains(index), let message = messages[index].custom?.value(as: UserMessage.self) else { return }
+        messages[index].custom = ChatCustomContent(UserMessage(text: text, state: message.state, pictures: message.pictures))
+    }
+
     mutating func setUserState(_ state: UserMessage.State, at index: Int) {
         guard messages.indices.contains(index), var message = messages[index].custom?.value(as: UserMessage.self) else { return }
         message.state = state

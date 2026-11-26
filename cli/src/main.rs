@@ -240,7 +240,7 @@ async fn main() -> Result<()> {
         }
         Command::Say { session_id, text } => {
             let conn = connect(&endpoint, &home).await?;
-            desktop(&conn, &session_id, DesktopAction::Message { text }).await?;
+            desktop(&conn, &session_id, DesktopAction::Message { text, id: None }).await?;
             println!("sent");
         }
         Command::Upload { file } => {

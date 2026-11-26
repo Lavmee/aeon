@@ -261,8 +261,10 @@ NDJSON. Клиент пишет `Request`, демон отвечает кадр�
 | `subscribe {session_id, from_line \| tail}` | `entry {line, entry}` × N, `caught_up {next_line, first_line}`, дальше новые `entry` вживую |
 | `history {session_id, before_line, limit}` | `entry` × N (строки до `before_line`), `history_end {from_line}` |
 | `run {session_id \| cwd, prompt, permission_mode, model}` | `claude {event}` (сырой stream-json), `permission_request`, `run_finished` |
-| `desktop {session_id, action}` | `done`; `action`: `message {text}`, `interrupt`, `decide {request_id, decision: allow\|deny\|ask, message}` |
+| `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `decide {request_id, decision: allow\|deny\|ask, message}`. Сообщение во время хода ждёт его конца |
 | `upload {name, data}` | `uploaded {path}`; `data` — base64, до 20 МБ |
+| `withdraw_message {session_id, id}` | `done`, или `error`, если Claude уже взял сообщение: забирает сообщение, ждущее конца хода |
+| `edit_message {session_id, id, text}` | `done` или `error`: другие слова для сообщения, ждущего конца хода |
 | `claude_inventory` | `claude_inventory {inventory}`: проекты с git remote и файлами памяти, скиллы, моды, `settings.json` |
 | `claude_read {paths}` | `claude_files {files}`: только память проектов и скиллы, `data` — base64 |
 | `claude_write {files?, settings?, plugins?}` | `claude_written {written, plugins}`: файлы с их временем, ключи настроек, моды через `claude plugin` |

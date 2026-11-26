@@ -57,8 +57,10 @@ public final class RunChannel: Sendable {
     }
 
     /// A follow-up message in the same run.
-    public func send(_ text: String) async throws {
-        try await stream.send(.message(text: text))
+    /// A message for the run; during a turn it waits on the Mac until the turn ends, and `id`
+    /// takes it back or changes it meanwhile (`RemoteHost.withdrawMessage`).
+    public func send(_ text: String, id: String? = nil) async throws {
+        try await stream.send(.message(text: text, id: id))
     }
 
     /// Stops the current turn.

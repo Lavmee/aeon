@@ -9,6 +9,11 @@ struct UserMessage: Hashable, Sendable {
         case queued
         /// The Mac started Claude with it.
         case sent
+        /// Sent while Claude works: it waits on the Mac for the turn to end, and may be taken
+        /// back or changed until then.
+        case waiting
+        /// Taken back before Claude read it.
+        case withdrawn
         /// Claude's transcript has it.
         case delivered
         case failed
