@@ -14,6 +14,9 @@ struct ToolCall: Hashable, Sendable {
     /// The raw tool name, e.g. `Bash` or `mcp__github__create_issue`.
     let tool: String
     let summary: String
+    /// What a command does in words, as Claude described it when it ran it (`Build the app for
+    /// the simulator`): the chat shows it over the command itself. None for other tools.
+    var description: String? = nil
     var state: State
     /// First line of the result, shown under the summary.
     var resultPreview: String?

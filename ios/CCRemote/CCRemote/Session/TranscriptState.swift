@@ -202,7 +202,7 @@ struct TranscriptState: Sendable {
                 let diff = DiffStat(tool: name, input: input)
                 let call = ToolCall(
                     toolUseId: toolUseId, tool: name, summary: ToolSummary.text(tool: name, input: input, cwd: cwd),
-                    state: .running, diff: diff
+                    description: ToolSummary.description(tool: name, input: input), state: .running, diff: diff
                 )
                 if let diff {
                     diffTotal = DiffStat(added: diffTotal.added + diff.added, removed: diffTotal.removed + diff.removed)

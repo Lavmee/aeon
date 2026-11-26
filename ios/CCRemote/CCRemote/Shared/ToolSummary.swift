@@ -47,6 +47,13 @@ enum ToolSummary {
         return ""
     }
 
+    /// A command's description in words, when Claude gave one: one line of it.
+    static func description(tool: String, input: JSONValue) -> String? {
+        guard tool == "Bash", let text = input["description"]?.string else { return nil }
+        let line = text.split(separator: "\n", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return line.isEmpty ? nil : String(line.prefix(160))
+    }
+
     /// The tools that only serve Claude itself, not steps of its work: the desktop app's own
     /// interface, the loading of other tools' definitions.
     static func isHidden(_ tool: String) -> Bool {

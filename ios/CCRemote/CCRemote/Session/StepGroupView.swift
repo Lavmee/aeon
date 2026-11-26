@@ -180,11 +180,26 @@ private struct StepList: View {
                                 .foregroundStyle(.inkSecondary)
                                 .accessibilityHidden(true)
                         }
-                        Text(call.tool == "Bash" ? "$ \(call.summary)" : call.summary.isEmpty ? ToolSummary.displayName(tool: call.tool) : call.summary)
-                            .font(.system(size: 13, design: .monospaced))
-                            .foregroundStyle(.ink)
-                            .lineLimit(3)
+                        if let description = call.description {
+                            // The words first; the command under them, a line of it.
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(description)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.ink)
+                                    .lineLimit(3)
+                                Text("$ \(call.summary)")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(.inkSecondary)
+                                    .lineLimit(1)
+                            }
                             .multilineTextAlignment(.leading)
+                        } else {
+                            Text(call.tool == "Bash" ? "$ \(call.summary)" : call.summary.isEmpty ? ToolSummary.displayName(tool: call.tool) : call.summary)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(.ink)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
                     if let preview = call.resultPreview {
                         Text(preview)
@@ -288,7 +303,14 @@ private struct CurrentStep: View {
                     }
                 }
                 .font(.subheadline.weight(.medium))
-                if !call.summary.isEmpty, call.tool != "TodoWrite" {
+                if let description = call.description {
+                    Text(description)
+                        .font(.subheadline)
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, 23)
+                } else if !call.summary.isEmpty, call.tool != "TodoWrite" {
                     Text(call.summary)
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(.inkSecondary)
