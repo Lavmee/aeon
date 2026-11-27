@@ -10,6 +10,9 @@ struct SessionStatus: Equatable {
         case macBusy
         /// The Mac's own Claude (a session open there) runs a turn; the phone can stop it.
         case macWorking
+        /// Between turns of this phone's run, Claude waits for work it left in the background: it
+        /// answers its end with a turn of its own, and takes messages meanwhile.
+        case background
         case offline
     }
 

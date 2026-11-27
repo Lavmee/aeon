@@ -27,6 +27,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::desktop::{DesktopEvent, PermissionAsk};
 use crate::ending::{self, Ending};
 use crate::index::FileStat;
+use crate::run::RunNews;
 use crate::server::Daemon;
 use crate::sessions;
 
@@ -185,7 +186,8 @@ impl Pusher {
 
 /// Watches the Mac and the sessions: while nobody uses the Mac and a phone takes pushes, the
 /// sessions' decisions are held for phones, and each one held for none pushes. Turns that end
-/// unseen push too, to the phones that asked.
+/// unseen push too, to the phones that asked, and what a run of this daemon's asks while its phone
+/// is away.
 pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
     let host = daemon.endpoint_id.clone();
     let watcher = {
@@ -204,7 +206,7 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
     tokio::spawn(watcher);
 
     let mut events = daemon.desktop.events();
-    let mut turns = daemon.turns.subscribe();
+    let mut runs = daemon.news.subscribe();
     // Whether each session open on the Mac is in a turn, as its mod last said.
     let mut busy: HashMap<String, bool> = HashMap::new();
     loop {
@@ -238,10 +240,17 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                     _ => {}
                 }
             }
-            turn = turns.recv() => {
-                match turn {
+            news = runs.recv() => {
+                match news {
                     // A turn of a run for a phone, which the Mac doesn't show.
-                    Ok(session) => finished(&daemon, &pusher, &host, &session),
+                    Ok(RunNews::TurnEnded { session }) => finished(&daemon, &pusher, &host, &session),
+                    // The run's phone is gone, its app in the background: only it can answer.
+                    Ok(RunNews::Asks { session, ask }) => {
+                        if !daemon.desktop.watched(&session) {
+                            let body = waiting_text(&ask);
+                            alert(&daemon, &pusher, &host, session, Kind::Decision, move |_| Some(body));
+                        }
+                    }
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => return,
                 }

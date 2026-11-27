@@ -5,7 +5,8 @@
 //! writes one [`Request`] first, then the daemon answers with [`Response`] frames.
 //! A `Run` stream stays open in both directions: the client may keep sending
 //! [`RunInput`] frames (permission decisions, follow-up messages, interrupt).
-//! Closing the client's send side ends the stream.
+//! Closing the client's send side ends the stream. A run outlives its stream: a phone
+//! that lost it (the app was in the background) takes the run over with `AttachRun`.
 //!
 //! A `Subscribe` stream of any session also says what Claude's requests carry
 //! besides the conversation (`ContextBase`), as the transcript records it.
@@ -97,7 +98,18 @@ pub enum Request {
         /// Fast mode, for a model that has it: faster output, at a higher price.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fast: Option<bool>,
+        /// The client takes the run over again with `AttachRun` if it loses the stream: until
+        /// then Claude's permission requests wait for it. Without it, those of a lost client are
+        /// denied at once, as a client from before `AttachRun` would never answer them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rejoins: Option<bool>,
     },
+    /// Takes over the run this daemon has in the session, as the `Run` stream it began on:
+    /// answered with `RunAttached`, the permission requests Claude still waits on, then the
+    /// run's frames; or at once with `RunFinished` when nothing runs there. The stream the run
+    /// had until then ends: one client follows a run at a time. An older daemon closes the
+    /// stream without an answer.
+    AttachRun { session_id: String },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
@@ -428,6 +440,20 @@ pub enum Response {
     RunFinished {
         session_id: Option<String>,
         exit_code: Option<i32>,
+    },
+    /// `AttachRun` reached the run: when it started, in ms since the epoch, and whether Claude is
+    /// in a turn; between turns it waits for a message, or for its work in the background
+    /// (`system` events `task_started` without `task_notification`, told again after this).
+    RunAttached {
+        started_at_ms: u64,
+        in_turn: bool,
+    },
+    /// A message that waited for the turn to end (`RunInput::Message` with this `id`) went to
+    /// Claude: a turn of its own follows the `result` this frame comes before. A client that
+    /// closes its side after a `result` keeps it open then, to answer what Claude asks in that
+    /// turn.
+    MessageSent {
+        id: String,
     },
     /// Whether the session is open in Claude Code on the Mac and working
     /// (`Subscribe`): sent once caught up, then on every change.
@@ -825,6 +851,7 @@ mod tests {
             thinking,
             effort: effort.map(str::to_string),
             fast,
+            rejoins: None,
         };
         let plain = serde_json::to_string(&run(None, None, None)).unwrap();
         assert!(!plain.contains("thinking") && !plain.contains("effort") && !plain.contains("fast"));
@@ -832,7 +859,17 @@ mod tests {
         let tuned = serde_json::to_string(&run(None, Some("xhigh"), Some(true))).unwrap();
         assert!(tuned.contains(r#""effort":"xhigh""#) && tuned.contains(r#""fast":true"#));
         let old: Request = serde_json::from_str(r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#).unwrap();
-        assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, .. }));
+        assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, rejoins: None, .. }));
+    }
+
+    #[test]
+    fn attach_run_json_shape() {
+        let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into() }).unwrap();
+        assert_eq!(json, r#"{"type":"attach_run","session_id":"s"}"#);
+        let attached: Response = serde_json::from_str(r#"{"type":"run_attached","started_at_ms":5,"in_turn":false}"#).unwrap();
+        assert!(matches!(attached, Response::RunAttached { started_at_ms: 5, in_turn: false }));
+        let sent = serde_json::to_string(&Response::MessageSent { id: "m2".into() }).unwrap();
+        assert_eq!(sent, r#"{"type":"message_sent","id":"m2"}"#);
     }
 
     #[test]

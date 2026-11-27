@@ -1,19 +1,25 @@
-//! Runs the Claude Code CLI headless and bridges it to one client stream.
+//! Runs the Claude Code CLI headless and bridges it to a client stream: the one the run began on,
+//! or one that took it over after that one was lost (`Request::AttachRun`).
 //!
 //! The CLI speaks the same stdin/stdout protocol the Agent SDKs use:
 //! `--input-format stream-json --output-format stream-json`, and with
 //! `--permission-prompt-tool stdio` it asks for tool permission with
 //! `control_request{subtype:"can_use_tool"}` and waits for a `control_response`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use aeon_proto::{FrameReader, Response, RunInput, write_frame};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use crate::desktop::PermissionAsk;
 
 pub const PERMISSION_MODES: &[&str] = &["default", "manual", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"];
 /// What `claude --effort` takes.
@@ -30,8 +36,8 @@ pub struct RunSpec {
     pub commands: std::sync::Arc<crate::commands::Commands>,
     /// Where the models Claude lists for its picker go, for phones' model menus.
     pub models: std::sync::Arc<crate::models::Models>,
-    /// Hears the session's id each time a turn ends, for a push to say so.
-    pub turns: tokio::sync::broadcast::Sender<String>,
+    /// Hears each turn's end, and what Claude asks while no client follows, for pushes.
+    pub news: tokio::sync::broadcast::Sender<RunNews>,
     /// Resume this session, or create it with this id when `new_session`.
     pub session_id: String,
     pub new_session: bool,
@@ -44,6 +50,8 @@ pub struct RunSpec {
     pub effort: Option<String>,
     /// Fast mode, for a model that has it.
     pub fast: bool,
+    /// The client comes back with `AttachRun` if it loses the stream (`Request::Run::rejoins`).
+    pub rejoins: bool,
     /// Phones' messages that wait for the turn to end.
     pub held: std::sync::Arc<crate::held::Held>,
 }
@@ -91,13 +99,98 @@ pub fn validate_model(model: &str) -> Result<()> {
     Ok(())
 }
 
-/// Runs until the CLI exits. The CLI exits after the client closes its side of
-/// the stream (stdin is then closed) and the current turn has finished.
-pub async fn run<R, W>(spec: RunSpec, input: &mut FrameReader<R>, out: &mut W) -> Result<()>
+/// How long Claude's permission requests wait for a client once the run's client is lost: a
+/// phone takes the run over again (`AttachRun`) when its app is back in front.
+const UNATTENDED: Duration = Duration::from_secs(60 * 60);
+
+/// What Claude is told of a request nobody will answer.
+const NOBODY: &str = "The remote client disconnected.";
+
+/// What a run tells the daemon besides its client, for pushes.
+#[derive(Clone, Debug)]
+pub enum RunNews {
+    /// A turn ended.
+    TurnEnded { session: String },
+    /// Claude asks for a permission while no client follows the run.
+    Asks { session: String, ask: PermissionAsk },
+}
+
+/// The run's end of a client's stream: the frames for it, and what it says.
+pub struct Client {
+    frames: mpsc::UnboundedSender<Response>,
+    said: mpsc::UnboundedReceiver<Said>,
+    /// It may still answer and write; a client that closed its side only reads.
+    sending: bool,
+}
+
+/// The stream's end of a client, for `follow`.
+pub struct ClientStream {
+    frames: mpsc::UnboundedReceiver<Response>,
+    said: mpsc::UnboundedSender<Said>,
+}
+
+/// What a client's stream tells its run.
+enum Said {
+    Input(RunInput),
+    /// It closed its side: nothing more comes from it, but it reads on.
+    Done,
+    /// It is lost (the phone's app went to the background): it may come back with `AttachRun`.
+    Gone,
+}
+
+/// A client of a run, both ends.
+pub fn client() -> (Client, ClientStream) {
+    let (frames_tx, frames) = mpsc::unbounded_channel();
+    let (said, said_rx) = mpsc::unbounded_channel();
+    (Client { frames: frames_tx, said: said_rx, sending: true }, ClientStream { frames, said })
+}
+
+/// Carries a run's frames to a client's stream, and what the client sends to the run, until the
+/// run ends or another client takes it over. The frames queue without a bound: a stalled stream
+/// doesn't stall Claude, and a lost one shows itself by a write that fails.
+pub async fn follow<R, W>(stream: ClientStream, input: &mut FrameReader<R>, out: &mut W)
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    let ClientStream { mut frames, said } = stream;
+    let mut reading = true;
+    loop {
+        tokio::select! {
+            frame = frames.recv() => {
+                // The run is over, or another client has it.
+                let Some(frame) = frame else { return };
+                if write_frame(out, &frame).await.is_err() {
+                    let _ = said.send(Said::Gone);
+                    return;
+                }
+            }
+            line = input.next_raw(), if reading => match line {
+                Ok(Some(line)) => match serde_json::from_str::<RunInput>(&line) {
+                    Ok(input) => {
+                        let _ = said.send(Said::Input(input));
+                    }
+                    // What a newer client sends that this daemon doesn't know: the run goes on.
+                    Err(e) => tracing::warn!("unreadable run input: {e}"),
+                },
+                Ok(None) => {
+                    let _ = said.send(Said::Done);
+                    reading = false;
+                }
+                Err(_) => {
+                    let _ = said.send(Said::Gone);
+                    return;
+                }
+            },
+        }
+    }
+}
+
+/// Runs until the CLI exits, which it does once the turn under way and the messages that wait
+/// for it are over and no client may send more: the client closed its side, or was lost. The
+/// first client is `client`; one that takes the run over comes through `joins`. While no client
+/// follows, Claude's permission requests wait for one, up to `UNATTENDED`.
+pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiver<Client>) -> Result<()> {
     let mut cmd = Command::new(&spec.claude_bin);
     cmd.args([
         "-p",
@@ -145,7 +238,6 @@ where
         .with_context(|| format!("starting {}", spec.claude_bin.display()))?;
     tracing::info!(session = %spec.session_id, cwd = %spec.cwd.display(), new = spec.new_session, "claude started");
 
-    let mut stdin = child.stdin.take();
     let mut stdout = FrameReader::new(child.stdout.take().context("no stdout")?);
     let stderr = child.stderr.take().context("no stderr")?;
     let stderr_tail = tokio::spawn(async move {
@@ -161,24 +253,30 @@ where
         tail.into_iter().collect::<Vec<_>>().join("\n")
     });
 
-    let mut next_req = 0u64;
-    let mut req_id = || {
-        next_req += 1;
-        format!("ccr_{next_req}")
+    let mut bridge = Bridge {
+        stdin: child.stdin.take(),
+        client: Some(client),
+        pending: Vec::new(),
+        // The prompt below begins a turn.
+        in_turn: true,
+        tasks: Vec::new(),
+        started_at_ms: crate::store::now_ms(),
+        unattended_until: None,
+        rejoins: spec.rejoins,
+        next_req: 0,
+        session_id: spec.session_id.clone(),
+        held: spec.held.clone(),
+        news: spec.news.clone(),
     };
-    write_line(&mut stdin, &json!({"type":"control_request","request_id": req_id(),"request":{"subtype":"initialize","hooks":null}})).await;
-    write_line(&mut stdin, &user_message(&spec.prompt)).await;
-
-    // Permission requests waiting for the client, with the tool input the CLI sent.
-    let mut pending: HashMap<String, Value> = HashMap::new();
-    let mut client_open = true;
-    let mut client_reading = true;
-    // A turn runs: the prompt above began one. Messages that come meanwhile wait in `held`.
-    let mut in_turn = true;
-    // The client is gone but messages still wait: stdin closes once they have gone.
-    let mut draining = false;
+    let initialize = json!({"type":"control_request","request_id": bridge.req_id(),"request":{"subtype":"initialize","hooks":null}});
+    bridge.write(&initialize).await;
+    bridge.write(&user_message(&spec.prompt)).await;
 
     loop {
+        // Without a client, what waits for one stops waiting in time: Claude's requests, and its
+        // stdin, kept open for messages while its work goes on in the background.
+        let unattended = bridge.client.is_none() && (!bridge.pending.is_empty() || bridge.stdin.is_some());
+        let until = bridge.unattended_until.filter(|_| unattended);
         tokio::select! {
             msg = stdout.next::<Value>() => {
                 let msg = match msg {
@@ -187,24 +285,22 @@ where
                     Err(e) => { tracing::warn!("unreadable CLI output: {e:#}"); continue; }
                 };
                 let ends_turn = msg.get("type").and_then(Value::as_str) == Some("result");
+                if !bridge.in_turn && matches!(msg.get("type").and_then(Value::as_str), Some("assistant" | "user" | "stream_event")) {
+                    // A turn of Claude's own: its work in the background has ended.
+                    bridge.in_turn = true;
+                }
                 let reply = match msg.get("type").and_then(Value::as_str) {
                     Some("control_request") => {
                         let id = msg.get("request_id").and_then(Value::as_str).unwrap_or_default().to_string();
                         let req = msg.get("request").cloned().unwrap_or(Value::Null);
                         if req.get("subtype").and_then(Value::as_str) == Some("can_use_tool") {
-                            // Nobody to answer once the client stopped sending.
-                            if client_reading && client_open {
-                                pending.insert(id.clone(), req.get("input").cloned().unwrap_or_else(|| json!({})));
-                                Some(permission_request(id, &req))
-                            } else {
-                                write_line(&mut stdin, &deny(&id, "The remote client disconnected.")).await;
-                                None
-                            }
+                            bridge.ask(id, &req).await;
                         } else {
                             let sub = req.get("subtype").and_then(Value::as_str).unwrap_or("?");
-                            write_line(&mut stdin, &json!({"type":"control_response","response":{"subtype":"error","request_id": id,"error": format!("aeond does not handle {sub}")}})).await;
-                            None
+                            let error = json!({"type":"control_response","response":{"subtype":"error","request_id": id,"error": format!("aeond does not handle {sub}")}});
+                            bridge.write(&error).await;
                         }
+                        None
                     }
                     // The answer to `initialize` lists the slash commands this folder has, and
                     // the models.
@@ -217,6 +313,10 @@ where
                         spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
                         None
                     }
+                    Some("system") if matches!(msg.get("subtype").and_then(Value::as_str), Some("task_started" | "task_notification")) => {
+                        bridge.task(&msg);
+                        Some(Response::Claude { event: msg })
+                    }
                     Some("rate_limit_event") => {
                         spec.limits.observe_run_event(&msg);
                         Some(Response::Claude { event: msg })
@@ -225,14 +325,14 @@ where
                     Some("stream_event") => thought(&msg).map(|event| Response::Claude { event }),
                     Some("control_cancel_request") => {
                         if let Some(id) = msg.get("request_id").and_then(Value::as_str) {
-                            pending.remove(id);
+                            bridge.pending.retain(|ask| ask.id != id);
                         }
                         Some(Response::Claude { event: msg })
                     }
                     _ => {
-                        if msg.get("type").and_then(Value::as_str) == Some("result") {
+                        if ends_turn {
                             // Nobody listening is fine.
-                            let _ = spec.turns.send(spec.session_id.clone());
+                            let _ = spec.news.send(RunNews::TurnEnded { session: spec.session_id.clone() });
                         }
                         // What the phone draws, without the pictures' bytes.
                         let mut msg = msg;
@@ -241,88 +341,247 @@ where
                     }
                 };
                 if ends_turn {
-                    in_turn = false;
-                    // The next message that waited, a turn of its own: Claude has it before the
-                    // phone hears the turn ended, so taking it back from now on fails.
-                    if let Some(text) = spec.held.pop(&spec.session_id) {
-                        write_line(&mut stdin, &user_message(&text)).await;
-                        in_turn = true;
-                    } else if draining {
-                        stdin = None;
-                    }
+                    bridge.turn_ended().await;
                 }
-                if let Some(reply) = reply
-                    && client_reading
-                    && write_frame(out, &reply).await.is_err()
-                {
-                    client_reading = false;
-                    client_open = false;
-                    deny_pending(&mut stdin, &mut pending).await;
-                    draining = !spec.held.is_empty(&spec.session_id);
-                    if !draining {
-                        stdin = None;
-                    }
+                if let Some(reply) = reply {
+                    bridge.tell(reply);
                 }
             }
-            input_frame = input.next::<RunInput>(), if client_open => {
-                match input_frame {
-                    Ok(Some(RunInput::PermissionDecision { request_id, allow, message, updated_input, updated_permissions })) => {
-                        let Some(original_input) = pending.remove(&request_id) else {
-                            tracing::warn!(%request_id, "decision for unknown permission request");
-                            continue;
-                        };
-                        let reply = if allow {
-                            let mut response = json!({"behavior":"allow","updatedInput": updated_input.unwrap_or(original_input)});
-                            if let Some(updates) = updated_permissions {
-                                response["updatedPermissions"] = updates;
-                            }
-                            json!({"type":"control_response","response":{"subtype":"success","request_id": request_id,"response": response}})
-                        } else {
-                            deny(&request_id, message.as_deref().unwrap_or("Denied from the remote client."))
-                        };
-                        write_line(&mut stdin, &reply).await;
-                    }
-                    Ok(Some(RunInput::Message { text, id })) => {
-                        if in_turn {
-                            spec.held.push(&spec.session_id, id.unwrap_or_else(&mut req_id), text);
-                        } else {
-                            write_line(&mut stdin, &user_message(&text)).await;
-                            in_turn = true;
-                        }
-                    }
-                    Ok(Some(RunInput::Interrupt)) => {
-                        write_line(&mut stdin, &json!({"type":"control_request","request_id": req_id(),"request":{"subtype":"interrupt"}})).await;
-                    }
-                    Ok(None) | Err(_) => {
-                        // The client is done sending: let the current turn finish, and those of
-                        // the messages that still wait, then exit.
-                        client_open = false;
-                        deny_pending(&mut stdin, &mut pending).await;
-                        draining = !spec.held.is_empty(&spec.session_id);
-                        if !draining {
-                            stdin = None;
-                        }
-                    }
-                }
+            said = next_said(&mut bridge.client) => bridge.heard(said).await,
+            Some(client) = joins.recv() => {
+                tracing::info!(session = %spec.session_id, "run taken over by another stream");
+                bridge.join(client);
+            }
+            _ = tokio::time::sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {
+                tracing::info!(session = %spec.session_id, "no client came back for the run");
+                bridge.give_up().await;
             }
         }
     }
 
     spec.held.clear(&spec.session_id);
+    drop(bridge.stdin.take());
     let status = child.wait().await?;
     let stderr_tail = stderr_tail.await.unwrap_or_default();
     tracing::info!(session = %spec.session_id, ?status, "claude exited");
     if !status.success() && !stderr_tail.is_empty() {
-        let _ = write_frame(out, &Response::Error { message: stderr_tail }).await;
+        bridge.tell(Response::Error { message: stderr_tail });
     }
-    let _ = write_frame(out, &Response::RunFinished { session_id: Some(spec.session_id), exit_code: status.code() }).await;
+    let finished = Response::RunFinished { session_id: Some(spec.session_id), exit_code: status.code() };
+    bridge.tell(finished.clone());
+    // Clients that came to take the run over as it ended hear that it did.
+    joins.close();
+    while let Ok(late) = joins.try_recv() {
+        let _ = late.frames.send(finished.clone());
+    }
     Ok(())
 }
 
-/// Denies the permissions that wait for a client gone.
-async fn deny_pending(stdin: &mut Option<ChildStdin>, pending: &mut HashMap<String, Value>) {
-    for id in pending.drain().map(|(id, _)| id).collect::<Vec<_>>() {
-        write_line(stdin, &deny(&id, "The remote client disconnected.")).await;
+/// What the client says next; never, while there is none.
+async fn next_said(client: &mut Option<Client>) -> Option<Said> {
+    match client {
+        Some(client) => client.said.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Claude's stdin and the client that follows the run, if one does.
+struct Bridge {
+    stdin: Option<ChildStdin>,
+    client: Option<Client>,
+    /// The permission requests Claude waits on, in the order they came.
+    pending: Vec<Ask>,
+    /// A turn runs. Messages that come meanwhile wait in `held`.
+    in_turn: bool,
+    /// Claude's tasks under way, by id, with the event that began each: those left in the
+    /// background outlive the turn, Claude stays for them and takes a turn of its own as each
+    /// ends. A client that takes the run over is told them again.
+    tasks: Vec<(String, Value)>,
+    started_at_ms: u64,
+    /// While no client follows: when Claude's requests, and its stdin, stop waiting for one.
+    unattended_until: Option<Instant>,
+    /// A lost client may come back for the run: its requests wait for it.
+    rejoins: bool,
+    next_req: u64,
+    session_id: String,
+    held: std::sync::Arc<crate::held::Held>,
+    news: tokio::sync::broadcast::Sender<RunNews>,
+}
+
+/// A permission request Claude waits on: its tool input, and the frame that asks a client.
+struct Ask {
+    id: String,
+    input: Value,
+    frame: Response,
+}
+
+impl Bridge {
+    fn req_id(&mut self) -> String {
+        self.next_req += 1;
+        format!("ccr_{}", self.next_req)
+    }
+
+    async fn write(&mut self, msg: &Value) {
+        write_line(&mut self.stdin, msg).await;
+    }
+
+    /// A client could still answer Claude or write to it.
+    fn listened(&self) -> bool {
+        self.client.as_ref().is_some_and(|client| client.sending)
+    }
+
+    /// A frame for the client, if one follows; one that can't take it is lost.
+    fn tell(&mut self, frame: Response) {
+        if let Some(client) = &self.client
+            && client.frames.send(frame).is_err()
+        {
+            self.lost();
+        }
+    }
+
+    /// The client is lost: what Claude asks waits for one to take the run over.
+    fn lost(&mut self) {
+        if self.client.take().is_some() {
+            tracing::info!(session = %self.session_id, "run's client lost; Claude goes on");
+        }
+        // A client from before `AttachRun` never comes back: what Claude asks is denied at once.
+        let wait = if self.rejoins { UNATTENDED } else { Duration::ZERO };
+        self.unattended_until = Some(Instant::now() + wait);
+        self.wind_down();
+    }
+
+    /// Another client takes the run over: it hears where the run is, what Claude waits on and
+    /// what it left in the background; the one it had hears no more of it.
+    fn join(&mut self, client: Client) {
+        self.client = Some(client);
+        self.unattended_until = None;
+        // It took the run over, so it can again.
+        self.rejoins = true;
+        let mut frames = vec![Response::RunAttached { started_at_ms: self.started_at_ms, in_turn: self.in_turn }];
+        frames.extend(self.pending.iter().map(|ask| ask.frame.clone()));
+        frames.extend(self.tasks.iter().map(|(_, event)| Response::Claude { event: event.clone() }));
+        for frame in frames {
+            self.tell(frame);
+        }
+    }
+
+    /// Once no turn runs and no client may write any more, Claude has nothing left to do: its
+    /// stdin closes, and it exits once its work in the background is over. A lost client may
+    /// still come back and write while that work goes on.
+    fn wind_down(&mut self) {
+        let comes_back = self.client.is_none() && self.rejoins;
+        if !self.in_turn && !self.listened() && (self.tasks.is_empty() || !comes_back) {
+            self.stdin = None;
+        }
+    }
+
+    /// A task of Claude's began or ended.
+    fn task(&mut self, event: &Value) {
+        let Some(id) = event.get("task_id").and_then(Value::as_str) else { return };
+        self.tasks.retain(|(task, _)| task != id);
+        if event.get("subtype").and_then(Value::as_str) == Some("task_started") {
+            self.tasks.push((id.to_string(), event.clone()));
+        } else {
+            self.wind_down();
+        }
+    }
+
+    /// No client came back in time: Claude's requests are denied, and nothing more is waited
+    /// for a client.
+    async fn give_up(&mut self) {
+        self.deny_pending().await;
+        self.rejoins = false;
+        self.unattended_until = None;
+        self.wind_down();
+    }
+
+    /// Claude asks to use a tool: the client answers. While none follows, the request waits for
+    /// one, and phones are told; a client that closed its side can't answer.
+    async fn ask(&mut self, id: String, req: &Value) {
+        let waits = self.client.is_none() && self.unattended_until.is_some_and(|until| Instant::now() < until);
+        if !self.listened() && !waits {
+            self.write(&deny(&id, NOBODY)).await;
+            return;
+        }
+        let input = req.get("input").cloned().unwrap_or_else(|| json!({}));
+        let frame = permission_request(id.clone(), req);
+        self.pending.push(Ask { id: id.clone(), input: input.clone(), frame: frame.clone() });
+        self.tell(frame);
+        if self.client.is_none() {
+            let tool_name = req.get("tool_name").and_then(Value::as_str).unwrap_or_default().to_string();
+            let tool_use_id = req.get("tool_use_id").and_then(Value::as_str).map(str::to_string);
+            let ask = PermissionAsk { request_id: id, tool_name, input, tool_use_id };
+            let _ = self.news.send(RunNews::Asks { session: self.session_id.clone(), ask });
+        }
+    }
+
+    /// Denies what Claude waits on: nobody will answer it.
+    async fn deny_pending(&mut self) {
+        for ask in std::mem::take(&mut self.pending) {
+            self.write(&deny(&ask.id, NOBODY)).await;
+        }
+    }
+
+    /// The turn ended. The next message that waited is a turn of its own, and Claude has it
+    /// before the client hears the turn ended: taking it back from now on fails, and the client,
+    /// told so before the turn's result, keeps its side open to answer what Claude asks in it.
+    async fn turn_ended(&mut self) {
+        if let Some((id, text)) = self.held.pop(&self.session_id) {
+            self.write(&user_message(&text)).await;
+            self.in_turn = true;
+            self.tell(Response::MessageSent { id });
+        } else {
+            self.in_turn = false;
+            self.wind_down();
+        }
+    }
+
+    async fn heard(&mut self, said: Option<Said>) {
+        match said {
+            Some(Said::Input(RunInput::PermissionDecision { request_id, allow, message, updated_input, updated_permissions })) => {
+                let Some(at) = self.pending.iter().position(|ask| ask.id == request_id) else {
+                    tracing::warn!(%request_id, "decision for unknown permission request");
+                    return;
+                };
+                let original_input = self.pending.remove(at).input;
+                let reply = if allow {
+                    let mut response = json!({"behavior":"allow","updatedInput": updated_input.unwrap_or(original_input)});
+                    if let Some(updates) = updated_permissions {
+                        response["updatedPermissions"] = updates;
+                    }
+                    json!({"type":"control_response","response":{"subtype":"success","request_id": request_id,"response": response}})
+                } else {
+                    deny(&request_id, message.as_deref().unwrap_or("Denied from the remote client."))
+                };
+                self.write(&reply).await;
+            }
+            Some(Said::Input(RunInput::Message { text, id })) => {
+                if self.stdin.is_none() {
+                    // A client that took the run over as Claude was finishing it.
+                    self.tell(Response::Error { message: "Claude has finished; send the message again".into() });
+                } else if self.in_turn {
+                    let id = id.unwrap_or_else(|| self.req_id());
+                    self.held.push(&self.session_id, id, text);
+                } else {
+                    self.write(&user_message(&text)).await;
+                    self.in_turn = true;
+                }
+            }
+            Some(Said::Input(RunInput::Interrupt)) => {
+                let interrupt = json!({"type":"control_request","request_id": self.req_id(),"request":{"subtype":"interrupt"}});
+                self.write(&interrupt).await;
+            }
+            Some(Said::Done) => {
+                // The client is done sending: the current turn finishes, and those of the
+                // messages that still wait, then Claude exits.
+                if let Some(client) = &mut self.client {
+                    client.sending = false;
+                }
+                self.deny_pending().await;
+                self.wind_down();
+            }
+            Some(Said::Gone) | None => self.lost(),
+        }
     }
 }
 
@@ -365,22 +624,16 @@ async fn write_line(stdin: &mut Option<ChildStdin>, msg: &Value) {
 mod tests {
     use super::*;
 
-    /// A run of the fake Claude: a message that comes during a turn waits for it to end and goes
-    /// as a turn of its own; one taken back meanwhile never reaches Claude.
-    #[tokio::test]
-    async fn messages_during_a_turn_wait_for_it_and_can_be_taken_back() {
-        let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fake-claude.py");
-        let held = std::sync::Arc::new(crate::held::Held::default());
-        let session = crate::server::new_uuid().unwrap();
-        let spec = RunSpec {
-            claude_bin: fake,
+    fn fake_spec(held: std::sync::Arc<crate::held::Held>, news: tokio::sync::broadcast::Sender<RunNews>) -> RunSpec {
+        RunSpec {
+            claude_bin: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fake-claude.py"),
             cwd: std::env::temp_dir(),
             read_dirs: Vec::new(),
             limits: Default::default(),
             commands: std::sync::Arc::new(crate::commands::Commands::load(None)),
             models: std::sync::Arc::new(crate::models::Models::load(None)),
-            turns: tokio::sync::broadcast::channel(4).0,
-            session_id: session.clone(),
+            news,
+            session_id: crate::server::new_uuid().unwrap(),
             new_session: true,
             prompt: "one".into(),
             permission_mode: None,
@@ -388,13 +641,26 @@ mod tests {
             thinking: None,
             effort: None,
             fast: false,
-            held: held.clone(),
-        };
+            rejoins: true,
+            held,
+        }
+    }
+
+    /// A run of the fake Claude: a message that comes during a turn waits for it to end and goes
+    /// as a turn of its own; one taken back meanwhile never reaches Claude.
+    #[tokio::test]
+    async fn messages_during_a_turn_wait_for_it_and_can_be_taken_back() {
+        let held = std::sync::Arc::new(crate::held::Held::default());
+        let spec = fake_spec(held.clone(), tokio::sync::broadcast::channel(4).0);
+        let session = spec.session_id.clone();
         let (mut to_run, run_in) = tokio::io::duplex(1 << 16);
         let (mut run_out, from_run) = tokio::io::duplex(1 << 16);
         let task = tokio::spawn(async move {
             let mut input = FrameReader::new(run_in);
-            run(spec, &mut input, &mut run_out).await
+            let (client, stream) = client();
+            let (_joins, joined) = mpsc::unbounded_channel();
+            let (outcome, ()) = tokio::join!(run(spec, client, joined), follow(stream, &mut input, &mut run_out));
+            outcome
         });
         let mut replies = FrameReader::new(from_run);
         let mut said = Vec::new();
@@ -412,6 +678,7 @@ mod tests {
                         write_frame(to_run, &allow).await.unwrap();
                     }
                     Response::Claude { event } if event["type"] == "assistant" => said.push(event.to_string()),
+                    Response::MessageSent { id } => said.push(format!("sent {id}")),
                     Response::Claude { event } if event["type"] == "result" => return,
                     _ => {}
                 }
@@ -422,18 +689,179 @@ mod tests {
             // Claude waits for an answer: its turn runs.
             write_frame(to_run, &message("two", "m2")).await.unwrap();
             write_frame(to_run, &message("three", "m3")).await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
             assert!(held.withdraw(&session, "m3"));
         })
         .await;
         assert!(!held.withdraw(&session, "m2"), "it went once the turn ended");
+        // The client hears it went before the turn's result: it keeps its side open, and answers
+        // what Claude asks in the turn that follows.
+        assert_eq!(said.last().map(String::as_str), Some("sent m2"));
         turn(&mut replies, &mut to_run, &mut said, async |_: &mut tokio::io::DuplexStream| {}).await;
-        // The client goes: nothing waits, so the run ends.
+        assert!(!said.last().unwrap().starts_with("sent"), "nothing more waited");
+        // The client closes its side: nothing waits, so the run ends, and the client hears it.
         drop(to_run);
+        loop {
+            if let Response::RunFinished { exit_code, .. } = replies.next::<Response>().await.unwrap().unwrap() {
+                assert_eq!(exit_code, Some(0));
+                break;
+            }
+        }
         task.await.unwrap().unwrap();
         let text = said.join("\n");
         assert!(text.contains("«one»") && text.contains("«two»"), "{text}");
+        assert_eq!(text.matches("src/main.rs").count(), 2, "both turns' commands were allowed: {text}");
         assert!(!text.contains("«three»"), "taken back: {text}");
+    }
+
+    /// The frames of a client's stream until a permission request, or the run's end.
+    async fn until_asked(stream: &mut ClientStream) -> Option<String> {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.expect("the run went quiet")? {
+                Response::PermissionRequest { request_id, .. } => return Some(request_id),
+                Response::RunFinished { .. } => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// What Claude says until the turn's result.
+    async fn until_result(stream: &mut ClientStream) -> String {
+        let mut said = String::new();
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.unwrap().unwrap() {
+                Response::Claude { event } if event["type"] == "assistant" => said.push_str(&event.to_string()),
+                Response::Claude { event } if event["type"] == "result" => return said,
+                _ => {}
+            }
+        }
+    }
+
+    /// A phone's app goes to the background while Claude waits for an answer: Claude goes on
+    /// waiting, and the phone that takes the run over is asked again and answers.
+    #[tokio::test]
+    async fn a_lost_client_comes_back_to_what_claude_asked() {
+        let spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        let (first, mut first_stream) = client();
+        let (joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        let asked = until_asked(&mut first_stream).await.unwrap();
+        first_stream.said.send(Said::Gone).unwrap();
+        drop(first_stream);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let (again, mut stream) = client();
+        joins.send(again).unwrap();
+        assert_eq!(until_asked(&mut stream).await.as_deref(), Some(asked.as_str()), "asked again");
+        let allow = RunInput::PermissionDecision { request_id: asked, allow: true, message: None, updated_input: None, updated_permissions: None };
+        stream.said.send(Said::Input(allow)).unwrap();
+        assert!(until_result(&mut stream).await.contains("src/main.rs"), "the command ran");
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none(), "the run ends once its client is done");
+        task.await.unwrap().unwrap();
+    }
+
+    /// The next frame for a client.
+    async fn next_frame(stream: &mut ClientStream) -> Response {
+        tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.expect("the run went quiet").expect("the run left")
+    }
+
+    /// Claude leaves work in the background and ends its turn: it stays for the work, a lost
+    /// client takes the run over between turns and writes to it, and Claude answers the work's
+    /// end with a turn of its own before it exits.
+    #[tokio::test]
+    async fn work_in_the_background_keeps_the_run_open() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.prompt = "в фоне 2".into();
+        let (first, mut first_stream) = client();
+        let (joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        assert!(until_result(&mut first_stream).await.contains("Слежу"));
+        first_stream.said.send(Said::Gone).unwrap();
+        drop(first_stream);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let (again, mut stream) = client();
+        joins.send(again).unwrap();
+        assert!(matches!(next_frame(&mut stream).await, Response::RunAttached { in_turn: false, .. }), "between turns");
+        let Response::Claude { event } = next_frame(&mut stream).await else { panic!("the work isn't told") };
+        assert_eq!(event["subtype"], "task_started");
+
+        // A message meanwhile is a turn of its own at once.
+        stream.said.send(Said::Input(RunInput::Message { text: "ещё".into(), id: Some("m".into()) })).unwrap();
+        let asked = until_asked(&mut stream).await.unwrap();
+        let allow = RunInput::PermissionDecision { request_id: asked, allow: true, message: None, updated_input: None, updated_permissions: None };
+        stream.said.send(Said::Input(allow)).unwrap();
+        assert!(until_result(&mut stream).await.contains("src/main.rs"));
+        // The work ends, and Claude says so in a turn of its own.
+        assert!(until_result(&mut stream).await.contains("Фоновая проверка закончилась"));
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none(), "nothing is left: Claude exits");
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
+    /// A client that closes its side after the turn, as apps before background work were told
+    /// about did, still hears Claude's own turn at the work's end before the run ends.
+    #[tokio::test]
+    async fn a_client_done_after_the_turn_hears_the_work_end() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.prompt = "в фоне 0.5".into();
+        let (first, mut stream) = client();
+        let (_joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        assert!(until_result(&mut stream).await.contains("Слежу"));
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_result(&mut stream).await.contains("Фоновая проверка закончилась"));
+        assert!(until_asked(&mut stream).await.is_none());
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
+    /// A client from before `AttachRun` is lost while Claude asks: nobody will answer, so Claude is
+    /// told no at once and the run ends with its turn, as it did before runs could be taken over.
+    #[tokio::test]
+    async fn a_client_that_cant_come_back_is_not_waited_for() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.rejoins = false;
+        let (first, mut first_stream) = client();
+        let (_joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        until_asked(&mut first_stream).await.unwrap();
+        first_stream.said.send(Said::Gone).unwrap();
+        drop(first_stream);
+        tokio::time::timeout(Duration::from_secs(10), task).await.expect("the run went on waiting").unwrap().unwrap();
+    }
+
+    /// Claude asks while no client follows the run: the phones hear of it, and the client that
+    /// takes the run over is asked. One that takes it over from another leaves that one nothing.
+    #[tokio::test]
+    async fn what_claude_asks_unfollowed_waits_and_is_told() {
+        let (news, mut heard) = tokio::sync::broadcast::channel(4);
+        let spec = fake_spec(Default::default(), news);
+        let (first, first_stream) = client();
+        let (joins, joined) = mpsc::unbounded_channel();
+        // Lost before Claude has even started: whichever the run hears of first, the stream
+        // gone or Claude's question, the question waits.
+        first_stream.said.send(Said::Gone).unwrap();
+        drop(first_stream);
+        let task = tokio::spawn(run(spec, first, joined));
+        let news = tokio::time::timeout(Duration::from_secs(10), heard.recv()).await.unwrap().unwrap();
+        let RunNews::Asks { ask, .. } = news else { panic!("not a question: {news:?}") };
+        assert_eq!(ask.tool_name, "Bash");
+
+        let (second, mut second_stream) = client();
+        joins.send(second).unwrap();
+        assert_eq!(until_asked(&mut second_stream).await, Some(ask.request_id.clone()));
+        let (third, mut third_stream) = client();
+        joins.send(third).unwrap();
+        assert_eq!(until_asked(&mut third_stream).await, Some(ask.request_id.clone()));
+        assert!(second_stream.frames.recv().await.is_none(), "the run left the client it had");
+
+        let deny = RunInput::PermissionDecision { request_id: ask.request_id, allow: false, message: None, updated_input: None, updated_permissions: None };
+        third_stream.said.send(Said::Input(deny)).unwrap();
+        assert!(until_result(&mut third_stream).await.contains("не буду"), "denied");
+        third_stream.said.send(Said::Gone).unwrap();
+        // Lost between turns: Claude has nothing left to do.
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
     }
 
     #[test]

@@ -271,6 +271,48 @@ public final class RemoteHost: Sendable {
     public func run(_ request: RunRequest) async throws -> RunChannel {
         RunChannel(stream: try await open(.run(request)))
     }
+
+    /// Takes over the run the Mac has in the session, when one goes on there: one this phone lost
+    /// with the connection while the app was in the background, or started before it was closed.
+    /// Its events go on from here, the permission requests Claude still waits on first; the stream
+    /// the run had ends. `nil` when nothing runs there; an older Mac, which can't, throws.
+    public func attachRun(sessionId: String) async throws -> AttachedRun? {
+        let stream = try await open(.attachRun(sessionId: sessionId))
+        let first: Response?
+        do {
+            first = try await stream.next()
+        } catch {
+            stream.cancel()
+            throw error
+        }
+        switch first {
+        case .runAttached(let startedAtMs, let inTurn):
+            let startedAt = Date(timeIntervalSince1970: TimeInterval(startedAtMs) / 1000)
+            return AttachedRun(channel: RunChannel(stream: stream), startedAt: startedAt, inTurn: inTurn)
+        case .runFinished:
+            stream.cancel()
+            return nil
+        case .error(let message):
+            stream.cancel()
+            throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil:
+            throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+        default:
+            stream.cancel()
+            throw RemoteError("Unexpected answer from the host")
+        }
+    }
+}
+
+/// A run the Mac was in the middle of, taken over by this phone.
+public struct AttachedRun: Sendable {
+    public let channel: RunChannel
+    /// When Claude started on it.
+    public let startedAt: Date
+    /// Claude is in a turn; between turns it waits for a message, or for its work in the background
+    /// to end (the run's events tell which work, after this).
+    public let inTurn: Bool
 }
 
 /// A page of the session list.

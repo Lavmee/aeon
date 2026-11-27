@@ -17,19 +17,15 @@ impl Held {
         self.sessions.lock().unwrap().entry(session.to_string()).or_default().push_back((id, text));
     }
 
-    /// The next message for Claude, now that its turn ended.
-    pub fn pop(&self, session: &str) -> Option<String> {
+    /// The next message for Claude, now that its turn ended: the phone's id for it, and its words.
+    pub fn pop(&self, session: &str) -> Option<(String, String)> {
         let mut sessions = self.sessions.lock().unwrap();
         let queue = sessions.get_mut(session)?;
-        let (_, text) = queue.pop_front()?;
+        let next = queue.pop_front()?;
         if queue.is_empty() {
             sessions.remove(session);
         }
-        Some(text)
-    }
-
-    pub fn is_empty(&self, session: &str) -> bool {
-        !self.sessions.lock().unwrap().contains_key(session)
+        Some(next)
     }
 
     /// False when it isn't waiting here: Claude has it, or it never was.
@@ -73,10 +69,10 @@ mod tests {
         assert!(held.withdraw("s", "b"));
         assert!(!held.withdraw("s", "b"));
         assert!(held.edit("s", "c", "third, better"));
-        assert_eq!(held.pop("s").as_deref(), Some("first"));
+        assert_eq!(held.pop("s"), Some(("a".into(), "first".into())));
         assert!(!held.withdraw("s", "a"), "Claude has it");
-        assert!(!held.is_empty("s"));
-        assert_eq!(held.pop("s").as_deref(), Some("third, better"));
-        assert!(held.is_empty("s") && held.pop("s").is_none());
+        assert_eq!(held.pop("s"), Some(("c".into(), "third, better".into())));
+        assert!(held.pop("s").is_none());
+        assert!(held.sessions.lock().unwrap().is_empty(), "an emptied queue goes");
     }
 }

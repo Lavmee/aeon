@@ -115,6 +115,14 @@ enum Command {
         #[arg(long)]
         auto: Option<String>,
     },
+    /// Take over the daemon's run in a session, as a phone does when its app is back in front:
+    /// what Claude still asks, then the run as `run` prints it. The stream the run had ends.
+    Attach {
+        session_id: String,
+        /// Answer permission prompts automatically: allow | deny.
+        #[arg(long)]
+        auto: Option<String>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -375,49 +383,86 @@ async fn main() -> Result<()> {
                 thinking: None,
                 effort,
                 fast: fast.then_some(true),
+                // Lost, the run is taken over again with `attach`.
+                rejoins: Some(true),
             };
-            let (mut send, mut recv) = request(&conn, &req).await?;
-            let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
-            while let Some(resp) = recv.next::<Response>().await? {
-                match resp {
-                    Response::Claude { event } => {
-                        if let Some(text) = describe_event(&event) {
-                            println!("{text}");
-                        }
-                        if event.get("type").and_then(Value::as_str) == Some("result") {
-                            // One turn is enough for this tool: close our side, Claude exits.
-                            send.finish()?;
-                        }
-                    }
-                    Response::PermissionRequest { request_id, tool_name, input, description, .. } => {
-                        println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
-                        if let Some(d) = description {
-                            println!("  ({d})");
-                        }
-                        let allow = match auto.as_deref() {
-                            Some("allow") => true,
-                            Some("deny") => false,
-                            _ => {
-                                print!("  allow? [y/N] ");
-                                std::io::stdout().flush()?;
-                                matches!(stdin.next_line().await?.as_deref().map(str::trim), Some("y" | "Y" | "yes"))
-                            }
-                        };
-                        println!("  → {}", if allow { "allowed" } else { "denied" });
-                        let decision = RunInput::PermissionDecision { request_id, allow, message: None, updated_input: None, updated_permissions: None };
-                        write_frame(&mut send, &decision).await?;
-                    }
-                    Response::RunFinished { session_id, exit_code } => {
-                        println!("■ finished: session {} exit {:?}", session_id.unwrap_or_default(), exit_code);
-                    }
-                    Response::Error { message } => eprintln!("error: {message}"),
-                    other => println!("{other:?}"),
-                }
-            }
+            let (send, recv) = request(&conn, &req).await?;
+            print_run(send, recv, auto.as_deref()).await?;
+        }
+        Command::Attach { session_id, auto } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (send, recv) = request(&conn, &Request::AttachRun { session_id }).await?;
+            print_run(send, recv, auto.as_deref()).await?;
         }
     }
     endpoint.close().await;
     Ok(())
+}
+
+/// Prints a run's frames, answering its permission requests, until it ends; after a turn's
+/// result it closes its side, and Claude exits, unless a message that waited begins another or
+/// Claude left work in the background, whose end it answers with a turn of its own.
+async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto: Option<&str>) -> Result<()> {
+    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let mut turn_follows = false;
+    let mut tasks = std::collections::HashSet::new();
+    while let Some(resp) = recv.next::<Response>().await? {
+        match resp {
+            Response::Claude { event } => {
+                if let Some(text) = describe_event(&event) {
+                    println!("{text}");
+                }
+                if let Some(id) = event.get("task_id").and_then(Value::as_str) {
+                    match event.get("subtype").and_then(Value::as_str) {
+                        Some("task_started") => tasks.insert(id.to_string()),
+                        Some("task_notification") => tasks.remove(id),
+                        _ => false,
+                    };
+                }
+                if event.get("type").and_then(Value::as_str) == Some("result") && !std::mem::take(&mut turn_follows) && tasks.is_empty() {
+                    // One turn is enough for this tool: close our side, Claude exits.
+                    send.finish()?;
+                }
+            }
+            Response::MessageSent { id } => {
+                println!("→ message {id} went to Claude, its turn follows");
+                turn_follows = true;
+            }
+            Response::PermissionRequest { request_id, tool_name, input, description, .. } => {
+                println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                if let Some(d) = description {
+                    println!("  ({d})");
+                }
+                let allow = match auto {
+                    Some("allow") => true,
+                    Some("deny") => false,
+                    _ => {
+                        print!("  allow? [y/N] ");
+                        std::io::stdout().flush()?;
+                        matches!(stdin.next_line().await?.as_deref().map(str::trim), Some("y" | "Y" | "yes"))
+                    }
+                };
+                println!("  → {}", if allow { "allowed" } else { "denied" });
+                let decision = RunInput::PermissionDecision { request_id, allow, message: None, updated_input: None, updated_permissions: None };
+                write_frame(&mut send, &decision).await?;
+            }
+            Response::RunFinished { session_id, exit_code } => {
+                println!("■ finished: session {} exit {:?}", session_id.unwrap_or_default(), exit_code);
+            }
+            Response::RunAttached { started_at_ms, in_turn } => {
+                let ago = now_ms().saturating_sub(started_at_ms) / 1000;
+                let doing = if in_turn { "in a turn" } else { "between turns" };
+                println!("■ attached: Claude has been running for {ago} s, {doing}");
+            }
+            Response::Error { message } => eprintln!("error: {message}"),
+            other => println!("{other:?}"),
+        }
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 async fn connect(endpoint: &Endpoint, home: &std::path::Path) -> Result<Connection> {
@@ -483,6 +528,12 @@ fn describe_event(e: &Value) -> Option<String> {
     match kind {
         "system" if e.get("subtype").and_then(Value::as_str) == Some("init") => {
             Some(format!("● session {} ({})", e.get("session_id")?.as_str()?, e.get("model").and_then(Value::as_str).unwrap_or("?")))
+        }
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("task_started") => {
+            Some(format!("◌ task: {}", e.get("description").and_then(Value::as_str).unwrap_or("?")))
+        }
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("task_notification") => {
+            Some(format!("◌ task ended: {}", e.get("status").and_then(Value::as_str).unwrap_or("?")))
         }
         "assistant" | "user" => {
             let text = content_text(e.get("message")?.get("content")?);

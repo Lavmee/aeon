@@ -66,8 +66,9 @@ pub struct Daemon {
     pub held: Arc<crate::held::Held>,
     /// Sends push notifications to phones; none when it couldn't be set up.
     pub pusher: Option<Arc<Pusher>>,
-    /// Sessions whose turn just ended in a run of this daemon's, for pushes to say so.
-    pub turns: tokio::sync::broadcast::Sender<String>,
+    /// Turns that ended in runs of this daemon's, and what Claude asks there while no phone
+    /// follows: for pushes.
+    pub news: tokio::sync::broadcast::Sender<run::RunNews>,
     /// This Mac's address, which a push names for the phone to know which Mac it came from.
     pub endpoint_id: String,
 }
@@ -75,8 +76,11 @@ pub struct Daemon {
 #[derive(Clone, Debug)]
 pub struct RunInfo {
     pub cwd: PathBuf,
+    /// The device whose stream follows the run.
     pub peer: EndpointId,
     pub started_at_ms: u64,
+    /// Where a stream that takes the run over (`AttachRun`) goes.
+    pub joins: tokio::sync::mpsc::UnboundedSender<run::Client>,
 }
 
 impl Daemon {
@@ -301,7 +305,7 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), on, "push notifications set");
             write_frame(send, &Response::Done).await
         }
-        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast } => {
+        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
                     bail!("unknown permission mode {mode}");
@@ -339,8 +343,9 @@ async fn dispatch(
             if !cwd.is_absolute() || !cwd.is_dir() {
                 bail!("working directory {} does not exist", cwd.display());
             }
-            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms() };
-            let _guard = RunningGuard::claim(daemon, &session_id, info)?;
+            let (joins, joined) = tokio::sync::mpsc::unbounded_channel();
+            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), joins };
+            let guard = RunningGuard::claim(daemon, &session_id, info)?;
             let spec = RunSpec {
                 claude_bin: daemon.claude_bin.clone(),
                 cwd,
@@ -348,7 +353,7 @@ async fn dispatch(
                 limits: daemon.limits.clone(),
                 commands: daemon.commands.clone(),
                 models: daemon.models.clone(),
-                turns: daemon.turns.clone(),
+                news: daemon.news.clone(),
                 session_id,
                 new_session,
                 prompt,
@@ -357,9 +362,34 @@ async fn dispatch(
                 thinking,
                 effort,
                 fast: fast == Some(true),
+                rejoins: rejoins == Some(true),
                 held: daemon.held.clone(),
             };
-            run::run(spec, reader, send).await
+            // The run goes on when this stream is lost, until Claude exits: it is no longer
+            // running then, whatever became of the stream.
+            let (client, stream) = run::client();
+            let claude = async move {
+                let outcome = run::run(spec, client, joined).await;
+                drop(guard);
+                outcome
+            };
+            let (outcome, ()) = tokio::join!(claude, run::follow(stream, reader, send));
+            outcome
+        }
+        Request::AttachRun { session_id } => {
+            let (client, stream) = run::client();
+            let found = daemon.running.lock().unwrap().get_mut(&session_id).is_some_and(|info| {
+                info.peer = peer;
+                info.joins.send(client).is_ok()
+            });
+            if found {
+                tracing::info!(peer = %peer.fmt_short(), session = %session_id, "run taken over");
+                // The run says first where it is: in a turn, or waiting between turns.
+                run::follow(stream, reader, send).await;
+                Ok(())
+            } else {
+                write_frame(send, &Response::RunFinished { session_id: Some(session_id), exit_code: None }).await
+            }
         }
     }
 }
@@ -672,6 +702,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Subscribe { .. } => "subscribe",
         Request::History { .. } => "history",
         Request::Run { .. } => "run",
+        Request::AttachRun { .. } => "attach_run",
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",

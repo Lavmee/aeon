@@ -15,10 +15,22 @@ struct ProtocolTests {
         let runObject = try #require(try JSONSerialization.jsonObject(with: run) as? [String: Any])
         #expect(runObject["permission_mode"] as? String == "acceptEdits")
         #expect(runObject["thinking"] == nil)
+        #expect(runObject["rejoins"] as? Bool == true)
 
         let thinking = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", thinking: false)))
         let thinkingObject = try #require(try JSONSerialization.jsonObject(with: thinking) as? [String: Any])
         #expect(thinkingObject["thinking"] as? Bool == false)
+    }
+
+    @Test func takesARunOver() throws {
+        let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "attach_run")
+        #expect(object["session_id"] as? String == "s")
+        let attached = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"run_attached","started_at_ms":1500,"in_turn":false}"#.utf8))
+        guard case .runAttached(1500, false) = attached else { Issue.record("run_attached"); return }
+        let sent = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"message_sent","id":"m2"}"#.utf8))
+        guard case .messageSent("m2") = sent else { Issue.record("message_sent"); return }
     }
 
     @Test func decodesResponses() throws {

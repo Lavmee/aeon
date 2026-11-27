@@ -418,6 +418,11 @@ final class AppModel {
         guard let remote = remote(for: route.hostId) else { return nil }
         let model = SessionModel(hostId: route.hostId, sessionId: route.sessionId, host: remote)
         model.pairedHost = hosts.first { $0.id == route.hostId }
+        // A run the Mac has in the session is taken over: this phone's, from before the app was
+        // closed, or another's.
+        if route.hostId == currentHostId, let info = sessions.first(where: { $0.id == route.sessionId }) {
+            model.seed(from: info)
+        }
         sessionModels[key] = model
         use(key)
         return model

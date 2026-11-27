@@ -175,7 +175,7 @@ async fn main() -> Result<()> {
                 )),
                 held: Default::default(),
                 pusher,
-                turns: tokio::sync::broadcast::channel(64).0,
+                news: tokio::sync::broadcast::channel(64).0,
                 endpoint_id: endpoint.id().to_string(),
             });
             // Where phones' files go; Claude is let read there before the first one comes.

@@ -19,6 +19,12 @@ public enum Response: Decodable, Sendable {
     case claude(event: JSONValue)
     case permissionRequest(PermissionRequest)
     case runFinished(sessionId: String?, exitCode: Int32?)
+    /// An `attach_run` reached the run, which started then (ms since the epoch); between turns
+    /// Claude waits for a message or for its work in the background.
+    case runAttached(startedAtMs: UInt64, inTurn: Bool)
+    /// A message that waited for the turn to end went to Claude: its turn follows the `result`
+    /// this comes before.
+    case messageSent(id: String)
     /// Whether the session is open in Claude on the Mac and working (on a subscription).
     case desktopState(DesktopPresence?)
     /// How full the session's context window is, as Claude on the Mac measured it (on a
@@ -54,7 +60,7 @@ public enum Response: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
         case tokens, window, parts, error, system, tools, data
-        case inventory, files, written, plugins, compacts, settings
+        case inventory, files, written, plugins, compacts, settings, id
         case mediaType = "media_type"
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
@@ -66,6 +72,8 @@ public enum Response: Decodable, Sendable {
         case fromLine = "from_line"
         case sessionId = "session_id"
         case exitCode = "exit_code"
+        case startedAtMs = "started_at_ms"
+        case inTurn = "in_turn"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -109,6 +117,11 @@ public enum Response: Decodable, Sendable {
                 sessionId: try c.decodeIfPresent(String.self, forKey: .sessionId),
                 exitCode: try c.decodeIfPresent(Int32.self, forKey: .exitCode)
             )
+        case "run_attached":
+            self = .runAttached(startedAtMs: try c.decode(UInt64.self, forKey: .startedAtMs),
+                                inTurn: try c.decodeIfPresent(Bool.self, forKey: .inTurn) ?? true)
+        case "message_sent":
+            self = .messageSent(id: try c.decode(String.self, forKey: .id))
         case "desktop_state":
             let isOpen = try c.decode(Bool.self, forKey: .open)
             self = .desktopState(isOpen

@@ -154,6 +154,18 @@ final class SessionModel {
     @ObservationIgnored private var excerptShownAt = Date.distantPast
     /// The run got its `result` and was told no more input is coming.
     @ObservationIgnored private var runIsClosing = false
+    /// The connection to the run was lost, usually with the app in the background, and Claude may
+    /// still be on it: the phone takes it over again once the Mac is back (`rejoinRun`).
+    @ObservationIgnored private var runLost = false
+    /// The session list says the Mac runs Claude in the session for a phone: this one before it
+    /// was closed, or another.
+    @ObservationIgnored private var runsOnHost = false
+    @ObservationIgnored private var rejoining: Task<Void, Never>?
+    /// A message that waited went to Claude as the turn ended: another turn follows in the run.
+    @ObservationIgnored private var turnFollows = false
+    /// What Claude left running in the background in this phone's run, in the order it began: the
+    /// run goes on after the turn for it, and Claude takes a turn of its own as it ends.
+    private(set) var runTasks: [(id: String, title: String)] = []
     /// Set while the session is open in Claude on the Mac, from the subscription.
     private(set) var desktop: DesktopPresence?
     /// The mode picked here for the session on the Mac, until its mod tells the one it runs in.
@@ -268,6 +280,12 @@ final class SessionModel {
         case .working:
             return SessionStatus(kind: .working, text: currentToolText ?? "Claude работает…", since: runStartedAt)
         case .idle:
+            if run != nil, let task = runTasks.first {
+                let text = runTasks.count == 1
+                    ? "В фоне: \(task.title)"
+                    : "В фоне \(runTasks.count) \(Russian.plural(runTasks.count, "задача", "задачи", "задач"))"
+                return SessionStatus(kind: .background, text: text, since: nil)
+            }
             if desktop?.busy == true {
                 return SessionStatus(kind: .macWorking, text: currentToolText ?? "Claude работает на \(hostWord)", since: desktopTurnStartedAt)
             }
@@ -436,6 +454,9 @@ final class SessionModel {
                 }
                 // A session on the Mac picks from them too: the phone puts its own over the Mac's.
                 Task { await ModelCatalog.shared.refresh(hostId: hostId, host: host) }
+                if runLost || runsOnHost {
+                    await rejoinRun()
+                }
                 await sendQueued()
             case .desktop(let presence):
                 setDesktop(presence)
@@ -611,6 +632,7 @@ final class SessionModel {
         if desktop == nil, let presence = info.desktop {
             desktop = presence
         }
+        runsOnHost = info.running
     }
 
     private func expireDesktopPrompts() {
@@ -804,19 +826,32 @@ final class SessionModel {
             if runIsClosing {
                 await waitForRunToEnd()
             }
+            if run == nil, runLost || runsOnHost || rejoining != nil {
+                // A second run in the session the Mac would refuse: the message goes to the one there.
+                await rejoinRun()
+            }
             // Sent during a turn, it waits on the Mac for the turn to end.
-            let waits = (run != nil && phase == .working) || desktop?.busy == true
+            var waits = (run != nil && phase == .working) || desktop?.busy == true
             if let run {
-                try await run.send(text, id: id)
+                try await send(text, id: id, to: run)
             } else if desktop != nil {
                 try await host.desktop(sessionId: sessionId, .message(text, id: id))
             } else {
-                phase = .starting
-                let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
-                let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: asked.model,
-                                                        thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
-                attach(run, events: run.events())
-                runMessageID = id
+                do {
+                    try await startRun(with: text, id: id)
+                } catch let error where Self.isAlreadyRunning(error) {
+                    // The Mac runs Claude in the session already, which this phone didn't know: the
+                    // message goes to that run, or begins the next one if that has just ended.
+                    phase = .idle
+                    runsOnHost = true
+                    await rejoinRun()
+                    if let run {
+                        waits = phase == .working
+                        try await send(text, id: id, to: run)
+                    } else {
+                        try await startRun(with: text, id: id)
+                    }
+                }
             }
             await store.dequeue(id)
             if let index = index(of: id), transcript.messages[index].custom?.value(as: UserMessage.self)?.state == .sending {
@@ -838,9 +873,39 @@ final class SessionModel {
             } else {
                 transcript.setUserState(.failed, at: index)
                 await store.dequeue(id)
-                runError = error.localizedDescription
+                // A Mac from before runs could be taken over says no while Claude is still at it.
+                runError = Self.isAlreadyRunning(error)
+                    ? "Claude ещё работает в этой сессии на \(hostWord). Отправьте, когда он закончит."
+                    : error.localizedDescription
             }
         }
+    }
+
+    private func startRun(with text: String, id: String) async throws {
+        phase = .starting
+        let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
+        let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: asked.model,
+                                                thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
+        attach(run, events: run.events())
+        runMessageID = id
+    }
+
+    /// A message into this phone's run: during a turn it waits for the turn to end; between turns
+    /// it begins one.
+    private func send(_ text: String, id: String, to run: RunChannel) async throws {
+        try await run.send(text, id: id)
+        if phase == .idle { beginTurn() }
+    }
+
+    /// Claude begins a turn in the run: a message between turns, or its own as work it left in the
+    /// background ends.
+    private func beginTurn() {
+        phase = .working
+        runStartedAt = .now
+    }
+
+    private static func isAlreadyRunning(_ error: any Error) -> Bool {
+        error.localizedDescription.contains("already running")
     }
 
     /// Messages written while the Mac was away, shown where they were left.
@@ -872,6 +937,8 @@ final class SessionModel {
     func attach(_ run: RunChannel, events: AsyncThrowingStream<RunEvent, any Error>) {
         self.run = run
         runIsClosing = false
+        turnFollows = false
+        runTasks = []
         runStartedAt = .now
         // A model with effort thinks as it sees fit: the transcript tells.
         runThinks = choice.request(in: ModelCatalog.shared.models(hostId: hostId)).thinking
@@ -884,6 +951,10 @@ final class SessionModel {
     private func consume(_ run: RunChannel, events: AsyncThrowingStream<RunEvent, any Error>) async {
         do {
             for try await event in events {
+                if case .claude(let claude) = event, phase == .idle, ["assistant", "user", "stream_event"].contains(claude["type"]?.string ?? "") {
+                    // A turn of Claude's own: work it left in the background has ended.
+                    beginTurn()
+                }
                 switch event {
                 case .permission(let request):
                     show(request)
@@ -893,15 +964,37 @@ final class SessionModel {
                     if event["parent_tool_use_id"]?.string == nil { endLiveThought() }
                 case .claude(let event) where event["type"]?.string == "stream_event":
                     noteThought(event)
+                case .claude(let event) where event["type"]?.string == "system":
+                    noteTask(event)
+                    runReachedClaude = true
                 case .claude(let event) where event["type"]?.string == "result":
                     let failed = event["is_error"]?.bool == true
                     if failed {
                         runError = explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
                     }
                     transcript.append(.custom(.incoming, Self.summary(of: event, failed: failed, changes: turnChanges())))
-                    // One turn per run: Claude exits after it, and the next message resumes the session.
-                    runIsClosing = true
-                    await run.finish()
+                    if turnFollows {
+                        // The message that waited is the next turn: the run stays open to answer
+                        // what Claude asks in it.
+                        turnFollows = false
+                        runStartedAt = .now
+                    } else if !runTasks.isEmpty {
+                        // Claude stays for the work it left in the background, and takes a turn of
+                        // its own as it ends: the run stays open for that, and for messages meanwhile.
+                        phase = .idle
+                        runStartedAt = nil
+                        endLiveThought()
+                    } else {
+                        // One turn per run: Claude exits after it, and the next message resumes the session.
+                        runIsClosing = true
+                        await run.finish()
+                    }
+                case .messageSent(let id):
+                    // Claude has it: it can no longer be changed or taken back.
+                    turnFollows = true
+                    if let index = index(of: id), transcript.messages[index].custom?.value(as: UserMessage.self)?.state == .waiting {
+                        transcript.setUserState(.sent, at: index)
+                    }
                 case .failure(let message):
                     runError = explain(message)
                     if !runReachedClaude { markNotSent() }
@@ -914,20 +1007,100 @@ final class SessionModel {
                 }
             }
         } catch {
-            // The phone lost the connection, usually after being in the background. Claude keeps
-            // going on the Mac until it needs an answer; the transcript shows what it did.
-            transcript.append(.custom(.incoming, Notice(text: "Связь с \(hostWord) прервалась — Claude мог продолжить работу там")))
+            // The connection is lost, usually with the app in the background. Claude goes on on the
+            // Mac, its questions wait there, and the phone takes the run over as soon as it can.
+            guard self.run === run else { return }
+            self.run = nil
+            runLost = true
+            endLiveThought()
+            Task { await rejoinRun() }
+            return
         }
+        // Another stream took the run over: this phone's own, after a connection it lost.
+        guard self.run === run else { return }
+        endRun()
+    }
+
+    /// The run is over for this phone: what it asked can't be answered from here any more.
+    private func endRun() {
         requestsAwaitingTool = requestsAwaitingTool.filter { desktopRequests.contains($0.value.requestId) }
         for (requestId, ref) in promptRefs where !desktopRequests.contains(requestId) && prompt(for: ref)?.answer == nil {
             setAnswer(.expired, for: ref)
         }
-        self.run = nil
+        run = nil
+        runLost = false
         runIsClosing = false
+        turnFollows = false
+        runTasks = []
         runStartedAt = nil
         runThinks = nil
         endLiveThought()
         phase = .idle
+    }
+
+    /// Takes over the run Claude may still be on in the session: the one whose connection was lost,
+    /// or one the session list says goes on. Claude's questions, "Стоп" and the live line come back
+    /// with it. Offline, the run stays lost until the Mac is back; once the Mac says nothing runs
+    /// there, what the run did is in the transcript.
+    private func rejoinRun() async {
+        // A try under way may have begun before the Mac was back: once it's over, one more.
+        while let rejoining {
+            await rejoining.value
+        }
+        guard run == nil, runLost || runsOnHost else { return }
+        let task = Task {
+            await takeOverRun()
+            rejoining = nil
+        }
+        rejoining = task
+        await task.value
+    }
+
+    private func takeOverRun() async {
+        guard run == nil else { return }
+        do {
+            let attached = try await host.attachRun(sessionId: sessionId)
+            runsOnHost = false
+            guard let attached else {
+                if runLost, run == nil { endRun() }
+                return
+            }
+            // The stream the run had ends, even one this phone started it on meanwhile: its events
+            // come here now.
+            run = attached.channel
+            runLost = false
+            runIsClosing = false
+            // The run tells again what Claude left in the background.
+            runTasks = []
+            runStartedAt = attached.inTurn ? attached.startedAt : nil
+            // Claude has the message: the run began with it.
+            runReachedClaude = true
+            phase = attached.inTurn ? .working : .idle
+            Task { await consume(attached.channel, events: attached.channel.events()) }
+        } catch {
+            guard !RemoteError.isOffline(error) else { return }
+            runsOnHost = false
+            guard runLost else { return }
+            // A Mac from before runs could be taken over, or one that couldn't say: what became of
+            // the run, the transcript tells.
+            transcript.append(.custom(.incoming, Notice(text: "Связь с \(hostWord) прервалась — Claude мог продолжить работу там")))
+            endRun()
+        }
+    }
+
+    /// A task of Claude's in the run began or ended: one left in the background keeps the run going
+    /// after the turn.
+    private func noteTask(_ event: JSONValue) {
+        guard let id = event["task_id"]?.string else { return }
+        switch event["subtype"]?.string {
+        case "task_started":
+            guard !runTasks.contains(where: { $0.id == id }) else { return }
+            runTasks.append((id: id, title: event["description"]?.string ?? "задача"))
+        case "task_notification":
+            runTasks.removeAll { $0.id == id }
+        default:
+            break
+        }
     }
 
     /// The start of a thought, or more of its words, from the run's partial events.
@@ -1021,7 +1194,9 @@ final class SessionModel {
             return
         }
         guard let run else {
-            // The run ended (or the connection did) before the answer.
+            // The connection is lost: the Mac asks again once the run is taken over.
+            if runLost { return }
+            // The run ended before the answer.
             setAnswer(.expired, for: ref)
             return
         }
@@ -1119,6 +1294,12 @@ final class SessionModel {
     func interrupt() {
         if let run {
             Task { try? await run.interrupt() }
+        } else if runLost {
+            // Back from the background before the run is: it stops once taken over.
+            Task {
+                await rejoinRun()
+                try? await run?.interrupt()
+            }
         } else if desktop != nil {
             Task {
                 do {

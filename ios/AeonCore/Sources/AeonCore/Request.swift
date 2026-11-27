@@ -9,6 +9,8 @@ public enum Request: Encodable, Sendable {
     case history(sessionId: String, beforeLine: UInt64, limit: UInt64)
     case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?)
     case run(RunRequest)
+    /// Takes over the run the Mac has in the session, as the stream it began on.
+    case attachRun(sessionId: String)
     case desktop(sessionId: String, action: DesktopAction)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
@@ -35,7 +37,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins, id, text
+        case paths, files, settings, plugins, id, text, rejoins
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -80,6 +82,11 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(run.thinking, forKey: .thinking)
             try container.encodeIfPresent(run.effort, forKey: .effort)
             try container.encodeIfPresent(run.fast, forKey: .fast)
+            // A run whose stream is lost this app takes over again (`attachRun`).
+            try container.encode(true, forKey: .rejoins)
+        case .attachRun(let sessionId):
+            try container.encode("attach_run", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
         case .desktop(let sessionId, let action):
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
