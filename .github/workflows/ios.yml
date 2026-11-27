@@ -1,0 +1,47 @@
+# The iOS side, on the Mac that scripts/setup-mac-runner.sh made a runner: the Rust core for iOS,
+# AeonCore's tests on the simulator, and the app. Swift can't be built anywhere else (the
+# xcframework has no macOS slice), so this is where it is checked.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "mobile/**"
+      - "proto/**"
+      - "Cargo.lock"
+      - "scripts/build-ios-core.sh"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: [self-hosted, macOS, aeon-ios]
+    timeout-minutes: 60
+    env:
+      # Kept between runs, and apart from the Xcode of whoever uses the Mac.
+      DERIVED: ${{ github.workspace }}/../DerivedData
+      DESTINATION: platform=iOS Simulator,name=iPhone 17 Pro
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The Rust build in target/ stays: the next run builds only what changed.
+          clean: false
+
+      - name: Rust core for iOS
+        run: scripts/build-ios-core.sh
+
+      - name: AeonCore tests
+        working-directory: ios/AeonCore
+        run: xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core" test
+
+      - name: App
+        working-directory: ios/Aeon
+        run: >-
+          xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "$DESTINATION"
+          -derivedDataPath "$DERIVED/app" CODE_SIGNING_ALLOWED=NO build

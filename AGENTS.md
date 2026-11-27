@@ -57,6 +57,12 @@ cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'pla
 Перед тем как сказать «готово», соберите приложение без предупреждений в своих файлах и
 прогоните `cargo test --workspace`, если трогали Rust.
 
+Без Mac (агент на Linux-сервере) Swift проверяет раннер GitHub Actions на Mac владельца:
+`scripts/setup-mac-runner.sh` ставит его агентом входа (LaunchAgent, метка `aeon-ios`), а workflow
+`iOS` (`.github/workflows/ios.yml`) на пуш в `main` с правками iOS, ядра или протокола собирает
+ядро, гоняет тесты `AeonCore` и собирает приложение. Запустить вручную — `gh workflow run iOS`,
+следить — `gh run watch`, ошибки — `gh run view --log-failed`.
+
 ## Чего не делать
 
 - Не меняйте `DEVELOPMENT_TEAM` и `PRODUCT_BUNDLE_IDENTIFIER` в `project.pbxproj`: это
