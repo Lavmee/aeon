@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{FrameReader, ModelOption};
+use aeon_proto::{FrameReader, ModelOption};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -193,8 +193,8 @@ async fn ask(claude_bin: &Path, cwd: &Path) -> Result<Vec<ModelOption>> {
         &json!({ "disableAllHooks": true }).to_string(),
     ])
     .current_dir(cwd)
-    // The cc-remote mod stays out, as in the daemon's runs.
-    .env("CC_REMOTE_DAEMON_RUN", "1")
+    // The aeon mod stays out, as in the daemon's runs.
+    .env("AEON_DAEMON_RUN", "1")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())

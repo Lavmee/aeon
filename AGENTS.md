@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Заметки для агентов, которые работают в этом репозитории. Что такое cc-remote, как он
+Заметки для агентов, которые работают в этом репозитории. Что такое aeon, как он
 устроен и как им пользоваться, написано в [README.md](README.md); здесь — то, что нужно,
 чтобы менять код и не сломать работающую установку.
 
@@ -8,21 +8,28 @@
 
 | Папка | Что это | Язык |
 | --- | --- | --- |
-| `proto/` | типы протокола `cc-remote/0` и NDJSON-фрейминг | Rust |
-| `daemon/` | `cc-remoted`: сервер на Mac, iroh, запуск Claude, мост к моду | Rust |
+| `proto/` | типы протокола `aeon/0` и NDJSON-фрейминг | Rust |
+| `daemon/` | `aeond`: сервер на Mac, iroh, запуск Claude, мост к моду | Rust |
 | `mobile/` | Rust-ядро для iOS (uniffi) | Rust |
 | `cli/` | терминальный клиент вместо телефона, для проверки | Rust |
-| `ios/CCRemoteCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
-| `ios/CCRemote/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
+| `ios/AeonCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
+| `ios/Aeon/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
 | `mac/` | Aeon — приложение в строке меню, запускает демон | Swift |
-| `plugin/` | мод `cc-remote` для Claude Code: сессии, открытые на Mac | TypeScript |
+| `plugin/` | мод `aeon` для Claude Code: сессии, открытые на Mac | TypeScript |
 | `scripts/` | сборка ядра для iOS и приложения для Mac, заглушка Claude | bash, Python |
 
-Приложения — на iPhone и в строке меню Mac — называются Aeon. Репозиторий, демон `cc-remoted`,
-CLI, мод `cc-remote`, протокол `cc-remote/0`, bundle id и имена в Xcode остались прежними:
-переименование мода и bundle id сломает установку, подпись и разрешения на Mac.
+Всё называется Aeon: приложения на iPhone (`tech.annexflow.aeon`) и в строке меню Mac
+(`tech.annexflow.aeon.mac`), демон `aeond`, CLI `aeon`, мод и маркетплейс `aeon`, протокол
+`aeon/0`, ссылка `aeon://pair`. До 27.11.2026 проект звался cc-remote: демон `cc-remoted` с
+папкой `cc-remoted`, мод `cc-remote@cc-remote`, bundle id `tech.annexflow.ccremote` и
+`local.ccremote.menubar`. Демон при запуске сам переносит папку `cc-remoted` в `aeond` рядом
+(`move_old_home` в `daemon/src/store.rs`): ключ узла — id, по которому телефоны знают машину.
+Новый bundle id — новое приложение: сопряжения, кэш и токен пушей у него свои, Mac просит
+разрешения и вход при логине заново. Ещё раз bundle id не меняйте без нужды. Старое приложение
+говорит `cc-remote/0`, и демон принимает это имя тоже (`OLD_ALPN` в `proto/src/lib.rs`), чтобы
+оно работало, пока новое не поставлено и не сопряжено; потом `OLD_ALPN` можно убрать.
 
-Протокол живёт в трёх местах сразу: `proto/src/lib.rs`, `ios/CCRemoteCore/Sources/CCRemoteCore`
+Протокол живёт в трёх местах сразу: `proto/src/lib.rs`, `ios/AeonCore/Sources/AeonCore`
 (`Request.swift`, `Response.swift`, `RunRequest.swift`, `Desktop.swift`) и `cli/`. Меняете
 одно — меняйте все три. Новые поля — необязательные (`#[serde(default,
 skip_serializing_if = "Option::is_none")]`): старый демон и старое приложение на телефоне
@@ -33,7 +40,7 @@ skip_serializing_if = "Option::is_none")]`): старый демон и стар
 ```bash
 cargo test --workspace                     # Rust: proto, daemon, cli
 cargo clippy --workspace --all-targets
-scripts/build-ios-core.sh                  # xcframework для CCRemoteCore (в .gitignore, собрать до iOS)
+scripts/build-ios-core.sh                  # xcframework для AeonCore (в .gitignore, собрать до iOS)
 tsc -p plugin                              # мод: типы
 claude plugin validate plugin              # мод: проверка движком
 scripts/build-app.sh                       # dist/Aeon.app (демон + приложение в строке меню)
@@ -43,8 +50,8 @@ Swift-ядро тестируется только на симуляторе: у
 `swift test` не соберётся.
 
 ```bash
-cd ios/CCRemoteCore && xcodebuild -scheme CCRemoteCore -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
-cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+cd ios/AeonCore && xcodebuild -scheme AeonCore -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
 Перед тем как сказать «готово», соберите приложение без предупреждений в своих файлах и
@@ -53,7 +60,7 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
 ## Чего не делать
 
 - Не меняйте `DEVELOPMENT_TEAM` и `PRODUCT_BUNDLE_IDENTIFIER` в `project.pbxproj`: это
-  подпись владельца.
+  подпись владельца, а bundle id — ещё и сопряжения, кэш и пуши на телефоне.
 - Не запускайте настоящий Claude ради проверки: это тратит лимиты владельца и пишет в его
   сессии. Для протокола и демона есть `scripts/fake-claude.py`.
 - Не нажимайте «Стоп» и не пишите в чужие сессии в симуляторе: приложение там подключено к
@@ -64,22 +71,26 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
 ## Как изменения доходят до работающей установки
 
 - `scripts/build-app.sh` собирает только `dist/Aeon.app`. Работает копия в
-  `/Applications/Aeon.app`: демон `cc-remoted serve --exit-with-stdin` — её дочерний
+  `/Applications/Aeon.app`: демон `aeond serve --exit-with-stdin` — её дочерний
   процесс. Изменение демона действует, только когда копию из `dist` положили в
   `/Applications` и перезапустили приложение.
-- Картинка в строке меню — шаблон `mac/Resources/cc-remoteTemplate.png` (и `@2x`): строка меню
+- Картинка в строке меню — шаблон `mac/Resources/aeonTemplate.png` (и `@2x`): строка меню
   красит его альфу сама, белым или чёрным. `build-app.sh` кладёт его в `Contents/Resources`, приложение
   берёт по имени и дорисовывает состояние: тусклый шлем — демон остановлен, точка — телефон
   подключён, при ошибке вместо шлема треугольник.
 - `osascript -e 'quit app "Aeon"'` его не закрывает; закрывает `kill -TERM` процесса
-  `CCRemoteMenu`, демон уходит вместе с ним. Потом `open "/Applications/Aeon.app"`.
+  `AeonMenu`, демон уходит вместе с ним. Потом `open "/Applications/Aeon.app"`.
 - Перед перезапуском проверьте, что у демона нет дочерних `claude`: запуски, начатые с
   телефона, оборвутся. Проверить, что работает новый демон, — по времени старта в `ps`.
-- Мод читается прямо из `plugin/` (так он установлен через marketplace в корне репозитория).
-  Правка мода действует в сессиях, открытых на Mac после неё.
+- Мод `aeon` ставится из маркетплейса-папки в корне репозитория и читается прямо из `plugin/`
+  (`claude plugin update aeon@aeon` так и отвечает: «read from its folder»). Правка мода действует
+  в сессиях, запущенных после неё, или после `/reload-plugins`. Сессия, в которой хоть раз
+  загружался скилл plugin-authoring, подключает ещё `~/.claude/dev-mods/<id сессии>/`, и мод с
+  тем же именем оттуда перекрывает установленный — только в ней. Какой мод говорит с демоном,
+  видно по журналу: «desktop session opened … compacts=false» — мод старше 0.2.0.
 - Linux-сервер (`scripts/install-linux.sh`): копия репозитория на сервере, сборка там же
   (`nice`, на сервере работает и другое), бинарники в `/usr/local/bin`, служба systemd
-  `cc-remoted`. Обновить — снова прислать файлы и запустить скрипт: он пересобирает и
+  `aeond`. Обновить — снова прислать файлы и запустить скрипт: он пересобирает и
   перезапускает службу. Платформу демон сообщает в ссылке подключения (`os` в `pair_uri`),
   телефон хранит её в `PairedHost.os`: нет поля — Mac. В текстах приложения сервер зовётся своим
   именем (`PairedHost.word`, «нет связи с Annex»), демон — `HERE` («на Mac» / «на сервере»).
@@ -89,7 +100,7 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
   (`ClaudeInventory`: проекты с git remote и файлами памяти, скиллы, моды с источником
   маркетплейса, `settings.json` без ключей модов), читает и пишет файлы (`daemon/src/claude_files.rs`,
   только `projects/<ключ>/memory/<файл>` и `skills/<имя>/…`, не `synced`) и ставит моды через
-  `claude plugin`. План — `ClaudeSyncPlan` в `CCRemoteCore` (с тестами), экран —
+  `claude plugin`. План — `ClaudeSyncPlan` в `AeonCore` (с тестами), экран —
   `Settings/ClaudeSyncScreen.swift`, выбор для пары — `ClaudeSyncSetup`. Папку проекта демон берёт
   из транскриптов: `cwd`, совпадающий с ключом папки (сессия могла начаться в другой папке и
   перейти), а remote — из `.git/config` сам, без git; последний известный — в
@@ -98,7 +109,7 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
 - Приложение на телефоне хранит строки транскриптов в SQLite (`Shared/LocalStore.swift`).
   Если демон начинает отдавать строки иначе, поднимите `linesFormat`: кэш сбросится один раз.
 
-Логи: демон — `~/Library/Logs/cc-remoted.log`, десктопный Claude — `~/Library/Logs/Claude/main.log`.
+Логи: демон — `~/Library/Logs/aeond.log`, десктопный Claude — `~/Library/Logs/Claude/main.log`.
 
 ## Что важно знать о Claude на Mac
 
@@ -119,9 +130,30 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
 - Заполненность контекста телефон считает по `usage` последнего ответа в транскрипте, а
   размер окна в транскрипте не записан (модель с окном 1 млн называется так же). Его и
   разбивку, как в `/context`, присылает мод (`/v1/context` после каждого хода). «Сжать
-  контекст» — `$.session.compact()` в моде, только между ходами. Мод из сессии, открытой до
-  обновления, команду `compact` не знает, поэтому телефон показывает кнопку, только когда мод
-  уже прислал контекст.
+  контекст» — `$.session.compact()` в моде, только между ходами; набранный с телефона `/compact`
+  мод ведёт туда же (через `$.command.run` он не запускался). Мод из сессии, открытой до
+  обновления, команду `compact` не знает: кнопку телефон показывает по `compacts` в состоянии
+  сессии — демон ставит его, когда мод говорит `compacts: true` в опросе или прислал контекст
+  (контекст и сжатие пришли в мод одним коммитом). `wait_ms` в опросе был с первой версии мода и
+  ничего не значит: первый мод принимает `compact` за «Стоп». Иначе в панели вместо кнопки подсказка.
+- Режим, модель и усилие сессии на Mac — у десктопа: он запускает процесс с `--model`,
+  `--effort`, `--permission-mode` и меняет их своим каналом, куда у нас хода нет. Мод читает их у
+  десктопа (`$.mcp.call('ccd_session_mgmt', 'get_session', {session_id: 'self'})`, в терминале —
+  только `$.session.model()`) и шлёт в `/v1/settings` после опроса, хода, смены модели на Mac и
+  каждого опроса, пока телефон смотрит; демон отвечает `known: false`, пока не видел опроса сессии,
+  и мод повторяет. Режим телефон меняет тем же инструментом десктопа
+  (`set_session_permission_mode`), а он из самой сессии пускает только вниз (`plan` < `default` <
+  `acceptEdits` < `auto` < `bypassPermissions`); выше — только карточкой на Mac, поэтому в меню
+  телефона такие пункты выключены. Вверх можно ответом на разрешение: «Разрешить все правки» —
+  `setMode acceptEdits` в `updated_permissions`, как «Yes, allow all edits» в Claude Code; десктоп
+  следит за режимом, который сообщает процесс (`system/status`), и переключает своё меню сам.
+  Модель и усилие себе сессия у десктопа сменить не может (`set_session_model` отказывает «self»),
+  поэтому мод подменяет их в каждом запросе главного цикла (`turn.step`), хранит выбор телефона в
+  `$.state` (`plugin/types/index.d.ts`), а над полем на Mac рисует «📱 С телефона: …» с кнопкой
+  «Как в меню». Меню десктопа при этом показывает своё, а новый процесс (Claude перезапустился)
+  подмену теряет. Модель с окном меньше нынешнего контекста запрос не примет: телефон это пока не
+  проверяет. Старый мод любую незнакомую команду принимает за «Стоп», поэтому демон шлёт `override`
+  и `set_mode` только сессиям, чей мод прислал настройки; новый мод незнакомое пропускает.
 - Разбивку для любой сессии, и без мода, даёт демон: системный промпт и инструменты своих
   запросов Claude Code пишет в транскрипт (`api-request-shape`, в начале и после каждого
   изменения), индекс помнит последнюю такую строку, а демон после бэклога присылает её размер
@@ -162,8 +194,8 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
   Подпись — ключ
   `AuthKey_<key id>.p8` в домашней папке демона (ES256 через `ring`), команда и bundle id —
   из запроса телефона. Ключ — секрет владельца: в репозиторий не класть, не читать.
-  Приложению нужно право `aps-environment` (`CCRemote.entitlements`) и профиль с пушами для
-  `tech.annexflow.ccremote`; без аккаунта в Xcode `-allowProvisioningUpdates` его не создаст.
+  Приложению нужно право `aps-environment` (`Aeon.entitlements`) и профиль с пушами для
+  `tech.annexflow.aeon`; без аккаунта в Xcode `-allowProvisioningUpdates` его не создаст.
 - Slash-команды для меню в поле ввода перечисляет сам Claude Code: мод шлёт `$.command.list()`
   (`/v1/commands`) при старте сессии и после хода, если список изменился, а запуски демона —
   ответом на `initialize` и `commands_changed`. Демон хранит последний список каждой папки в
@@ -208,7 +240,7 @@ cd ios/CCRemote && xcodebuild -project CCRemote.xcodeproj -scheme CCRemote -dest
   не пересоздаёт чат. Своё сообщение — `.custom(...)` с `Hashable`-значением, высота считается
   один раз на значение. Всё, что меняет высоту строки, должно быть в этом значении. Места под последней
   строкой у SDK нет: живое состояние Claude — последнее сообщение (`LiveStatus`).
-- Макеты — в артефакте Claude Design «CC Remote», страница «Редизайн»
+- Макеты — в артефакте Claude Design «CC Remote» (так он называется до сих пор), страница «Редизайн»
   (https://claude.ai/code/artifact/867bf919-ed13-42c0-b548-19c7ee8de14b). Цвета — в
   `Design/Palette.swift`, названия совпадают с CSS-переменными макета (`--ink2` →
   `inkSecondary`, `--surfaceHi` → `surfaceRaised`).

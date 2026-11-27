@@ -7,9 +7,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>Aeon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.ccremote.menubar</string>
+	<string>tech.annexflow.aeon.mac</string>
 	<key>CFBundleExecutable</key>
-	<string>CCRemoteMenu</string>
+	<string>AeonMenu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

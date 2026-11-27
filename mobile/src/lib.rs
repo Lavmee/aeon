@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use cc_remote_proto::{ALPN, FrameReader};
+use aeon_proto::{ALPN, FrameReader};
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointId, SecretKey};
 use tokio::runtime::Runtime;
@@ -23,7 +23,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 static RT: LazyLock<Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .thread_name("cc-remote")
+        .thread_name("aeon")
         .enable_all()
         .build()
         .expect("tokio runtime")
@@ -144,7 +144,7 @@ impl RemoteClient {
         let endpoint = self.endpoint().await?;
         let conn = tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(host, ALPN))
             .await
-            .map_err(|_| fail("the Mac did not answer (is cc-remoted running?)"))?
+            .map_err(|_| fail("the Mac did not answer (is aeond running?)"))?
             .map_err(|e| CoreError::Failed(format!("could not connect: {e}")))?;
         *conn_slot = Some(conn.clone());
         Ok(conn)

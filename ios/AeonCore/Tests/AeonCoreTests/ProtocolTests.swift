@@ -1,0 +1,258 @@
+import Foundation
+import Testing
+@testable import AeonCore
+
+struct ProtocolTests {
+    @Test func encodesRequestsLikeTheRustSide() throws {
+        let json = String(decoding: try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50)), as: UTF8.self)
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(object["type"] as? String == "subscribe")
+        #expect(object["session_id"] as? String == "s")
+        #expect(object["tail"] as? Int == 50)
+        #expect(object["from_line"] == nil)
+
+        let run = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", permissionMode: .acceptEdits)))
+        let runObject = try #require(try JSONSerialization.jsonObject(with: run) as? [String: Any])
+        #expect(runObject["permission_mode"] as? String == "acceptEdits")
+        #expect(runObject["thinking"] == nil)
+
+        let thinking = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", thinking: false)))
+        let thinkingObject = try #require(try JSONSerialization.jsonObject(with: thinking) as? [String: Any])
+        #expect(thinkingObject["thinking"] as? Bool == false)
+    }
+
+    @Test func decodesResponses() throws {
+        let frames = [
+            #"{"type":"caught_up","next_line":12}"#,
+            #"{"type":"permission_request","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":null,"description":"List"}"#,
+            #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":"/Users/x/app","title":null,"last_prompt":"fix it","git_branch":"main","entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":true}]}"#,
+            #"{"type":"something_new"}"#,
+            #"{"type":"sessions_changed","sessions":[{"id":"b","project":"-x","cwd":null,"title":"Сборка","last_prompt":null,"git_branch":null,"entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":false,"last_error":"rate_limit","pinned":2}]}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .caughtUp(12, nil) = decoded[0] else { Issue.record("caught_up"); return }
+        guard case .permissionRequest(let request) = decoded[1] else { Issue.record("permission"); return }
+        #expect(request.input["command"]?.string == "ls")
+        guard case .sessions(let sessions, false) = decoded[2] else { Issue.record("sessions"); return }
+        #expect(sessions[0].displayTitle == "fix it")
+        #expect(sessions[0].folderName == "app")
+        #expect(sessions[0].lastError == nil)
+        #expect(!sessions[0].isPinned)
+        guard case .unknown("something_new") = decoded[3] else { Issue.record("unknown"); return }
+        guard case .sessionsChanged(let changed, _) = decoded[4] else { Issue.record("sessions_changed"); return }
+        #expect(changed[0].lastError == "rate_limit")
+        #expect(changed[0].isPinned && changed[0].pinned == 2)
+    }
+
+    @Test func speaksTheDesktopBridge() throws {
+        let request = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(requestId: "r", decision: .ask, message: nil)))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "desktop")
+        let action = try #require(object["action"] as? [String: Any])
+        #expect(action["type"] as? String == "decide")
+        #expect(action["request_id"] as? String == "r")
+        #expect(action["decision"] as? String == "ask")
+        #expect(action["updated_input"] == nil, "older daemons are sent what they knew")
+
+        // An answer to Claude's questions, and the mode a plan goes on in.
+        let answered = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(
+            requestId: "r", decision: .allow, message: nil,
+            updatedInput: .object(["answers": .object(["Где?": .string("На iPhone")])]),
+            updatedPermissions: .array([.object(["type": .string("setMode"), "mode": .string("acceptEdits"), "destination": .string("session")])])
+        )))
+        let answeredAction = try #require((try JSONSerialization.jsonObject(with: answered) as? [String: Any])?["action"] as? [String: Any])
+        #expect((answeredAction["updated_input"] as? [String: Any])?["answers"] as? [String: String] == ["Где?": "На iPhone"])
+        #expect(((answeredAction["updated_permissions"] as? [[String: Any]])?.first)?["mode"] as? String == "acceptEdits")
+
+        let frames = [
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#,
+            #"{"type":"desktop_state","open":false,"busy":false,"surface":null}"#,
+            #"{"type":"permission_resolved","request_id":"desktop-3"}"#,
+            #"{"type":"done"}"#,
+            #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":2,"running":false,"desktop":{"surface":"terminal","busy":false}}]}"#,
+            #"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .desktopState(let open) = decoded[0], open == DesktopPresence(surface: "desktop", busy: true) else { Issue.record("open"); return }
+        guard case .desktopState(nil) = decoded[1] else { Issue.record("closed"); return }
+        guard case .permissionResolved("desktop-3") = decoded[2] else { Issue.record("resolved"); return }
+        guard case .done = decoded[3] else { Issue.record("done"); return }
+        guard case .sessions(let sessions, _) = decoded[4] else { Issue.record("sessions"); return }
+        #expect(sessions[0].desktop?.surface == "terminal")
+        // A mod that compacts for a phone says so; without the field, one that doesn't.
+        #expect(sessions[0].desktop?.compacts == false)
+        guard case .desktopState(let compacting) = decoded[5], compacting?.compacts == true else { Issue.record("compacts"); return }
+    }
+
+    @Test func modeAndModelGoAndComeAsTheRustSideSpellsThem() throws {
+        func action(_ action: DesktopAction) throws -> [String: Any] {
+            let data = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: action))
+            return try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["action"] as? [String: Any])
+        }
+        let mode = try action(.setMode("plan"))
+        #expect(mode["type"] as? String == "set_mode" && mode["mode"] as? String == "plan")
+        let over = try action(.override(model: "sonnet", effort: "low", title: "Sonnet"))
+        #expect(over["type"] as? String == "override" && over["model"] as? String == "sonnet" && over["effort"] as? String == "low")
+        let off = try action(.override(model: nil, effort: nil, title: nil))
+        #expect(off["model"] == nil && off["effort"] == nil)
+
+        // What the Rust side sends, as its test has it.
+        let frames = [
+            #"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true}}"#,
+            #"{"type":"desktop_refused","error":"no"}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .desktopState(let open) = decoded[0], let settings = open?.settings else { Issue.record("settings"); return }
+        #expect(settings == DesktopSettings(mode: "auto", model: "claude-opus-5-5", effort: "xhigh", overrideModel: "sonnet", setsMode: true))
+        #expect(settings.isOverridden)
+        guard case .desktopRefused("no") = decoded[1] else { Issue.record("refused"); return }
+    }
+
+    @Test func tellsAndCompactsTheContext() throws {
+        let compact = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .compact))
+        let object = try #require(JSONSerialization.jsonObject(with: compact) as? [String: Any])
+        #expect((object["action"] as? [String: Any])?["type"] as? String == "compact")
+
+        let frames = [
+            #"{"type":"context","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#,
+            #"{"type":"context","window":1000000}"#,
+            #"{"type":"compacted","error":"Claude is working"}"#,
+            #"{"type":"compacted"}"#,
+            #"{"type":"context_base","system":12083,"tools":44562}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .context(let full) = decoded[0] else { Issue.record("full"); return }
+        #expect(full == ContextUsage(tokens: 124_000, window: 200_000, parts: ContextParts(system: 3000, tools: 15_000, messages: 106_000)))
+        guard case .context(let fresh) = decoded[1] else { Issue.record("fresh"); return }
+        #expect(fresh.tokens == nil && fresh.parts == nil && fresh.window == 1_000_000)
+        guard case .compacted(let error) = decoded[2] else { Issue.record("refused"); return }
+        #expect(error == "Claude is working")
+        guard case .compacted(nil) = decoded[3] else { Issue.record("compacted"); return }
+        guard case .contextBase(let base) = decoded[4] else { Issue.record("base"); return }
+        #expect(base == ContextBase(system: 12_083, tools: 44_562))
+    }
+
+    @Test func uploadsFiles() throws {
+        let request = try JSONEncoder().encode(Request.upload(name: "a.png", data: Data([0, 1, 2])))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "upload")
+        #expect(object["name"] as? String == "a.png")
+        #expect(object["data"] as? String == "AAEC")
+        let reply = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"uploaded","path":"/u/a.png"}"#.utf8))
+        guard case .uploaded("/u/a.png") = reply else { Issue.record("uploaded"); return }
+    }
+
+    @Test func listsSlashCommands() throws {
+        let request = try JSONEncoder().encode(Request.listCommands(cwd: "/Users/me/app"))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "list_commands")
+        #expect(object["cwd"] as? String == "/Users/me/app")
+        let frame = #"{"type":"commands","commands":[{"name":"compact","description":"Clear history"},{"name":"review","description":"Review a PR","argument_hint":"<pr>"}]}"#
+        guard case .commands(let commands) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("commands"); return
+        }
+        #expect(commands == [
+            SlashCommand(name: "compact", description: "Clear history"),
+            SlashCommand(name: "review", description: "Review a PR", argumentHint: "<pr>"),
+        ])
+    }
+
+    @Test func listsModels() throws {
+        let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels)) as? [String: Any])
+        #expect(request["type"] as? String == "list_models")
+        let frame = #"{"type":"models","models":[{"value":"default","display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","display_name":"Opus 4.6"}]}"#
+        guard case .models(let models) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("models"); return
+        }
+        #expect(models == [
+            ModelOption(value: "default", displayName: "Default (recommended)", description: "Opus 5.5", resolvedModel: "claude-opus-5-5",
+                        effortLevels: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", fastMode: true),
+            ModelOption(value: "claude-opus-4-6", displayName: "Opus 4.6"),
+        ])
+        let run = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.run(RunRequest(sessionId: "s", prompt: "p", model: "opus", effort: "xhigh", fast: true)))) as? [String: Any])
+        #expect(run["effort"] as? String == "xhigh")
+        #expect(run["fast"] as? Bool == true)
+        let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.run(RunRequest(sessionId: "s", prompt: "p")))) as? [String: Any])
+        #expect(plain["effort"] == nil && plain["fast"] == nil)
+        #expect(models[0].isDefault)
+        // Kept by the app as the Mac sent it.
+        let kept = try JSONDecoder().decode([ModelOption].self, from: JSONEncoder().encode(models))
+        #expect(kept == models)
+    }
+
+    @Test func setsPush() throws {
+        let target = PushTarget(token: "ab12", topic: "tech.app", team: "TEAM", sandbox: true, finished: true)
+        let on = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(target))) as? [String: Any])
+        #expect(on["type"] as? String == "set_push")
+        let sent = try #require(on["target"] as? [String: Any])
+        #expect(sent["token"] as? String == "ab12")
+        #expect(sent["team"] as? String == "TEAM")
+        #expect(sent["sandbox"] as? Bool == true)
+        #expect(sent["finished"] as? Bool == true)
+        let off = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(nil))) as? [String: Any])
+        #expect(off["type"] as? String == "set_push")
+        #expect(off["target"] == nil)
+        let test = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.testPush)) as? [String: Any])
+        #expect(test["type"] as? String == "test_push")
+    }
+
+    @Test func asksForPictures() throws {
+        let line = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.image(.line(sessionId: "s", line: 42, index: 1)))) as? [String: Any])
+        #expect(line["type"] as? String == "image")
+        let source = try #require(line["source"] as? [String: Any])
+        #expect(source["kind"] as? String == "line")
+        #expect(source["session_id"] as? String == "s")
+        #expect(source["line"] as? Int == 42)
+        #expect(source["index"] as? Int == 1)
+        let upload = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            Request.image(.upload(path: "/u/a.jpg")))) as? [String: Any])
+        #expect((upload["source"] as? [String: Any])?["path"] as? String == "/u/a.jpg")
+
+        let reply = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"image","media_type":"image/png","data":"AAEC"}"#.utf8))
+        guard case .image(let mediaType, let data) = reply else { Issue.record("image"); return }
+        #expect(mediaType == "image/png")
+        #expect(data == Data([0, 1, 2]))
+    }
+
+    @Test func readsEntriesStraightFromTheFrame() throws {
+        let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
+        guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }
+        #expect(line == 4021)
+        #expect(entry["type"]?.string == "user")
+        #expect(entry["isMeta"]?.bool == false)
+        #expect(entry["n"]?.number == 1.5)
+        #expect(entry["message"]?["content"]?.string == "a/b \"q\"")
+        #expect(try JSONValue(json: raw) == entry)
+        // Anything else goes to the decoder.
+        #expect(Response.entry(fromFrame: Data(#"{"type":"caught_up","next_line":1}"#.utf8)) == nil)
+
+        let page = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"sessions_changed","sessions":[],"removed":["x"]}"#.utf8))
+        guard case .sessionsChanged([], let removed) = page, removed == ["x"] else { Issue.record("changed"); return }
+        let limits = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"limits","windows":[{"kind":"five_hour","used_percent":14.0,"resets_at_ms":1795619400000},{"kind":"seven_day","used_percent":27.5}],"observed_at_ms":1}"#.utf8))
+        guard case .limits(let reading) = limits else { Issue.record("limits"); return }
+        #expect(reading.session?.usedPercent == 14)
+        #expect(reading.week?.resetsAt == nil)
+        let end = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"history_end","from_line":0}"#.utf8))
+        guard case .historyEnd(0) = end else { Issue.record("history_end"); return }
+        let history = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.history(sessionId: "s", beforeLine: 9, limit: 5))) as? [String: Any]
+        #expect(history?["type"] as? String == "history")
+        #expect(history?["before_line"] as? Int == 9)
+    }
+
+    @Test func parsesPairingLinks() {
+        let id = String(repeating: "ab", count: 32)
+        let link = PairingLink("aeon://pair?id=\(id)&token=tok&name=Sam%27s%20Mac")
+        #expect(link?.hostId == id)
+        #expect(link?.token == "tok")
+        #expect(link?.hostName == "Sam's Mac")
+        // From a daemon older than the field: it ran on a Mac.
+        #expect(link?.os == nil && link?.isMac == true)
+        let server = PairingLink("aeon://pair?id=\(id)&token=tok&name=Annex&os=linux")
+        #expect(server?.os == "linux" && server?.isMac == false)
+        #expect(PairingLink("https://example.com") == nil)
+        #expect(PairingLink("aeon://pair?id=short&token=t") == nil)
+    }
+}

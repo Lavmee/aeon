@@ -28,6 +28,82 @@ dependencies = [
 ]
 
 [[package]]
+name = "aeon"
+version = "0.1.0"
+dependencies = [
+ "aeon-proto",
+ "anyhow",
+ "clap",
+ "data-encoding",
+ "dirs",
+ "futures-util",
+ "iroh",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "aeon-mobile"
+version = "0.1.0"
+dependencies = [
+ "aeon-proto",
+ "anyhow",
+ "data-encoding",
+ "iroh",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uniffi",
+]
+
+[[package]]
+name = "aeon-proto"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "aeond"
+version = "0.1.0"
+dependencies = [
+ "aeon-proto",
+ "anyhow",
+ "bytes",
+ "clap",
+ "data-encoding",
+ "dirs",
+ "futures-util",
+ "gethostname",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iroh",
+ "iroh-mdns-address-lookup",
+ "memchr",
+ "notify",
+ "qrcode",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -363,82 +439,6 @@ checksum = "02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69"
 dependencies = [
  "find-msvc-tools",
  "shlex",
-]
-
-[[package]]
-name = "cc-remote"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cc-remote-proto",
- "clap",
- "data-encoding",
- "dirs",
- "futures-util",
- "iroh",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "cc-remote-mobile"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cc-remote-proto",
- "data-encoding",
- "iroh",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "uniffi",
-]
-
-[[package]]
-name = "cc-remote-proto"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "futures-util",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "cc-remoted"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytes",
- "cc-remote-proto",
- "clap",
- "data-encoding",
- "dirs",
- "futures-util",
- "gethostname",
- "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
- "iroh",
- "iroh-mdns-address-lookup",
- "memchr",
- "notify",
- "qrcode",
- "reqwest",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

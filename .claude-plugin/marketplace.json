@@ -1,9 +1,9 @@
 {
-  "name": "cc-remote",
+  "name": "aeon",
   "owner": { "name": "Aeon" },
   "plugins": [
     {
-      "name": "cc-remote",
+      "name": "aeon",
       "source": "./plugin",
       "description": "Lets the Aeon iPhone app reach Claude Code sessions open on this Mac."
     }

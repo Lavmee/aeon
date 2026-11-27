@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{ClaudeEntry, ClaudeFile, ClaudeInventory, ClaudePlugin, ClaudeProject, PluginInstall, PluginResult, PluginSource};
+use aeon_proto::{ClaudeEntry, ClaudeFile, ClaudeInventory, ClaudePlugin, ClaudeProject, PluginInstall, PluginResult, PluginSource};
 use data_encoding::BASE64;
 use serde_json::{Map, Value};
 
@@ -391,14 +391,14 @@ mod tests {
 
     #[test]
     fn remotes_are_told_apart_by_host_and_path() {
-        for url in ["git@github.com:Lavmee/cc-remote.git", "https://github.com/Lavmee/cc-remote", "ssh://git@GitHub.com:22/Lavmee/cc-remote.git/"] {
-            assert_eq!(normalize_remote(url).as_deref(), Some("github.com/Lavmee/cc-remote"), "{url}");
+        for url in ["git@github.com:Lavmee/aeon.git", "https://github.com/Lavmee/aeon", "ssh://git@GitHub.com:22/Lavmee/aeon.git/"] {
+            assert_eq!(normalize_remote(url).as_deref(), Some("github.com/Lavmee/aeon"), "{url}");
         }
         assert_eq!(normalize_remote("/srv/git/repo.git"), None);
         assert_eq!(normalize_remote("../other"), None);
         let config = "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://x.org/a/b\n[remote \"origin\"]\n\turl = git@github.com:o/r.git\n";
         assert_eq!(origin_url(config).as_deref(), Some("git@github.com:o/r.git"));
-        assert_eq!(sanitize("/Users/sam/GitHub/cc-remote"), "-Users-sam-GitHub-cc-remote");
+        assert_eq!(sanitize("/Users/sam/GitHub/aeon"), "-Users-sam-GitHub-aeon");
     }
 
     #[test]

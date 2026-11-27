@@ -1,0 +1,344 @@
+import AeonCore
+import SwiftUI
+
+/// The list of sessions: which Mac, search, the sessions that need you, those that work now, and
+/// those of each folder, a page at a time; at the bottom a new session, the limit when it is near,
+/// and the settings. In a navigation stack of the drawer's, or in the iPad's sidebar.
+///
+/// While it is on screen and the app is in front, the Mac sends each change of the list; out of
+/// sight it asks for nothing.
+struct SessionListMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    let current: OpenChat
+    let open: (OpenChat) -> Void
+    /// The list can be seen: the drawer is open, or it is the iPad's sidebar.
+    var isVisible = true
+    @State private var isSearching = false
+    @State private var showsSettings = false
+    @State private var isAddingMac = false
+
+    /// What the list watches: it starts over when any of it changes.
+    private struct Watch: Equatable {
+        let visible: Bool
+        let host: String?
+    }
+
+    var body: some View {
+        // Worked out once per drawing, not per row and per comparison.
+        let attention = Dictionary(model.sessions.map { ($0.id, model.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        List {
+            hostRow
+            if case .failed(let message) = model.connection {
+                OfflineNotice(message: model.isUnreachable ? nil : message)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            // A pinned session stays where the desktop app's sidebar has it, its mark saying what
+            // it waits for or does, rather than moving up and back as it works.
+            let waiting = model.sessions.filter { !$0.isPinned && attention[$0.id] == .waiting }
+            let running = model.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
+            let pinned = model.sessions.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+            // Sections' own headers stand far apart and stick; these are rows, close to theirs.
+            if !waiting.isEmpty {
+                header("Нужно решение")
+                ForEach(waiting) { session in
+                    row(session, attention: .waiting, showsFolder: true)
+                }
+            }
+            if !running.isEmpty {
+                header("Работают")
+                ForEach(running) { session in
+                    row(session, attention: .running, showsFolder: true)
+                }
+            }
+            if !pinned.isEmpty {
+                header("Закреплённые")
+                ForEach(pinned) { session in
+                    row(session, attention: attention[session.id] ?? .none, showsFolder: true)
+                }
+            }
+            ForEach(model.groups) { group in
+                // A session that needs you, runs or is pinned is in its section above, not twice.
+                let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
+                if !resting.isEmpty {
+                    header(group.name)
+                    ForEach(resting) { session in
+                        row(session, attention: .none)
+                    }
+                }
+            }
+            if model.hasMoreSessions {
+                // Seen when the end comes into view: the next page is asked for then.
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .task(id: model.sessions.count) { await model.loadMoreSessions() }
+            }
+        }
+        .listStyle(.plain)
+        // iOS 26 makes a row at least 52 points; the drawer's are 44, two apart, as designed.
+        .environment(\.defaultMinListRowHeight, 0)
+        .tint(.primary)
+        .overlay {
+            if model.sessions.isEmpty {
+                if model.connection == .connecting {
+                    ProgressView("Подключение к \(model.host?.word ?? "Mac")…")
+                } else if model.connection == .connected {
+                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac") { open(.new(folder: nil)) }
+                }
+            }
+        }
+        .refreshable {
+            await model.refresh()
+        }
+        .navigationTitle("Сессии")
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Поиск", systemImage: "magnifyingglass") { isSearching = true }
+            }
+            // With no sessions yet the list itself offers the first.
+            if !(model.sessions.isEmpty && model.connection == .connected) {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        open(.new(folder: nil))
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.pencil")
+                            Text("Новая")
+                                .fontWeight(.medium)
+                        }
+                    }
+                    // Claude starts on the Mac: without it there is nothing to start.
+                    .disabled(isOffline)
+                }
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            // The limit shows here only near its end; the settings have it always.
+            if let near = model.limits.flatMap(LimitWindow.nearest) {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        showsSettings = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            LimitRing(fraction: near.usedPercent / 100, color: LimitWindow.color(near.usedPercent))
+                            Text("\(Int(near.usedPercent.rounded()))%")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(near.usedPercent >= 95 ? Color.dangerInk : Color.waitingInk)
+                                .monospacedDigit()
+                        }
+                    }
+                    .accessibilityLabel(LimitWindow.spoken(near.kind == "seven_day" ? "Лимит недели" : "Лимит на 5 часов", near, now: .now))
+                }
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+            }
+            ToolbarItem(placement: .bottomBar) {
+                Button("Настройки", systemImage: "gearshape") { showsSettings = true }
+            }
+        }
+        .fullScreenCover(isPresented: $isSearching) {
+            SessionSearchScreen()
+        }
+        .fullScreenCover(isPresented: $showsSettings) {
+            SettingsView()
+        }
+        .sheet(isPresented: $isAddingMac) {
+            NavigationStack {
+                PairingView { isAddingMac = false }
+                    .toolbar {
+                        Button(role: .close) { isAddingMac = false }
+                    }
+            }
+        }
+        .task(id: Watch(visible: isVisible && scenePhase == .active, host: model.currentHostId)) {
+            guard isVisible, scenePhase == .active else { return }
+            await model.watchSessions()
+        }
+    }
+
+    /// Which Mac's sessions these are, and the others to switch to: a chip with a dot for the link.
+    private var hostRow: some View {
+        Menu {
+            Picker("Компьютер", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
+                ForEach(model.hosts) { host in
+                    Label(host.name, systemImage: host.isMac ? "laptopcomputer" : "server.rack").tag(host.id)
+                }
+            }
+            Button("Подключить ещё Mac или сервер", systemImage: "plus") { isAddingMac = true }
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(model.connection == .connected ? Color.success : model.connection == .connecting ? Color.waiting : Color.inkSecondary)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(model.host?.name ?? "Mac")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.inkSecondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(.fillMuted, in: .capsule)
+            .contentShape(.capsule)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Сменить или добавить Mac или сервер")
+    }
+
+    private var isOffline: Bool {
+        if case .failed = model.connection { return true }
+        return false
+    }
+
+    private var connectionWord: String {
+        switch model.connection {
+        case .connected: "на связи"
+        case .connecting: "подключение"
+        case .idle, .failed: "нет связи"
+        }
+    }
+
+    private func row(_ session: SessionInfo, attention: SessionAttention, showsFolder: Bool = false) -> some View {
+        Button {
+            if let hostId = model.currentHostId {
+                open(.session(SessionRoute(session, hostId: hostId)))
+            }
+        } label: {
+            SessionRow(session: session, isCompact: true, attention: attention, showsFolder: showsFolder, animates: isVisible,
+                       isLive: model.connection == .connected,
+                       activity: attention == .running ? model.activity(for: session) : nil,
+                       unsent: model.unsent(for: session), ranWhenLost: model.ranWhenLost(session))
+        }
+        // 44 points a row, 2 between them: the highlight leaves a point above and below.
+        .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+        .listRowSeparator(.hidden)
+        // The others clear: in the iPad's sidebar a row's own white would show on its glass.
+        .listRowBackground(Self.highlight.opacity(session.id == current.sessionId ? 1 : 0))
+    }
+
+    /// A section's name over its sessions, on one line: the narrow drawer has no room for more.
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.inkSecondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 2, trailing: 20))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Behind the open session: a rounded gray, as in NewChat's list.
+    private static var highlight: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(.fillMuted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 1)
+    }
+}
+
+/// Over the list while the Mac is away: that, how old the list is, and a try again now.
+private struct OfflineNotice: View {
+    @Environment(AppModel.self) private var model
+    /// Why, when it is not the Mac being out of reach: it forgot this iPhone, say.
+    let message: String?
+    @State private var isRetrying = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isRetrying ? "Подключаюсь…" : "Нет связи с \(model.host?.word ?? "Mac")")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.waitingInk)
+                Text(message ?? listAge)
+                    .font(.footnote)
+                    .foregroundStyle(.inkSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if isRetrying {
+                WorkingDot(size: 11, column: 44, label: "Подключаюсь")
+                    .frame(height: 44)
+            } else {
+                Button("Повторить") {
+                    isRetrying = true
+                    Task {
+                        await model.refresh()
+                        isRetrying = false
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.accent)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 10)
+        .background(.waitingSoft, in: .rect(cornerRadius: 16, style: .continuous))
+        .animation(.smooth(duration: 0.25), value: isRetrying)
+    }
+
+    /// `Список от 16:05`, or of the day when older.
+    private var listAge: String {
+        guard let date = model.lastRefreshAt else { return "Показан сохранённый список" }
+        let when = Calendar.current.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.day().month(.abbreviated))
+        return "Список от \(when)"
+    }
+}
+
+/// A Mac or a server with no sessions yet: where they will come from, and the first to start.
+private struct NoSessions: View {
+    let hostName: String
+    let hostWord: String
+    let start: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "apple.terminal")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(.inkSecondary)
+                .frame(width: 64, height: 64)
+                .background(.surface, in: .rect(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Пока нет сессий")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.ink)
+                .padding(.top, 20)
+            Text("Здесь будут сессии с \(hostName): начатые с iPhone и открытые в терминале на \(hostWord).")
+                .font(.subheadline)
+                .foregroundStyle(.inkSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
+            Button(action: start) {
+                Label("Начать сессию", systemImage: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .frame(height: 44)
+                    .background(.accentFill, in: .capsule)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 22)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 360)
+    }
+}

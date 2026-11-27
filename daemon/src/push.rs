@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::PushTarget;
+use aeon_proto::PushTarget;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -531,9 +531,9 @@ mod tests {
 
     #[test]
     fn the_payload_opens_the_session() {
-        let alert = Alert { title: "cc-remote".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
+        let alert = Alert { title: "aeon".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
         let p = payload("host1", &alert);
-        assert_eq!(p["aps"]["alert"]["title"], "cc-remote");
+        assert_eq!(p["aps"]["alert"]["title"], "aeon");
         assert_eq!(p["aps"]["thread-id"], "abc");
         assert_eq!(p["host"], "host1");
         assert_eq!(p["session"], "abc");

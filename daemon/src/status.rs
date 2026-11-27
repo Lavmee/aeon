@@ -25,7 +25,7 @@ struct Status {
     pairing_open: bool,
     devices: Vec<DeviceStatus>,
     running: Vec<RunStatus>,
-    /// Sessions open in Claude Code on this Mac with the cc-remote mod loaded.
+    /// Sessions open in Claude Code on this Mac with the aeon mod loaded.
     desktop: Vec<DesktopStatus>,
     updated_at_ms: u64,
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Stand-in for the Claude Code CLI in stream-json mode, for testing cc-remoted
+"""Stand-in for the Claude Code CLI in stream-json mode, for testing aeond
 and the apps without spending tokens. For every user message it asks permission
 to run a Bash command, then reports whether it was allowed. Exits when stdin closes.
 

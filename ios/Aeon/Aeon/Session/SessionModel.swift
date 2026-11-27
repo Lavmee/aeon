@@ -1,0 +1,1317 @@
+import AeonCore
+import ForeskoChatSDK
+import Foundation
+import Observation
+
+/// One session's chat: what the phone kept of its transcript, shown at once, then the transcript
+/// followed live from the Mac, plus the run this phone started and the permission prompts it
+/// raised. Messages written while the Mac is away wait in a queue and go when it is back.
+///
+/// A session open in Claude on the Mac (the desktop app, a terminal) is worked in through the
+/// aeon mod there instead: messages, Stop and permission answers go to that Claude, and no run
+/// of the phone's own is started.
+///
+/// What the composer and the session list read is kept apart from the messages, so that a line
+/// arriving redraws the chat and nothing else.
+@Observable
+@MainActor
+final class SessionModel {
+    /// Where a permission request is shown.
+    private enum PromptRef: Hashable {
+        /// On its tool call, in a group of steps.
+        case tool(String)
+        /// Over the field only, by its request id: a subagent's, whose call isn't in the chat.
+        case loose(String)
+    }
+
+    enum Phase: Equatable {
+        case idle
+        /// Waiting for the Mac to start Claude.
+        case starting
+        case working
+    }
+
+    let hostId: String
+    let sessionId: String
+    /// The Mac or server the session is on, for what the chat says of it.
+    var pairedHost: PairedHost?
+    var hostName: String { pairedHost?.name ?? "Mac" }
+    /// "Mac", or the server's name: see `PairedHost.word`.
+    var hostWord: String { pairedHost?.word ?? "Mac" }
+    private(set) var transcript = TranscriptState()
+    private(set) var isLoaded = false
+    private(set) var phase = Phase.idle
+    private(set) var streamError: String?
+    var runError: String?
+    /// The mode this phone's next run in the session starts in: the one picked or a plan went on
+    /// in here, otherwise the one last picked anywhere.
+    var mode: PermissionMode {
+        get { chosenMode ?? .lastPicked }
+        set { chosenMode = newValue }
+    }
+    private var chosenMode: PermissionMode?
+    /// The model, effort and fast mode this phone's next run in the session starts with: the
+    /// ones picked here, otherwise the ones last picked anywhere.
+    var choice: RunChoice {
+        get { chosenChoice ?? .lastPicked }
+        set { chosenChoice = newValue }
+    }
+    private var chosenChoice: RunChoice?
+    /// The composer's chip in the window while the card with the model and effort is open over it.
+    var runSettingsAnchor: CGRect?
+    var selectedTool: ToolDetail?
+    /// Bumped when the chat should start over: the session opening (see `showFromEnd`), or its
+    /// transcript rewritten on the Mac. Earlier messages go above the others without it: the chat
+    /// keeps its place.
+    private(set) var historyGeneration = 0
+    /// The session is being opened: the first lines it catches up with are history, not news.
+    private var isOpening = false
+
+    // What the composer and the list read, kept in step with the transcript.
+    private(set) var cwd: String?
+    private(set) var gitBranch: String?
+    private(set) var currentToolText: String?
+    private(set) var lastEntryDate: Date?
+    private(set) var awaitingClaude = false
+    /// Claude has begun its reply to the last thing it was told; before that it thinks, or is
+    /// about to write.
+    private(set) var replyStarted = false
+    /// Claude's last reply began with thinking.
+    private(set) var thinksFirst = false
+    /// Claude thinks now in the run this phone started, by its partial events: since when, and the
+    /// latest of its words, a few seconds apart.
+    private(set) var liveThoughtSince: Date?
+    private(set) var thoughtExcerpt: String?
+    /// Permission requests nobody has answered, in the order they came.
+    private(set) var openPrompts: [PermissionRequest] = []
+    /// The plan Claude last wrote, for the line over the composer.
+    private(set) var plan: [PlanItem] = []
+    /// The question Claude's last turn ended with in the desktop app's next-step box.
+    private(set) var nextStep: NextStep?
+    /// The box answered from here or closed: it goes before the transcript says so.
+    private var setAsideNextStep: String?
+    /// Commands left running and agents, for the session's panel.
+    private(set) var background: [BackgroundTask] = []
+    /// The lines the session's edits added and removed, for the chip over the chat.
+    private(set) var diffTotal = DiffStat(added: 0, removed: 0)
+    /// How full the context window is, from the transcript: what Claude's last answer was given.
+    private var contextTokens: Int?
+    private var knowsContext = false
+    private var mostContextTokens = 0
+    /// How full the context is, as the Mac's Claude measured it after a turn: the window, and what
+    /// fills it.
+    private(set) var macContext: ContextUsage?
+    /// The system prompt and tools as the transcript last recorded them, which the Mac sizes for
+    /// any session: the breakdown where the Mac's Claude didn't measure it.
+    private(set) var contextBase: ContextBase?
+    /// A compaction this phone asked of the Mac's Claude is under way.
+    private(set) var isCompacting = false
+    /// The last compaction in the transcript when this phone asked for one: a later one ends it.
+    @ObservationIgnored private var compactingAfter: UInt64?
+    @ObservationIgnored private var compactingGivesUp: Task<Void, Never>?
+    /// Every group of steps open, as the desktop app's detailed view: for every session.
+    private(set) var isDetailed = UserDefaults.standard.bool(forKey: SessionModel.detailedKey)
+    /// The changes screen is open.
+    var showsChanges = false
+    /// The plan open in full, over the chat.
+    var shownPlan: ShownPlan?
+    /// The Mac is being tried again, after "Повторить".
+    private(set) var isReconnecting = false
+    /// Requests answered while others still waited: the card counts `2 из 3` through them.
+    private(set) var answeredInRow = 0
+    /// The questions of the Mac's Claude are left to the person at the Mac, as they come.
+    var decidesOnMac = false {
+        didSet {
+            guard decidesOnMac, !oldValue else { return }
+            for request in openPrompts where isFromMac(request) {
+                passToMac(request)
+            }
+        }
+    }
+
+    @ObservationIgnored let host: RemoteHost
+    @ObservationIgnored private let store = LocalStore.shared
+    /// Where each permission request is shown: on its tool call, or a card of its own.
+    @ObservationIgnored private var promptRefs: [String: PromptRef] = [:]
+    /// Permission requests whose tool call has not reached the transcript yet, by tool use id.
+    @ObservationIgnored private var requestsAwaitingTool: [String: PermissionRequest] = [:]
+    /// Requests whose call is not in the chat, by request id: they are asked over the field alone.
+    @ObservationIgnored private var loosePrompts: [String: PermissionPrompt] = [:]
+    /// Where in the chat and in which order each request came: they are asked in that order.
+    @ObservationIgnored private var arrivals: [String: (position: Int, order: Int)] = [:]
+    @ObservationIgnored private var nextArrival = 0
+    @ObservationIgnored private var run: RunChannel?
+    /// When the run this phone started began, for the elapsed time.
+    private(set) var runStartedAt: Date?
+    /// Whether the run this phone started thinks before it answers.
+    @ObservationIgnored private var runThinks: Bool?
+    /// The message the run carries, and whether Claude has started with it: a run the Mac refuses
+    /// before that leaves the message not sent.
+    @ObservationIgnored private var runMessageID: String?
+    @ObservationIgnored private var runReachedClaude = false
+    /// Claude's words of the thought under way, as they stream.
+    @ObservationIgnored private var liveThought = ""
+    @ObservationIgnored private var excerptShownAt = Date.distantPast
+    /// The run got its `result` and was told no more input is coming.
+    @ObservationIgnored private var runIsClosing = false
+    /// Set while the session is open in Claude on the Mac, from the subscription.
+    private(set) var desktop: DesktopPresence?
+    /// The mode picked here for the session on the Mac, until its mod tells the one it runs in.
+    var pendingMacMode: String?
+    /// The model and effort picked here for the session on the Mac, until its mod tells them.
+    var pendingMacChoice: RunChoice?
+    /// Sends what the card picked once it rests, rather than at each stop of the slider.
+    @ObservationIgnored var overrideSend: Task<Void, Never>?
+    /// When the Mac's Claude started its current turn, for the elapsed time.
+    private var desktopTurnStartedAt: Date?
+    /// Permission requests from the Mac's Claude, answered through the mod rather than a run.
+    @ObservationIgnored private var desktopRequests: Set<String> = []
+    /// Lines on their way to the local store, written in order by one task.
+    @ObservationIgnored private let keeping: AsyncStream<[TranscriptLine]>.Continuation
+    /// Whether the queued messages of the last session were put in the chat.
+    @ObservationIgnored private var queueShown = false
+    /// "Повторить" cuts the wait before the next try short.
+    @ObservationIgnored private var retriesNow = false
+    /// The Task call each of a subagent's tool calls belongs to, from the run's events.
+    @ObservationIgnored private var agentCalls: [String: String] = [:]
+    @ObservationIgnored private var isLoadingEarlier = false
+
+    /// How many of the kept lines a session opens with; earlier ones come with the top row.
+    private static let openLines: UInt64 = 1500
+    /// How many lines a session asks the Mac for when it has none kept.
+    private static let tailLines: UInt64 = 400
+    /// How many earlier lines the top row brings at a time.
+    private static let pageLines: UInt64 = 500
+
+    init(hostId: String, sessionId: String, host: RemoteHost) {
+        self.hostId = hostId
+        self.sessionId = sessionId
+        self.host = host
+        let (lines, keeping) = AsyncStream<[TranscriptLine]>.makeStream()
+        self.keeping = keeping
+        let store = store
+        Task.detached(priority: .utility) {
+            for await batch in lines {
+                await store.keep(batch, host: hostId, session: sessionId)
+            }
+        }
+    }
+
+    deinit {
+        keeping.finish()
+    }
+
+    var messages: [ChatMessage] { transcript.messages }
+
+    var unansweredPrompts: Int { openPrompts.count }
+
+    /// The first permission request nobody has answered: pinned over the composer.
+    var pendingPrompt: PermissionRequest? { openPrompts.first }
+
+    /// `2 из 3` while several wait: which this one is of those that came together.
+    var promptCounter: (index: Int, total: Int)? {
+        let total = answeredInRow + openPrompts.count
+        return total > 1 && !openPrompts.isEmpty ? (answeredInRow + 1, total) : nil
+    }
+
+    /// The Mac is out of reach: the chat shows what was kept, and what is written waits for it.
+    var isOffline: Bool { streamError != nil && isLoaded }
+
+    /// The last message of yours that didn't go, for the session's row.
+    var unsentText: String? {
+        transcript.messages.last { $0.custom?.value(as: UserMessage.self)?.state == .failed }?
+            .custom?.value(as: UserMessage.self)?.text
+    }
+
+    /// The subagent a request comes from, by what it was sent to do: `Тесты`.
+    func agent(of request: PermissionRequest) -> String? {
+        guard let id = request.toolUseId, let parent = agentCalls[id] else { return nil }
+        return transcript.toolInputs[parent]?["description"]?.string ?? "агент"
+    }
+
+    var hasQueued: Bool {
+        transcript.messages.contains { $0.custom?.value(as: UserMessage.self)?.state == .queued }
+    }
+
+    /// Whether a permission request is answered through the mod rather than a run of the phone's.
+    func isFromMac(_ request: PermissionRequest) -> Bool {
+        desktopRequests.contains(request.requestId)
+    }
+
+    /// Whether a request can still be answered here.
+    private func isAnswerable(_ request: PermissionRequest) -> Bool {
+        run != nil || isFromMac(request)
+    }
+
+    var canSend: Bool { phase != .starting }
+
+    /// When the turn Claude is in started: a run of the phone's, or a turn of the Mac's own Claude.
+    var busySince: Date? { runStartedAt ?? desktopTurnStartedAt }
+
+    /// Whether the status line has something that changes with time.
+    var needsClock: Bool {
+        let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < 90 } ?? false
+        return phase != .idle || (awaitingClaude && recent) || streamError != nil || desktop?.busy == true
+    }
+
+    /// What the session is doing, for the line over the composer; `nil` while idle.
+    func status(now: Date) -> SessionStatus? {
+        if streamError != nil, isLoaded {
+            return SessionStatus(kind: .offline, text: "Нет связи с \(hostWord) · переподключение…", since: nil)
+        }
+        if unansweredPrompts > 0 {
+            return SessionStatus(kind: .waiting, text: "Ждёт вашего решения", since: runStartedAt)
+        }
+        switch phase {
+        case .starting:
+            return SessionStatus(kind: .starting, text: "Запуск Claude…", since: nil)
+        case .working:
+            return SessionStatus(kind: .working, text: currentToolText ?? "Claude работает…", since: runStartedAt)
+        case .idle:
+            if desktop?.busy == true {
+                return SessionStatus(kind: .macWorking, text: currentToolText ?? "Claude работает на \(hostWord)", since: desktopTurnStartedAt)
+            }
+            if awaitingClaude, let lastEntryDate, now.timeIntervalSince(lastEntryDate) < 90 {
+                return SessionStatus(kind: .macBusy, text: currentToolText ?? "Claude работает на \(hostWord)", since: nil)
+            }
+            return nil
+        }
+    }
+
+    /// What Claude does now, as the chat's last row, when nothing in the chat says it: thinking,
+    /// with the latest of its words when the Mac streams them, or writing; `nil` while a step runs
+    /// (its group says it), while Claude asks, or while it rests. A run this phone started says
+    /// whether it thinks; for the Mac's own Claude its last few replies tell.
+    var liveStatus: LiveStatus? {
+        _ = statusTick
+        guard streamError == nil, unansweredPrompts == 0 else { return nil }
+        if phase == .starting { return LiveStatus(kind: .starting, since: nil, excerpt: nil) }
+        let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < Self.quietAfter } ?? false
+        let busy = phase == .working || desktop?.busy == true || (awaitingClaude && recent)
+        guard busy, currentToolText == nil else { return nil }
+        if phase == .working, liveThoughtSince != nil {
+            return LiveStatus(kind: .thinking, since: liveThoughtSince, excerpt: thoughtExcerpt)
+        }
+        let thinks = phase == .working ? runThinks ?? thinksFirst : thinksFirst
+        if awaitingClaude, !replyStarted, thinks {
+            return LiveStatus(kind: .thinking, since: lastEntryDate, excerpt: nil)
+        }
+        return LiveStatus(kind: .writing, since: nil, excerpt: nil)
+    }
+
+    /// How long a transcript that stopped moving still counts as Claude working, without word
+    /// from the Mac.
+    private static let quietAfter: TimeInterval = 90
+
+    /// Bumped when the transcript has been quiet too long: the live row goes.
+    private var statusTick = 0
+    @ObservationIgnored private var quietTask: Task<Void, Never>?
+
+    private func watchQuiet() {
+        quietTask?.cancel()
+        guard let lastEntryDate else { return }
+        let wait = Self.quietAfter - Date.now.timeIntervalSince(lastEntryDate) + 1
+        guard wait > 0 else { return }
+        quietTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.statusTick += 1
+        }
+    }
+
+    /// Opens or closes a thought on its row.
+    func toggleThought(messageID: String, thoughtID: String) {
+        guard let index = index(of: messageID) else { return }
+        transcript.toggleThought(thoughtID, at: index)
+    }
+
+    // MARK: Transcript
+
+    /// Shows what the phone kept, then follows the transcript from where that ends, until the
+    /// calling task is cancelled; after a lost connection it tries again at once, then less often.
+    /// `opening`: the chat has just come on screen, rather than back to the front with the app.
+    func follow(opening: Bool) async {
+        isOpening = opening || !isLoaded
+        if !isLoaded {
+            await openKept()
+        }
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                try await subscribe()
+            } catch {
+                guard !Task.isCancelled else { return }
+                streamError = error.localizedDescription
+                isReconnecting = false
+                // Without this phone watching, the Mac asks its own questions again.
+                expireDesktopPrompts()
+            }
+            failures += 1
+            let wait = failures == 1 ? 0.3 : min(30, pow(2, Double(failures - 1)))
+            let until = Date.now.addingTimeInterval(wait)
+            while !retriesNow, Date.now < until, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            retriesNow = false
+        }
+    }
+
+    /// Tries the Mac again now rather than when the wait is over.
+    func reconnect() {
+        guard isOffline, !isReconnecting else { return }
+        isReconnecting = true
+        retriesNow = true
+    }
+
+    /// The kept lines, built into messages off the main thread, and messages queued offline.
+    private func openKept() async {
+        guard transcript.messages.isEmpty, let span = await store.span(host: hostId, session: sessionId) else {
+            await showQueued()
+            return
+        }
+        let from = max(span.first, span.next > Self.openLines ? span.next - Self.openLines : 0)
+        let lines = await store.lines(host: hostId, session: sessionId, from: from)
+        guard !lines.isEmpty else {
+            await showQueued()
+            return
+        }
+        let built = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from) }.value
+        guard transcript.messages.isEmpty else { return }
+        transcript = built
+        isLoaded = true
+        showFromEnd(after: 0)
+        sync()
+        await showQueued()
+    }
+
+    /// The chat starts over at its end when the session opens with questions in what came: given
+    /// all at once to the chat already on screen, they would read as one just sent, and the chat
+    /// would hold the last of them at the top, as it does for a question asked from here.
+    private func showFromEnd(after count: Int) {
+        guard isOpening else { return }
+        let messages = transcript.messages
+        if messages.indices.contains(count), messages[count...].contains(where: { $0.direction == .outgoing }) {
+            historyGeneration += 1
+        }
+    }
+
+    /// One subscription: the backlog since the kept lines, applied at once, then live lines.
+    private func subscribe() async throws {
+        var backlog: [TranscriptLine] = []
+        var caughtUp = false
+        let from = transcript.nextLine
+        let events = host.subscribe(sessionId: sessionId, fromLine: from, tail: from == nil ? Self.tailLines : nil)
+        for try await event in events {
+            switch event {
+            case .entry(let line, let entry, let raw):
+                let line = TranscriptLine(line: line, entry: entry, raw: raw)
+                if caughtUp {
+                    // In place: a copy would copy every tool's input and output for one line.
+                    transcript.apply(line: line.line, entry: line.entry)
+                    sync()
+                    keeping.yield([line])
+                } else {
+                    backlog.append(line)
+                }
+            case .caughtUp(let next, let first):
+                if let from, next < from {
+                    // The Mac's transcript is shorter than what was kept: it was rewritten.
+                    await startOver()
+                    return
+                }
+                let shown = transcript.nextLine == nil ? 0 : transcript.messages.count
+                apply(backlog, first: first)
+                showFromEnd(after: shown)
+                isOpening = false
+                if !backlog.isEmpty {
+                    keeping.yield(backlog)
+                }
+                backlog = []
+                caughtUp = true
+                isLoaded = true
+                streamError = nil
+                isReconnecting = false
+                if let cwd {
+                    Task { await CommandCatalog.shared.refresh(hostId: hostId, cwd: cwd, host: host) }
+                }
+                // A session on the Mac picks from them too: the phone puts its own over the Mac's.
+                Task { await ModelCatalog.shared.refresh(hostId: hostId, host: host) }
+                await sendQueued()
+            case .desktop(let presence):
+                setDesktop(presence)
+            case .permission(let request):
+                desktopRequests.insert(request.requestId)
+                // The Mac repeats what still waits after a reconnect.
+                if promptRefs[request.requestId] == nil {
+                    show(request)
+                }
+            case .permissionResolved(let requestId):
+                requestsAwaitingTool = requestsAwaitingTool.filter { $0.value.requestId != requestId }
+                if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
+                    setAnswer(.resolvedOnMac, for: ref)
+                }
+            case .context(let usage):
+                if macContext != usage { macContext = usage }
+            case .contextBase(let base):
+                if contextBase != base { contextBase = base }
+            case .compacted(let error):
+                endCompacting(error: error.map(compactionError))
+            case .desktopRefused(let error):
+                macSettingsRefused(error)
+            }
+        }
+    }
+
+    /// A batch of lines as one change of the chat.
+    private func apply(_ lines: [TranscriptLine], first: UInt64?) {
+        if transcript.nextLine == nil {
+            // The first lines: messages the phone had before them (written offline) go after.
+            var state = TranscriptState.build(lines, firstLine: first ?? lines.first?.line, expandsSteps: isDetailed)
+            for message in transcript.messages {
+                let index = state.append(message)
+                if let user = message.custom?.value(as: UserMessage.self), user.state == .sending {
+                    state.pendingOutgoing.append((index, user.text))
+                }
+            }
+            transcript = state
+        } else {
+            // In place, in one go on the main thread: the chat draws once for all of them.
+            for line in lines {
+                transcript.apply(line: line.line, entry: line.entry)
+            }
+        }
+        sync()
+        for (toolUseId, request) in requestsAwaitingTool where transcript.toolMessageIndex[toolUseId] != nil {
+            requestsAwaitingTool[toolUseId] = nil
+            attach(request, toTool: toolUseId)
+        }
+    }
+
+    private func startOver() async {
+        await store.forget(host: hostId, session: sessionId)
+        transcript = TranscriptState()
+        transcript.expandsSteps = isDetailed
+        promptRefs = [:]
+        loosePrompts = [:]
+        isLoaded = false
+        queueShown = false
+        isOpening = true
+        historyGeneration += 1
+        refreshPrompts()
+        sync()
+    }
+
+    /// Puts earlier messages before the others: from what the phone kept, or else a page from the
+    /// Mac, kept for next time.
+    func loadEarlier() {
+        guard !isLoadingEarlier, let first = transcript.firstLine, first > 0 else { return }
+        isLoadingEarlier = true
+        transcript.setEarlier(.loading)
+        Task {
+            defer { isLoadingEarlier = false }
+            do {
+                let span = await store.span(host: hostId, session: sessionId)
+                var from = first > Self.pageLines ? first - Self.pageLines : 0
+                if let span, span.first <= first, span.first < first {
+                    from = max(from, span.first)
+                } else {
+                    let page = try await host.history(sessionId: sessionId, beforeLine: first, limit: Self.pageLines)
+                    from = page.fromLine
+                    await store.keep(page.lines, host: hostId, session: sessionId)
+                }
+                let lines = await store.lines(host: hostId, session: sessionId, from: from)
+                guard let last = lines.last?.line, last + 1 >= (transcript.nextLine ?? 0) else {
+                    transcript.setEarlier(.failed)
+                    return
+                }
+                await rebuild(with: lines, from: from)
+            } catch {
+                transcript.setEarlier(.failed)
+                runError = error.localizedDescription
+            }
+        }
+    }
+
+    /// The chat again from `lines`, with what the phone added that the transcript doesn't have:
+    /// messages not yet in it, and prompts still waiting. The messages that were shown come out
+    /// the same, with the same ids, below the earlier ones: the chat takes them as a page put
+    /// above and stays where it is.
+    private func rebuild(with lines: [TranscriptLine], from: UInt64) async {
+        let expands = isDetailed
+        var state = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from, expandsSteps: expands) }.value
+        let carried = transcript.messages.filter { message in
+            guard let user = message.custom?.value(as: UserMessage.self) else { return false }
+            return user.state != .delivered && user.state != .sent
+        }
+        for message in carried {
+            let index = state.append(message)
+            if let text = message.custom?.value(as: UserMessage.self)?.text,
+               message.custom?.value(as: UserMessage.self)?.state == .sending {
+                state.pendingOutgoing.append((index, text))
+            }
+        }
+        let waiting = openPrompts
+        transcript = state
+        promptRefs = [:]
+        loosePrompts = [:]
+        for request in waiting {
+            show(request)
+        }
+        refreshPrompts()
+        sync()
+    }
+
+    /// What the composer and the list read, from the transcript, assigned only when it changed.
+    private func sync() {
+        if cwd != transcript.cwd { cwd = transcript.cwd }
+        if gitBranch != transcript.gitBranch { gitBranch = transcript.gitBranch }
+        let tool = transcript.currentToolText
+        if currentToolText != tool { currentToolText = tool }
+        if lastEntryDate != transcript.lastEntryDate {
+            lastEntryDate = transcript.lastEntryDate
+            watchQuiet()
+        }
+        if awaitingClaude != transcript.awaitingClaude { awaitingClaude = transcript.awaitingClaude }
+        if replyStarted != transcript.replyStarted { replyStarted = transcript.replyStarted }
+        if thinksFirst != transcript.thinksFirst { thinksFirst = transcript.thinksFirst }
+        if plan != transcript.plan { plan = transcript.plan }
+        if nextStep != transcript.nextStep { nextStep = transcript.nextStep }
+        if background != transcript.background { background = transcript.background }
+        if diffTotal != transcript.diffTotal { diffTotal = transcript.diffTotal }
+        if contextTokens != transcript.contextTokens { contextTokens = transcript.contextTokens }
+        if knowsContext != transcript.knowsContext { knowsContext = transcript.knowsContext }
+        if mostContextTokens != transcript.mostContextTokens { mostContextTokens = transcript.mostContextTokens }
+        if isCompacting, transcript.lastCompaction != compactingAfter {
+            endCompacting(error: nil)
+        }
+    }
+
+    private func setDesktop(_ presence: DesktopPresence?) {
+        if presence?.busy == true, desktop?.busy != true {
+            desktopTurnStartedAt = .now
+        } else if presence?.busy != true {
+            desktopTurnStartedAt = nil
+        }
+        if desktop?.settings != presence?.settings {
+            // What the Mac runs with now, whatever was picked here.
+            pendingMacMode = nil
+            pendingMacChoice = nil
+        }
+        if desktop != presence {
+            desktop = presence
+        }
+        if presence == nil {
+            expireDesktopPrompts()
+        }
+    }
+
+    /// What the session list knows of the session, before a subscription says more: where its
+    /// queued messages should go.
+    func seed(from info: SessionInfo) {
+        if desktop == nil, let presence = info.desktop {
+            desktop = presence
+        }
+    }
+
+    private func expireDesktopPrompts() {
+        for (requestId, ref) in promptRefs where desktopRequests.contains(requestId) && prompt(for: ref)?.answer == nil {
+            setAnswer(.resolvedOnMac, for: ref)
+        }
+        requestsAwaitingTool = requestsAwaitingTool.filter { !desktopRequests.contains($0.value.requestId) }
+    }
+
+    // MARK: Pictures
+
+    /// The Mac the pictures come from.
+    var pictureHost: RemoteHost { host }
+
+    /// A picture shown over the whole screen.
+    var shownPicture: PictureKey?
+
+    /// A picture of a line of this session's transcript.
+    func pictureItem(_ picture: LinePicture) -> PictureItem {
+        let source = ImageSource.line(sessionId: sessionId, line: picture.line, index: picture.place.index)
+        return PictureItem(key: PictureKey(hostId: hostId, source: source), aspect: picture.place.aspect)
+    }
+
+    /// A picture this phone (or another) sent to the Mac, by where the Mac put it.
+    func uploadItem(_ path: String) -> PictureItem {
+        PictureItem(key: PictureKey(hostId: hostId, source: .upload(path: path)), aspect: nil)
+    }
+
+    /// Claude's plan in full, over the chat.
+    func showPlan(toolUseId: String) {
+        guard let text = transcript.toolInputs[toolUseId]?["plan"]?.string else { return }
+        shownPlan = ShownPlan(id: toolUseId, text: text)
+    }
+
+    func showDetails(for toolUseId: String) {
+        guard let call = transcript.call(toolUseId) else { return }
+        selectedTool = ToolDetail(
+            id: toolUseId,
+            tool: call.tool,
+            input: transcript.toolInputs[toolUseId] ?? .null,
+            output: transcript.toolOutputs[toolUseId],
+            pictures: (transcript.toolPictures[toolUseId] ?? []).map(pictureItem),
+            state: call.state,
+            startedAt: transcript.toolStarted[toolUseId],
+            finishedAt: transcript.toolFinished[toolUseId],
+            cwd: cwd
+        )
+    }
+
+    /// Opens or closes a group of steps in the chat.
+    func toggleSteps(messageID: String) {
+        guard let index = index(of: messageID),
+              let group = transcript.messages[index].custom?.value(as: StepGroup.self)
+        else { return }
+        transcript.setExpanded(!group.isExpanded, at: index)
+    }
+
+    /// The usual view, the steps folded into lines, or the detailed one, every step open.
+    func setDetailed(_ detailed: Bool) {
+        guard detailed != isDetailed else { return }
+        isDetailed = detailed
+        UserDefaults.standard.set(detailed, forKey: Self.detailedKey)
+        transcript.setAllExpanded(detailed)
+    }
+
+    private static let detailedKey = "chat.detailedSteps"
+
+    /// Every edit of the session that went through, for the changes screen.
+    var edits: [FileEdit] { transcript.edits }
+
+    /// The slash commands the composer offers: those of the session's folder.
+    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd) }
+
+    // MARK: Sending, and the queue for when the Mac is away
+
+    func send(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // Whatever is said answers the box's question, as on the Mac.
+        setAsideNextStep = nextStep?.id
+        if isOffline {
+            // Written while the Mac is away: it goes when it is back.
+            let message = ChatMessage.custom(.outgoing, UserMessage(text: text, state: .queued), date: .now)
+            transcript.append(message)
+            Task { await queue(text, id: message.id) }
+            return
+        }
+        let message = ChatMessage.custom(.outgoing, UserMessage(text: text, state: .sending), date: .now)
+        let index = transcript.append(message)
+        transcript.pendingOutgoing.append((index, text))
+        Task { await deliver(text, id: message.id) }
+    }
+
+    /// The box's question as the card over the field shows it: none once answered or closed here.
+    var openNextStep: NextStep? {
+        nextStep.flatMap { $0.id == setAsideNextStep ? nil : $0 }
+    }
+
+    /// Closes the card; the question stays answerable in the field.
+    func closeNextStep() {
+        setAsideNextStep = nextStep?.id
+    }
+
+    /// "Отправить снова": now, or once the Mac is back.
+    func retry(messageID: String) {
+        guard let index = index(of: messageID),
+              let message = transcript.messages[index].custom?.value(as: UserMessage.self)
+        else { return }
+        if isOffline {
+            transcript.setUserState(.queued, at: index)
+            Task { await queue(message.text, id: messageID) }
+            return
+        }
+        transcript.setUserState(.sending, at: index)
+        transcript.pendingOutgoing.append((index, message.text))
+        Task { await deliver(message.text, id: messageID) }
+    }
+
+    /// A message that waits for the turn, open for other words.
+    var editingMessage: EditingMessage?
+    /// Messages being taken back or changed right now: their buttons rest meanwhile.
+    private(set) var changingMessages: Set<String> = []
+
+    /// Takes back a message that waits for the turn; once Claude has it, says so instead.
+    func withdraw(messageID: String) {
+        guard let index = index(of: messageID), waitingText(at: index) != nil, !changingMessages.contains(messageID) else { return }
+        changingMessages.insert(messageID)
+        Task {
+            defer { changingMessages.remove(messageID) }
+            do {
+                try await host.withdrawMessage(sessionId: sessionId, id: messageID)
+                guard let index = self.index(of: messageID) else { return }
+                transcript.pendingOutgoing.removeAll { $0.index == index }
+                transcript.setUserState(.withdrawn, at: index)
+            } catch {
+                runError = Self.tooLate(error)
+            }
+        }
+    }
+
+    /// Opens a waiting message for other words.
+    func edit(messageID: String) {
+        guard let index = index(of: messageID), let text = waitingText(at: index) else { return }
+        editingMessage = EditingMessage(id: messageID, text: text)
+    }
+
+    /// Puts the new words in the waiting message, on the Mac and here.
+    func saveEdit(_ editing: EditingMessage, text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        editingMessage = nil
+        guard !text.isEmpty, text != editing.text, let index = index(of: editing.id), waitingText(at: index) != nil else { return }
+        changingMessages.insert(editing.id)
+        Task {
+            defer { changingMessages.remove(editing.id) }
+            do {
+                try await host.editMessage(sessionId: sessionId, id: editing.id, text: text)
+                guard let index = self.index(of: editing.id) else { return }
+                transcript.setUserText(text, at: index)
+                if let pending = transcript.pendingOutgoing.firstIndex(where: { $0.index == index }) {
+                    transcript.pendingOutgoing[pending].text = text
+                }
+            } catch {
+                runError = Self.tooLate(error)
+            }
+        }
+    }
+
+    private func waitingText(at index: Int) -> String? {
+        guard let message = transcript.messages[index].custom?.value(as: UserMessage.self), message.state == .waiting else { return nil }
+        return message.text
+    }
+
+    /// The Mac's no, in the app's words: Claude got there first.
+    private static func tooLate(_ error: any Error) -> String {
+        error.localizedDescription.contains("already has") ? "Claude уже прочёл это сообщение" : error.localizedDescription
+    }
+
+    private func queue(_ text: String, id: String) async {
+        await store.enqueue(LocalStore.Queued(id: id, host: hostId, session: sessionId, text: text, createdAt: .now))
+    }
+
+    private func index(of messageID: String) -> Int? {
+        transcript.messages.lastIndex { $0.id == messageID }
+    }
+
+    /// - Parameter requeues: a message that waited for the Mac waits again if it went away; one
+    ///   sent now says it didn't go, for the person to send again.
+    private func deliver(_ text: String, id: String, requeues: Bool = false) async {
+        runError = nil
+        do {
+            if runIsClosing {
+                await waitForRunToEnd()
+            }
+            // Sent during a turn, it waits on the Mac for the turn to end.
+            let waits = (run != nil && phase == .working) || desktop?.busy == true
+            if let run {
+                try await run.send(text, id: id)
+            } else if desktop != nil {
+                try await host.desktop(sessionId: sessionId, .message(text, id: id))
+            } else {
+                phase = .starting
+                let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
+                let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: asked.model,
+                                                        thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
+                attach(run, events: run.events())
+                runMessageID = id
+            }
+            await store.dequeue(id)
+            if let index = index(of: id), transcript.messages[index].custom?.value(as: UserMessage.self)?.state == .sending {
+                transcript.setUserState(waits ? .waiting : .sent, at: index)
+            }
+        } catch {
+            if run == nil {
+                phase = .idle
+            }
+            guard let index = index(of: id) else { return }
+            transcript.pendingOutgoing.removeAll { $0.index == index }
+            if requeues, RemoteError.isOffline(error) {
+                // The Mac went away again: it goes when it is back.
+                transcript.setUserState(.queued, at: index)
+                await queue(text, id: id)
+            } else if RemoteError.isOffline(error) {
+                transcript.setUserState(.failed, at: index)
+                await store.dequeue(id)
+            } else {
+                transcript.setUserState(.failed, at: index)
+                await store.dequeue(id)
+                runError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Messages written while the Mac was away, shown where they were left.
+    private func showQueued() async {
+        guard !queueShown else { return }
+        queueShown = true
+        for item in await store.queued(host: hostId) where item.session == sessionId && index(of: item.id) == nil {
+            transcript.append(.custom(id: item.id, .outgoing, UserMessage(text: item.text, state: .queued), date: item.createdAt))
+        }
+    }
+
+    /// Sends what waited for the Mac, oldest first.
+    func sendQueued() async {
+        await showQueued()
+        let queued = transcript.messages.filter { $0.custom?.value(as: UserMessage.self)?.state == .queued }
+        for message in queued {
+            guard let index = index(of: message.id), let user = message.custom?.value(as: UserMessage.self) else { continue }
+            transcript.setUserState(.sending, at: index)
+            transcript.pendingOutgoing.append((index, user.text))
+            await deliver(user.text, id: message.id, requeues: true)
+            // One run at a time: the next goes once Claude has taken this one.
+            if run != nil { await waitForRunToEnd() }
+        }
+    }
+
+    // MARK: Running Claude
+
+    /// Takes over a run, e.g. one started from the new-session screen.
+    func attach(_ run: RunChannel, events: AsyncThrowingStream<RunEvent, any Error>) {
+        self.run = run
+        runIsClosing = false
+        runStartedAt = .now
+        // A model with effort thinks as it sees fit: the transcript tells.
+        runThinks = choice.request(in: ModelCatalog.shared.models(hostId: hostId)).thinking
+        runMessageID = nil
+        runReachedClaude = false
+        phase = .working
+        Task { await consume(run, events: events) }
+    }
+
+    private func consume(_ run: RunChannel, events: AsyncThrowingStream<RunEvent, any Error>) async {
+        do {
+            for try await event in events {
+                switch event {
+                case .permission(let request):
+                    show(request)
+                case .claude(let event) where event["type"]?.string == "assistant":
+                    noteAgent(of: event)
+                    // A block of the main thread has ended: the thought, if it was one, is in the chat.
+                    if event["parent_tool_use_id"]?.string == nil { endLiveThought() }
+                case .claude(let event) where event["type"]?.string == "stream_event":
+                    noteThought(event)
+                case .claude(let event) where event["type"]?.string == "result":
+                    let failed = event["is_error"]?.bool == true
+                    if failed {
+                        runError = explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
+                    }
+                    transcript.append(.custom(.incoming, Self.summary(of: event, failed: failed, changes: turnChanges())))
+                    // One turn per run: Claude exits after it, and the next message resumes the session.
+                    runIsClosing = true
+                    await run.finish()
+                case .failure(let message):
+                    runError = explain(message)
+                    if !runReachedClaude { markNotSent() }
+                case .finished(_, let exitCode):
+                    if let exitCode, exitCode != 0, runError == nil {
+                        runError = "Claude завершился с кодом \(exitCode)"
+                    }
+                case .started, .claude:
+                    runReachedClaude = true
+                }
+            }
+        } catch {
+            // The phone lost the connection, usually after being in the background. Claude keeps
+            // going on the Mac until it needs an answer; the transcript shows what it did.
+            transcript.append(.custom(.incoming, Notice(text: "Связь с \(hostWord) прервалась — Claude мог продолжить работу там")))
+        }
+        requestsAwaitingTool = requestsAwaitingTool.filter { desktopRequests.contains($0.value.requestId) }
+        for (requestId, ref) in promptRefs where !desktopRequests.contains(requestId) && prompt(for: ref)?.answer == nil {
+            setAnswer(.expired, for: ref)
+        }
+        self.run = nil
+        runIsClosing = false
+        runStartedAt = nil
+        runThinks = nil
+        endLiveThought()
+        phase = .idle
+    }
+
+    /// The start of a thought, or more of its words, from the run's partial events.
+    private func noteThought(_ event: JSONValue) {
+        guard let inner = event["event"] else { return }
+        switch inner["type"]?.string {
+        case "content_block_start":
+            liveThought = ""
+            excerptShownAt = .distantPast
+            liveThoughtSince = .now
+            thoughtExcerpt = nil
+        case "content_block_delta":
+            guard let words = inner["delta"]?["thinking"]?.string else { return }
+            if liveThoughtSince == nil { liveThoughtSince = .now }
+            liveThought += words
+            // A new line every few seconds: one for each word would flicker.
+            guard Date.now.timeIntervalSince(excerptShownAt) >= 3, let excerpt = LiveStatus.excerpt(of: liveThought),
+                  excerpt != thoughtExcerpt
+            else { return }
+            thoughtExcerpt = excerpt
+            excerptShownAt = .now
+        default:
+            break
+        }
+    }
+
+    private func endLiveThought() {
+        liveThought = ""
+        if liveThoughtSince != nil { liveThoughtSince = nil }
+        if thoughtExcerpt != nil { thoughtExcerpt = nil }
+    }
+
+    /// A subagent's message names the Task call it works for: its requests are told by it.
+    private func noteAgent(of event: JSONValue) {
+        guard let parent = event["parent_tool_use_id"]?.string, let blocks = event["message"]?["content"]?.array else { return }
+        for block in blocks where block["type"]?.string == "tool_use" {
+            if let id = block["id"]?.string { agentCalls[id] = parent }
+        }
+    }
+
+    private static func summary(of event: JSONValue, failed: Bool, changes: TurnChanges?) -> TurnSummary {
+        let label: String
+        switch event["subtype"]?.string {
+        case "error_max_turns": label = "Остановлено: лимит шагов"
+        case _ where failed: label = "Остановлено с ошибкой"
+        default: label = "Готово"
+        }
+        return TurnSummary(
+            succeeded: !failed,
+            label: label,
+            duration: event["duration_ms"]?.number.map { .milliseconds(Int64($0)) },
+            steps: event["num_turns"]?.number.map { Int($0) },
+            costUSD: event["total_cost_usd"]?.number,
+            changes: changes
+        )
+    }
+
+    /// What the turn now ending changed: the edits since the last message of yours.
+    func turnChanges() -> TurnChanges? {
+        let start = transcript.messages.lastIndex { $0.direction == .outgoing } ?? 0
+        return transcript.changes(since: start)
+    }
+
+    /// - Parameters:
+    ///   - note: with a no, what to do instead.
+    ///   - input: with a yes, what the tool runs with instead: the answers to Claude's questions.
+    ///   - mode: with a yes, the mode Claude goes on in: after a plan, or edits without asking.
+    func answer(_ request: PermissionRequest, allow: Bool, note: String? = nil, input: JSONValue? = nil,
+                mode: PermissionMode? = nil) {
+        guard let ref = promptRefs[request.requestId] else { return }
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let message = switch request.toolName {
+        case "ExitPlanMode": trimmed.isEmpty ? "Доработай план." : "Доработай план: \(trimmed)"
+        case "AskUserQuestion": "Человек не стал отвечать на вопросы."
+        default: trimmed.isEmpty ? "Отклонено с телефона." : "Отклонено с телефона: \(trimmed)"
+        }
+        let updates: JSONValue? = mode.map {
+            .array([.object(["type": .string("setMode"), "mode": .string($0.rawValue), "destination": .string("session")])])
+        }
+        if allow, let mode, isFromMac(request), request.toolName != "ExitPlanMode" {
+            // The session on the Mac takes it with the answer (a plan only its own card starts).
+            pendingMacMode = mode.rawValue
+        }
+        if allow, let mode {
+            // The next message from here goes on in it, not back into planning.
+            self.mode = mode
+        }
+        if isFromMac(request) {
+            decideOnMac(request, at: ref, decision: allow ? .allow : .deny, message: allow ? nil : message,
+                        input: allow ? input : nil, updates: allow ? updates : nil, shown: allow ? .allowed : .denied)
+            return
+        }
+        guard let run else {
+            // The run ended (or the connection did) before the answer.
+            setAnswer(.expired, for: ref)
+            return
+        }
+        setAnswer(allow ? .allowed : .denied, for: ref)
+        Task {
+            do {
+                try await run.decide(request, allow: allow, message: allow ? nil : message,
+                                     updatedInput: allow ? input : nil, updatedPermissions: allow ? updates : nil)
+            } catch {
+                setAnswer(nil, for: ref)
+                runError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Leaves a request from the Mac's Claude to the person at the Mac: it shows its own dialog there.
+    func passToMac(_ request: PermissionRequest) {
+        guard let ref = promptRefs[request.requestId], isFromMac(request) else { return }
+        decideOnMac(request, at: ref, decision: .ask, message: nil, shown: .passedToMac)
+    }
+
+    private func decideOnMac(_ request: PermissionRequest, at ref: PromptRef, decision: DesktopDecision, message: String?,
+                             input: JSONValue? = nil, updates: JSONValue? = nil, shown: PermissionPrompt.Answer) {
+        setAnswer(shown, for: ref)
+        Task {
+            do {
+                try await host.desktop(sessionId: sessionId, .decide(requestId: request.requestId, decision: decision, message: message,
+                                                                     updatedInput: input, updatedPermissions: updates))
+            } catch {
+                // Usually answered at the Mac in the meantime.
+                setAnswer(.resolvedOnMac, for: ref)
+                runError = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Context
+
+    /// How full the context window is, for the session's panel; no fill until Claude answers. The
+    /// fill comes from the transcript, which has every answer as it lands; the window from the Mac's
+    /// Claude, when it measured it. What fills it is as `/context` there says, or else as the
+    /// transcript records Claude's requests.
+    var context: ContextFill {
+        ContextFill(
+            tokens: knowsContext ? contextTokens : macContext?.tokens,
+            window: macContext?.window ?? ContextFill.guessedWindow(mostTokens: mostContextTokens),
+            base: macContext?.parts.map { ContextBase(system: $0.system, tools: $0.tools) } ?? contextBase
+        )
+    }
+
+    /// The conversation can be compacted from here: only a session open in Claude on the Mac,
+    /// through a mod there that can (the daemon says so; one that measures the context can too).
+    /// A run of the phone's own has no way to.
+    var canCompact: Bool { desktop != nil && (desktop?.compacts == true || macContext != nil) }
+
+    /// Compacts the conversation of the Mac's Claude, as `/compact` there; between turns only.
+    func compact() {
+        guard desktop != nil, desktop?.busy != true, !isCompacting else { return }
+        isCompacting = true
+        compactingAfter = transcript.lastCompaction
+        compactingGivesUp?.cancel()
+        // The Mac tells when it is done; if that word is lost, the panel doesn't wait for good.
+        compactingGivesUp = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(300))
+            guard !Task.isCancelled else { return }
+            self?.endCompacting(error: nil)
+        }
+        Task {
+            do {
+                try await host.desktop(sessionId: sessionId, .compact)
+            } catch {
+                endCompacting(error: compactionError(error.localizedDescription))
+            }
+        }
+    }
+
+    private func endCompacting(error: String?) {
+        compactingGivesUp?.cancel()
+        compactingGivesUp = nil
+        if isCompacting { isCompacting = false }
+        if let error { runError = error }
+    }
+
+    /// Why the Mac didn't compact, in the app's words where they are known.
+    private func compactionError(_ reason: String) -> String {
+        if reason.contains("is working") {
+            return "Claude ещё работает: сжать разговор можно, когда он закончит"
+        }
+        if reason.contains("not open") {
+            return "Сессия уже не открыта на \(hostWord)"
+        }
+        return "Не удалось сжать разговор: \(reason)"
+    }
+
+    func interrupt() {
+        if let run {
+            Task { try? await run.interrupt() }
+        } else if desktop != nil {
+            Task {
+                do {
+                    try await host.desktop(sessionId: sessionId, .interrupt)
+                } catch {
+                    runError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Whether the model can be let go: nothing runs, waits or is on its way in it.
+    var isIdle: Bool {
+        run == nil && phase == .idle && openPrompts.isEmpty && !transcript.messages.contains {
+            $0.custom?.value(as: UserMessage.self)?.state == .sending
+        }
+    }
+
+    // MARK: Permission prompts
+
+    /// Shows a permission request on its tool call's card. The run's events usually beat the
+    /// transcript to the phone, so a request may wait a moment for its card.
+    private func show(_ request: PermissionRequest) {
+        if arrivals[request.requestId] == nil {
+            arrivals[request.requestId] = (transcript.messages.count, nextArrival)
+            nextArrival += 1
+        }
+        guard let toolUseId = request.toolUseId else {
+            hold(request)
+            return
+        }
+        if transcript.toolMessageIndex[toolUseId] != nil {
+            attach(request, toTool: toolUseId)
+            return
+        }
+        requestsAwaitingTool[toolUseId] = request
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if let request = requestsAwaitingTool.removeValue(forKey: toolUseId) {
+                hold(request)
+            }
+        }
+    }
+
+    private func attach(_ request: PermissionRequest, toTool toolUseId: String) {
+        // A request whose card shows up after the run ended can no longer be answered.
+        let prompt = PermissionPrompt(request: request, answer: isAnswerable(request) ? nil : .expired)
+        transcript.updateCall(toolUseId) { $0.permission = prompt }
+        promptRefs[request.requestId] = .tool(toolUseId)
+        refreshPrompts()
+        leaveToMacIfAsked(request)
+    }
+
+    private func leaveToMacIfAsked(_ request: PermissionRequest) {
+        if decidesOnMac, isFromMac(request), openPrompts.contains(request) {
+            passToMac(request)
+        }
+    }
+
+    /// A request whose tool call never showed up in the transcript (a subagent's): asked over the
+    /// field, without a card in the chat.
+    private func hold(_ request: PermissionRequest) {
+        loosePrompts[request.requestId] = PermissionPrompt(request: request, answer: isAnswerable(request) ? nil : .expired)
+        promptRefs[request.requestId] = .loose(request.requestId)
+        refreshPrompts()
+        leaveToMacIfAsked(request)
+    }
+
+    private func prompt(for ref: PromptRef) -> PermissionPrompt? {
+        switch ref {
+        case .tool(let toolUseId):
+            return transcript.call(toolUseId)?.permission
+        case .loose(let requestId):
+            return loosePrompts[requestId]
+        }
+    }
+
+    private func setAnswer(_ answer: PermissionPrompt.Answer?, for ref: PromptRef) {
+        switch ref {
+        case .tool(let toolUseId):
+            transcript.updateCall(toolUseId) { call in
+                if call.permission != nil { call.permission?.answer = answer }
+            }
+        case .loose(let requestId):
+            loosePrompts[requestId]?.answer = answer
+        }
+        refreshPrompts()
+    }
+
+    /// The unanswered requests, in order: worked out when a prompt changes, not on every line.
+    private func refreshPrompts() {
+        let open = promptRefs.values
+            .compactMap { ref -> (position: Int, order: Int, request: PermissionRequest)? in
+                guard let prompt = prompt(for: ref), prompt.answer == nil else { return nil }
+                let arrival = arrivals[prompt.request.requestId]
+                let position = switch ref {
+                case .tool(let toolUseId): transcript.toolMessageIndex[toolUseId] ?? .max
+                case .loose: arrival?.position ?? .max
+                }
+                return (position, arrival?.order ?? .max, prompt.request)
+            }
+            .sorted { ($0.position, $0.order) < ($1.position, $1.order) }
+            .map(\.request)
+        if open != openPrompts {
+            // Those answered while others wait count on: `2 из 3`.
+            let gone = openPrompts.filter { !open.contains($0) }.count
+            answeredInRow = open.isEmpty ? 0 : answeredInRow + gone
+            openPrompts = open
+        }
+    }
+
+    private func waitForRunToEnd() async {
+        for _ in 0..<300 where run != nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// Adds what to do on the Mac to errors that need it there.
+    /// The run's message never reached Claude: it says so, to be sent again.
+    private func markNotSent() {
+        guard let id = runMessageID, let index = index(of: id) else { return }
+        transcript.pendingOutgoing.removeAll { $0.index == index }
+        transcript.setUserState(.failed, at: index)
+        runMessageID = nil
+    }
+
+    private func explain(_ error: String) -> String {
+        // `working directory /Volumes/LVM/Numen does not exist`
+        if error.hasPrefix("working directory "), error.hasSuffix(" does not exist") {
+            let path = error.dropFirst("working directory ".count).dropLast(" does not exist".count)
+            let onDisk = path.hasPrefix("/Volumes/") ? " Похоже, диск с ней не подключён." : ""
+            return "Папки сессии нет на \(hostWord): \(path).\(onDisk)"
+        }
+        if error.localizedCaseInsensitiveContains("not logged in") {
+            guard let pairedHost, !pairedHost.isMac else {
+                return "Claude на Mac не вошёл в аккаунт. В Терминале на Mac запустите claude, выполните /login, потом в меню Aeon нажмите «Перезапустить демон»."
+            }
+            return "Claude на \(hostWord) не вошёл в аккаунт. На сервере запустите claude, выполните /login, потом systemctl restart aeond."
+        }
+        return error
+    }
+}
+
+extension RemoteError {
+    /// Whether the error is the Mac being out of reach, rather than the Mac saying no.
+    static func isOffline(_ error: any Error) -> Bool {
+        let text = error.localizedDescription
+        return ["did not answer", "could not connect", "timed out", "connection", "network", "not connected"]
+            .contains { text.localizedCaseInsensitiveContains($0) }
+    }
+}
+
+/// A message that waits for the turn, open for other words.
+struct EditingMessage: Identifiable, Hashable {
+    let id: String
+    let text: String
+}
+
+/// Claude's plan, open in full.
+struct ShownPlan: Identifiable, Hashable {
+    let id: String
+    let text: String
+}
+
+/// What Claude does now, as the chat's last row: thinking (since when, and the latest of its
+/// words when the Mac streams them), writing, or starting.
+struct LiveStatus: Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
+        case thinking
+        case writing
+        case starting
+    }
+
+    static let id = "live-status"
+
+    let kind: Kind
+    let since: Date?
+    let excerpt: String?
+
+    /// The last sentence Claude finished thinking, short enough for two lines; `nil` until one ends.
+    static func excerpt(of thought: String) -> String? {
+        let flat = PlanOutline.inline(thought.replacingOccurrences(of: "\n", with: " "))
+        let ends: Set<Character> = [".", "!", "?", "…"]
+        guard let last = flat.lastIndex(where: { ends.contains($0) }) else { return nil }
+        let finished = flat[...last]
+        let start = finished.dropLast().lastIndex(where: { ends.contains($0) }).map { finished.index(after: $0) } ?? finished.startIndex
+        var sentence = finished[start...].trimmingCharacters(in: .whitespaces)
+        guard sentence.count >= 8 else { return nil }
+        let limit = 140
+        if sentence.count > limit {
+            let tail = sentence.suffix(limit)
+            sentence = "…" + (tail.firstIndex(of: " ").map { tail[tail.index(after: $0)...] } ?? tail)
+        }
+        return sentence
+    }
+}

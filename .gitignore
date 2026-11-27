@@ -3,10 +3,10 @@
 /mac/.build/
 /mac/.swiftpm/
 .DS_Store
-/ios/CCRemoteCore/cc_remote_mobileFFI.xcframework/
+/ios/AeonCore/aeon_mobileFFI.xcframework/
 /ios/build/
-/ios/CCRemoteCore/.build/
-/ios/CCRemoteCore/.swiftpm/
+/ios/AeonCore/.build/
+/ios/AeonCore/.swiftpm/
 xcuserdata/
 
 # Types the Claude Code engine writes for the mod

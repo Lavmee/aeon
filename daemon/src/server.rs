@@ -1,4 +1,4 @@
-//! Accepts iroh connections and serves the `cc-remote/0` protocol.
+//! Accepts iroh connections and serves the `aeon/0` protocol.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
+use aeon_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
@@ -183,7 +183,7 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), %device_name, "paired new device");
             write_frame(send, &Response::Paired { host_name: daemon.host_name.clone() }).await
         }
-        _ if !paired => bail!("this device is not paired; scan the QR code from `cc-remoted pair`"),
+        _ if !paired => bail!("this device is not paired; scan the QR code from `aeond pair`"),
         Request::ListSessions { limit, before_ms } => {
             let (sessions, more) = list_page(daemon, limit, before_ms).await?;
             write_frame(send, &Response::Sessions { sessions, more }).await
@@ -428,6 +428,7 @@ async fn subscribe(
                             DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
                             DesktopEvent::Context { context, .. } => context_frame(context.clone()),
                             DesktopEvent::Compacted { error, .. } => Response::Compacted { error: error.clone() },
+                            DesktopEvent::Refused { error, .. } => Response::DesktopRefused { error: error.clone() },
                         };
                         write_frame(send, &response).await?;
                     }
@@ -585,8 +586,8 @@ async fn watch_sessions(
 
 fn desktop_state(presence: Option<DesktopPresence>) -> Response {
     match presence {
-        Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface },
-        None => Response::DesktopState { open: false, busy: false, surface: None },
+        Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface, compacts: p.compacts, settings: p.settings },
+        None => Response::DesktopState { open: false, busy: false, surface: None, compacts: false, settings: None },
     }
 }
 

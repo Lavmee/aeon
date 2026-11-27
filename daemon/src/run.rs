@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{FrameReader, Response, RunInput, write_frame};
+use aeon_proto::{FrameReader, Response, RunInput, write_frame};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
@@ -134,8 +134,8 @@ where
         cmd.arg(format!("--add-dir={}", dir.display()));
     }
     cmd.current_dir(&spec.cwd)
-        // The cc-remote mod stays out of runs this daemon drives itself.
-        .env("CC_REMOTE_DAEMON_RUN", "1")
+        // The aeon mod stays out of runs this daemon drives itself.
+        .env("AEON_DAEMON_RUN", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -202,7 +202,7 @@ where
                             }
                         } else {
                             let sub = req.get("subtype").and_then(Value::as_str).unwrap_or("?");
-                            write_line(&mut stdin, &json!({"type":"control_response","response":{"subtype":"error","request_id": id,"error": format!("cc-remoted does not handle {sub}")}})).await;
+                            write_line(&mut stdin, &json!({"type":"control_response","response":{"subtype":"error","request_id": id,"error": format!("aeond does not handle {sub}")}})).await;
                             None
                         }
                     }

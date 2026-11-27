@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::MAX_UPLOAD_BYTES;
+use aeon_proto::MAX_UPLOAD_BYTES;
 use serde_json::Value;
 
 use crate::index::Index;

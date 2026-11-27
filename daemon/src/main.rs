@@ -1,4 +1,4 @@
-//! `cc-remoted`: lets paired phones watch and drive Claude Code sessions on this Mac
+//! `aeond`: lets paired phones watch and drive Claude Code sessions on this Mac
 //! over iroh (direct QUIC with hole punching, relay fallback, mDNS on the LAN).
 
 mod changes;
@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use cc_remote_proto::{ALPN, pair_uri};
+use aeon_proto::{ALPN, OLD_ALPN, pair_uri};
 use clap::{Parser, Subcommand};
 use iroh::Endpoint;
 use iroh::endpoint::presets;
@@ -40,7 +40,7 @@ use crate::store::{PAIRING_TTL, Store};
 #[command(version, about)]
 struct Cli {
     /// Where the key, paired devices and pairing token live.
-    #[arg(long, global = true, env = "CC_REMOTED_HOME")]
+    #[arg(long, global = true, env = "AEON_HOME")]
     home: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
@@ -94,7 +94,7 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "cc_remoted=info,iroh=warn,iroh_mdns_address_lookup=warn".into()),
+                .unwrap_or_else(|_| "aeond=info,iroh=warn,iroh_mdns_address_lookup=warn".into()),
         )
         .with_writer(std::io::stderr)
         // Colours only in a terminal: the menu bar app's log file and systemd's journal keep the
@@ -113,7 +113,7 @@ async fn main() -> Result<()> {
             // One daemon per home: a second one would fight over the same endpoint id.
             let lock = std::fs::File::create(store.home().join("daemon.lock"))?;
             if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
-                eprintln!("cc-remoted is already running for {}", store.home().display());
+                eprintln!("aeond is already running for {}", store.home().display());
                 std::process::exit(EXIT_ALREADY_RUNNING);
             }
             let projects_dir = match projects_dir {
@@ -126,21 +126,21 @@ async fn main() -> Result<()> {
             };
             let mut builder = Endpoint::builder(presets::N0)
                 .secret_key(store.secret_key()?)
-                .alpns(vec![ALPN.to_vec()]);
+                .alpns(vec![ALPN.to_vec(), OLD_ALPN.to_vec()]);
             if !no_mdns {
                 builder = builder.address_lookup(MdnsAddressLookup::builder());
             }
             let endpoint = builder.bind().await.context("binding iroh endpoint")?;
 
             let devices = store.devices()?;
-            eprintln!("cc-remoted {}", env!("CARGO_PKG_VERSION"));
+            eprintln!("aeond {}", env!("CARGO_PKG_VERSION"));
             eprintln!("  endpoint id : {}", endpoint.id());
             eprintln!("  claude      : {}", claude_bin.display());
             eprintln!("  transcripts : {}", projects_dir.display());
             eprintln!("  home        : {}", store.home().display());
             eprintln!("  paired      : {} device(s)", devices.len());
             if devices.is_empty() {
-                eprintln!("  Run `cc-remoted pair` in another terminal to pair a phone.");
+                eprintln!("  Run `aeond pair` in another terminal to pair a phone.");
             }
             if tokio::time::timeout(Duration::from_secs(10), endpoint.online()).await.is_err() {
                 eprintln!("  warning: no relay reachable yet; only direct/LAN connections will work");
@@ -234,7 +234,7 @@ async fn main() -> Result<()> {
             if !uri_only {
                 print_qr(&uri)?;
                 println!("Scan with the app within {} minutes (single use).", PAIRING_TTL.as_secs() / 60);
-                println!("The daemon (`cc-remoted serve`) must be running.");
+                println!("The daemon (`aeond serve`) must be running.");
             }
             println!("{uri}");
         }

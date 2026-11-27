@@ -1,4 +1,4 @@
-//! Wire protocol between a phone (or any client) and `cc-remoted` on the Mac.
+//! Wire protocol between a phone (or any client) and `aeond` on the Mac.
 //!
 //! Transport: one iroh QUIC connection with ALPN [`ALPN`]. Every request opens its
 //! own bidirectional stream. Each stream carries newline-delimited JSON: the client
@@ -21,7 +21,7 @@
 //! when the phone shows it: of a line, by its place there, or a file a phone sent.
 //!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
-//! reached through the `cc-remote` mod inside them instead of a second Claude:
+//! reached through the `aeon` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
 //! their permission requests, and `Request::Desktop` sends messages, stops turns,
 //! compacts and answers permissions.
@@ -33,7 +33,10 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
-pub const ALPN: &[u8] = b"cc-remote/0";
+pub const ALPN: &[u8] = b"aeon/0";
+/// What the app spoke when it was cc-remote (bundle id `tech.annexflow.ccremote`): the daemon takes
+/// it too, so a phone with that app keeps working until the new one is installed and paired.
+pub const OLD_ALPN: &[u8] = b"cc-remote/0";
 
 /// Largest single frame. Transcript lines with screenshots can be several MB.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -41,8 +44,8 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
 
 /// URI scheme encoded in the pairing QR code:
-/// `ccremote://pair?id=<endpoint id>&token=<one-time token>&name=<host name>`
-pub const PAIR_SCHEME: &str = "ccremote://pair";
+/// `aeon://pair?id=<endpoint id>&token=<one-time token>&name=<host name>`
+pub const PAIR_SCHEME: &str = "aeon://pair";
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -96,7 +99,7 @@ pub enum Request {
         fast: Option<bool>,
     },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
-    /// (the desktop app, a terminal) through the `cc-remote` mod running inside
+    /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
     Desktop { session_id: String, action: DesktopAction },
     /// Puts a file from the phone on the Mac, for a message to name: Claude
@@ -180,7 +183,7 @@ pub struct ClaudeProject {
     /// The project's folder on the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// Its git remote as `host/owner/repo` (`github.com/Lavmee/cc-remote`): how a project is
+    /// Its git remote as `host/owner/repo` (`github.com/Lavmee/aeon`): how a project is
     /// told on two machines, whose paths differ.
     pub remote: String,
     /// The memory files, `projects/<key>/memory/<name>`.
@@ -299,9 +302,27 @@ pub enum DesktopAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         updated_input: Option<Value>,
         /// Claude Code's `PermissionUpdate` list to apply when allowing: the mode a
-        /// plan goes on in (`setMode` after `ExitPlanMode`).
+        /// plan goes on in (`setMode` after `ExitPlanMode`), edits without asking from now on.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         updated_permissions: Option<Value>,
+    },
+    /// Puts the session in another permission mode at once, as its menu on the Mac would: only a
+    /// lower one (`plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`), which the
+    /// desktop app takes from the session itself; a higher one it puts to the person at the Mac.
+    /// Only where `DesktopSettings::sets_mode`. A refusal comes on `Subscribe` as
+    /// `DesktopRefused`.
+    SetMode { mode: String },
+    /// Puts a model and effort over the Mac's for the session's requests from the next one on,
+    /// until it is taken off (both none) or Claude there starts again: the desktop app lets no
+    /// session change its own, so its menu goes on showing its own, and the mod shows over the
+    /// prompt there what the phone put. `title` is what it shows (`Sonnet 5.5 · низкое`).
+    Override {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
 }
 
@@ -414,6 +435,17 @@ pub enum Response {
         open: bool,
         busy: bool,
         surface: Option<String>,
+        /// Its mod compacts for a phone (`DesktopPresence::compacts`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        compacts: bool,
+        /// Its mode, model and effort (`DesktopPresence::settings`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settings: Option<DesktopSettings>,
+    },
+    /// The session's mod could not do a `DesktopAction::SetMode` or `Override` (`Subscribe`):
+    /// why, in the desktop app's words.
+    DesktopRefused {
+        error: String,
     },
     /// How full the session's context window is, as Claude Code on the Mac measured it
     /// (`Subscribe`, a session the mod reported on): sent once caught up, when known, and again
@@ -511,7 +543,7 @@ pub struct SessionInfo {
     /// True while this daemon is running Claude in this session.
     pub running: bool,
     /// Set while the session is open in Claude Code on the Mac (the desktop
-    /// app, a terminal) with the `cc-remote` mod loaded.
+    /// app, a terminal) with the `aeon` mod loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<DesktopPresence>,
     /// When the turn Claude is in started (a run of the daemon's, or a turn of the session open
@@ -583,6 +615,39 @@ pub struct DesktopPresence {
     pub surface: Option<String>,
     /// A turn is running.
     pub busy: bool,
+    /// Its mod compacts the conversation for a phone (`DesktopAction::Compact`): a mod of a
+    /// session opened before the mod could stays as it was until Claude starts again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacts: bool,
+    /// Its mode, model and effort, as its mod last read them; none from a mod of before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<DesktopSettings>,
+}
+
+/// What a session open on the Mac runs with, as its mod read it: the desktop app's own menus
+/// (`get_session` of its `ccd_session_mgmt`), and what a phone put over them.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct DesktopSettings {
+    /// The permission mode: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`.
+    /// None in a terminal, which doesn't tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The model the Mac runs it on (`claude-opus-5-5`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Its effort level there; none in a terminal, or for a model without effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The model a phone put over the Mac's (`DesktopAction::Override`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_model: Option<String>,
+    /// The effort a phone put over the Mac's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_effort: Option<String>,
+    /// Its mode can be lowered from a phone (`DesktopAction::SetMode`): a session of the desktop
+    /// app; a terminal's can't.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sets_mode: bool,
 }
 
 /// Reads newline-delimited JSON frames.
@@ -647,7 +712,7 @@ pub fn truncate(s: &str, max_chars: usize) -> String {
     out
 }
 
-/// Pairing URI shown as a QR code by `cc-remoted pair`. `os` is the daemon's
+/// Pairing URI shown as a QR code by `aeond pair`. `os` is the daemon's
 /// (`std::env::consts::OS`): the phone speaks of a Mac or of a server by it.
 pub fn pair_uri(endpoint_id: &str, token: &str, host_name: &str, os: &str) -> String {
     format!(
@@ -734,7 +799,7 @@ mod tests {
         assert_eq!(info.host_name.as_deref(), Some("Sam's MacBook Pro"));
         assert_eq!(info.os.as_deref(), Some("linux"));
         // From a daemon older than the field.
-        let old = parse_pair_uri("ccremote://pair?id=abc123&token=tok&name=Mac").unwrap();
+        let old = parse_pair_uri("aeon://pair?id=abc123&token=tok&name=Mac").unwrap();
         assert_eq!(old.os, None);
     }
 
@@ -824,6 +889,32 @@ mod tests {
         assert_eq!(compacted, r#"{"type":"compacted"}"#);
         let base = serde_json::to_string(&Response::ContextBase { system: 12_000, tools: 43_000 }).unwrap();
         assert_eq!(base, r#"{"type":"context_base","system":12000,"tools":43000}"#);
+    }
+
+    #[test]
+    fn mode_and_model_go_and_come_as_the_phone_spells_them() {
+        let mode = serde_json::to_string(&DesktopAction::SetMode { mode: "plan".into() }).unwrap();
+        assert_eq!(mode, r#"{"type":"set_mode","mode":"plan"}"#);
+        let over = DesktopAction::Override { model: Some("sonnet".into()), effort: Some("low".into()), title: Some("Sonnet".into()) };
+        assert_eq!(serde_json::to_string(&over).unwrap(), r#"{"type":"override","model":"sonnet","effort":"low","title":"Sonnet"}"#);
+        let off: DesktopAction = serde_json::from_str(r#"{"type":"override"}"#).unwrap();
+        assert!(matches!(off, DesktopAction::Override { model: None, effort: None, title: None }));
+
+        let settings = DesktopSettings {
+            mode: Some("auto".into()),
+            model: Some("claude-opus-5-5".into()),
+            effort: Some("xhigh".into()),
+            override_model: Some("sonnet".into()),
+            override_effort: None,
+            sets_mode: true,
+        };
+        let state = Response::DesktopState { open: true, busy: false, surface: Some("desktop".into()), compacts: true, settings: Some(settings) };
+        assert_eq!(
+            serde_json::to_string(&state).unwrap(),
+            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true}}"#
+        );
+        let refused = serde_json::to_string(&Response::DesktopRefused { error: "no".into() }).unwrap();
+        assert_eq!(refused, r#"{"type":"desktop_refused","error":"no"}"#);
     }
 
     #[test]

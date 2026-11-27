@@ -1,10 +1,10 @@
-//! `cc-remote`: a terminal stand-in for the phone app, for testing `cc-remoted`.
+//! `aeon`: a terminal stand-in for the phone app, for testing `aeond`.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{
+use aeon_proto::{
     ALPN, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput, parse_pair_uri, truncate, write_frame,
 };
 use clap::{Parser, Subcommand};
@@ -26,10 +26,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Pair using the URI printed by `cc-remoted pair`.
+    /// Pair using the URI printed by `aeond pair`.
     Pair {
         uri: String,
-        #[arg(long, default_value = "cc-remote CLI")]
+        #[arg(long, default_value = "aeon CLI")]
         device_name: String,
     },
     Hello,
@@ -59,6 +59,16 @@ enum Command {
     Stop { session_id: String },
     /// Compact a session open in Claude on the Mac, as `/compact` there; `tail` shows how it went.
     Compact { session_id: String },
+    /// Lower the permission mode of a session open in the desktop app (`plan`, `default`, …).
+    Mode { session_id: String, mode: String },
+    /// Put a model and effort over the Mac's for a session open there; neither takes them off.
+    Override {
+        session_id: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
+    },
     /// Put a file on the Mac, as the phone's + does, and print where it went; a message names it
     /// on a line of its own as `[Attached: <path>]`.
     Upload { file: PathBuf },
@@ -122,7 +132,7 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let home = match cli.home {
         Some(h) => h,
-        None => dirs::config_dir().context("no config dir")?.join("cc-remote-client"),
+        None => dirs::config_dir().context("no config dir")?.join("aeon-client"),
     };
     std::fs::create_dir_all(&home)?;
     let endpoint = Endpoint::builder(presets::N0).secret_key(load_key(&home)?).bind().await?;
@@ -157,7 +167,7 @@ async fn main() -> Result<()> {
             if !watch {
                 send.finish()?;
             }
-            let print = |s: &cc_remote_proto::SessionInfo| {
+            let print = |s: &aeon_proto::SessionInfo| {
                 println!(
                     "{}  {:<14} {}{}{}{}  [{}]{}",
                     s.id,
@@ -227,7 +237,7 @@ async fn main() -> Result<()> {
                         let action = DesktopAction::Decide {
                             request_id,
                             decision,
-                            message: Some("denied from cc-remote CLI".into()),
+                            message: Some("denied from aeon CLI".into()),
                             updated_input: None,
                             updated_permissions: None,
                         };
@@ -343,6 +353,17 @@ async fn main() -> Result<()> {
             desktop(&conn, &session_id, DesktopAction::Compact).await?;
             println!("compact sent");
         }
+        Command::Mode { session_id, mode } => {
+            let conn = connect(&endpoint, &home).await?;
+            desktop(&conn, &session_id, DesktopAction::SetMode { mode }).await?;
+            println!("mode sent");
+        }
+        Command::Override { session_id, model, effort } => {
+            let conn = connect(&endpoint, &home).await?;
+            let title = model.clone().map(|m| effort.as_ref().map_or(m.clone(), |e| format!("{m} · {e}")));
+            desktop(&conn, &session_id, DesktopAction::Override { model, effort, title }).await?;
+            println!("override sent");
+        }
         Command::Run { prompt, session, cwd, mode, model, effort, fast, auto } => {
             let conn = connect(&endpoint, &home).await?;
             let req = Request::Run {
@@ -400,7 +421,7 @@ async fn main() -> Result<()> {
 }
 
 async fn connect(endpoint: &Endpoint, home: &std::path::Path) -> Result<Connection> {
-    let host: Host = serde_json::from_slice(&std::fs::read(home.join("host.json")).context("not paired yet: run `cc-remote pair <uri>`")?)?;
+    let host: Host = serde_json::from_slice(&std::fs::read(home.join("host.json")).context("not paired yet: run `aeon pair <uri>`")?)?;
     let id: EndpointId = host.id.parse()?;
     endpoint.connect(id, ALPN).await.context("connecting to the Mac")
 }

@@ -1,15 +1,15 @@
 //! Files the daemon keeps in its home directory
-//! (`~/Library/Application Support/cc-remoted` by default):
+//! (`~/Library/Application Support/aeond` by default):
 //! - `secret.key`  — the endpoint's Ed25519 key; its public half is the address phones dial.
 //! - `devices.json` — paired phones, by endpoint id.
-//! - `pairing.json` — the one pending pairing token, written by `cc-remoted pair`.
+//! - `pairing.json` — the one pending pairing token, written by `aeond pair`.
 
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::PushTarget;
+use aeon_proto::PushTarget;
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 
@@ -43,12 +43,26 @@ pub struct Store {
     devices: std::sync::Arc<std::sync::Mutex<Option<DevicesRead>>>,
 }
 
+/// What the home was called before Aeon: `cc-remoted`, beside it.
+const OLD_HOME: &str = "cc-remoted";
+
+/// Takes the home of before over, once: its key is the endpoint id phones know this machine by,
+/// and it holds the paired devices and the push key.
+fn move_old_home(home: &Path) -> Result<()> {
+    let Some(old) = home.parent().map(|p| p.join(OLD_HOME)) else { return Ok(()) };
+    if home.exists() || !old.is_dir() || home.file_name().is_none_or(|n| n == OLD_HOME) {
+        return Ok(());
+    }
+    std::fs::rename(&old, home).with_context(|| format!("moving {} to {}", old.display(), home.display()))
+}
+
 impl Store {
     pub fn open(home: Option<PathBuf>) -> Result<Self> {
         let home = match home {
             Some(h) => h,
-            None => dirs::config_dir().context("no config dir")?.join("cc-remoted"),
+            None => dirs::config_dir().context("no config dir")?.join("aeond"),
         };
+        move_old_home(&home)?;
         std::fs::create_dir_all(&home)?;
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700))?;
         Ok(Self { home, devices: Default::default() })
@@ -72,7 +86,7 @@ impl Store {
         Ok(key)
     }
 
-    /// Paired phones; read again only when the file changed (`cc-remoted revoke` writes it too).
+    /// Paired phones; read again only when the file changed (`aeond revoke` writes it too).
     pub fn devices(&self) -> Result<Vec<Device>> {
         let path = self.home.join("devices.json");
         let modified = match std::fs::metadata(&path) {
@@ -130,7 +144,7 @@ impl Store {
 
     /// Consumes the pending token if `token` matches and adds the device.
     pub fn complete_pairing(&self, token: &str, id: &EndpointId, name: &str) -> Result<()> {
-        let Some(pending) = self.pending() else { bail!("no pairing in progress (run `cc-remoted pair`)") };
+        let Some(pending) = self.pending() else { bail!("no pairing in progress (run `aeond pair`)") };
         if !constant_time_eq(pending.token.as_bytes(), token.as_bytes()) {
             bail!("wrong pairing token");
         }
@@ -218,6 +232,22 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_of_before_is_taken_over_with_its_key() {
+        let parent = std::env::temp_dir().join(format!("aeon-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        let old = Store::open(Some(parent.join(OLD_HOME))).unwrap();
+        let id = old.secret_key().unwrap().public();
+        let store = Store::open(Some(parent.join("aeond"))).unwrap();
+        assert_eq!(store.secret_key().unwrap().public(), id, "the same endpoint id: phones stay paired");
+        assert!(!parent.join(OLD_HOME).exists());
+        // Once moved, a new folder of the old name is left alone.
+        std::fs::create_dir_all(parent.join(OLD_HOME)).unwrap();
+        Store::open(Some(parent.join("aeond"))).unwrap();
+        assert!(parent.join(OLD_HOME).exists());
+        let _ = std::fs::remove_dir_all(&parent);
+    }
 
     #[test]
     fn pairing_is_one_time_and_checks_token() {

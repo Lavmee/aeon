@@ -1,6 +1,6 @@
 //! Files a phone sends for a message to name (`Request::Upload`). Each is kept in a folder of its
 //! own under `<home>/uploads`, by the name the phone gave it: every Claude this daemon starts may
-//! read there (`--add-dir`), and the cc-remote mod lets a session open on the Mac read there
+//! read there (`--add-dir`), and the aeon mod lets a session open on the Mac read there
 //! without asking. A week later they are gone.
 
 use std::fs;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
-use cc_remote_proto::MAX_UPLOAD_BYTES;
+use aeon_proto::MAX_UPLOAD_BYTES;
 
 /// How long an upload is kept: long enough for the session that names it to read it again.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn saves_into_a_folder_of_its_own() {
-        let home = std::env::temp_dir().join(format!("cc-remoted-uploads-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("aeond-uploads-{}", std::process::id()));
         let a = save(&home, "photo.jpg", b"one").unwrap();
         let b = save(&home, "photo.jpg", b"two").unwrap();
         assert_ne!(a, b);

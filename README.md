@@ -1,4 +1,4 @@
-# cc-remote
+# aeon
 
 Демон для Mac, через который телефон смотрит и ведёт сессии Claude Code по
 [iroh](https://iroh.computer): прямой QUIC с пробивом NAT, relay как запасной
@@ -8,12 +8,12 @@
 
 ```
 proto/   типы протокола и NDJSON-фрейминг (пойдёт в iOS-клиент через uniffi)
-daemon/  cc-remoted — сервер на Mac
-mac/     Aeon — приложение в строке меню (SwiftUI), запускает cc-remoted
-plugin/  мод cc-remote для Claude Code: связывает открытые на Mac сессии с демоном
-cli/     cc-remote — терминальный клиент вместо телефона, для проверки
+daemon/  aeond — сервер на Mac
+mac/     Aeon — приложение в строке меню (SwiftUI), запускает aeond
+plugin/  мод aeon для Claude Code: связывает открытые на Mac сессии с демоном
+cli/     aeon — терминальный клиент вместо телефона, для проверки
 scripts/build-app.sh   — собирает dist/Aeon.app
-scripts/install-linux.sh — ставит cc-remoted на Linux-сервер службой systemd
+scripts/install-linux.sh — ставит aeond на Linux-сервер службой systemd
 scripts/fake-claude.py — заглушка Claude CLI для тестов без расхода токенов
 ```
 
@@ -33,7 +33,7 @@ claude   # затем /login
 ## Сессии, открытые в Claude на Mac (мод)
 
 Если сессия открыта в десктопном Claude или в терминале, телефон работает прямо в
-ней, а не запускает второй Claude поверх той же истории. Это делает мод `cc-remote`
+ней, а не запускает второй Claude поверх той же истории. Это делает мод `aeon`
 ([plugin/](plugin/)), который Claude Code загружает в каждую интерактивную сессию:
 
 - держит у демона долгий запрос (до 25 с), который возвращается сразу, как только с
@@ -52,32 +52,41 @@ claude   # затем /login
 Установка один раз (сессии, которые уже открыты, подхватят мод после переоткрытия):
 
 ```bash
-claude plugin marketplace add /path/to/cc-remote
-claude plugin install cc-remote@cc-remote
+claude plugin marketplace add /path/to/aeon
+claude plugin install aeon@aeon
+```
+
+Мод читается прямо из `plugin/`: правка действует в сессиях, запущенных после неё
+(или после `/reload-plugins` в открытой).
+
+Если стоит мод прежнего имени, `cc-remote`, сначала уберите его: иначе демон будут опрашивать оба.
+
+```bash
+claude plugin uninstall cc-remote@cc-remote && claude plugin marketplace remove cc-remote
 ```
 
 Мод говорит с демоном по HTTP через Unix-сокет
-`~/Library/Application Support/cc-remoted/bridge.sock` (0600; демон ещё и
+`~/Library/Application Support/aeond/bridge.sock` (0600; демон ещё и
 сверяет uid процесса). Без демона все вызовы тихо падают, и сессия ведёт себя как
-без мода. Запуски, которые демон делает сам (`CC_REMOTE_DAEMON_RUN=1`), и headless
+без мода. Запуски, которые демон делает сам (`AEON_DAEMON_RUN=1`), и headless
 `claude -p` без интерфейса мод не трогает.
 
 ## iOS-приложение
 
 ```
 mobile/                 Rust-ядро для iOS: iroh + протокол, экспорт в Swift через uniffi
-ios/CCRemoteCore/       Swift-пакет: xcframework с ядром, типы протокола, RemoteHost/RunChannel
-ios/CCRemote/           SwiftUI-приложение (ForeskoChatSDK, вид и навигация как в NewChat)
+ios/AeonCore/       Swift-пакет: xcframework с ядром, типы протокола, RemoteHost/RunChannel
+ios/Aeon/           SwiftUI-приложение (ForeskoChatSDK, вид и навигация как в NewChat)
 scripts/build-ios-core.sh — собирает xcframework и Swift-биндинги
 ```
 
 ```bash
 ./scripts/build-ios-core.sh
-open ios/CCRemote/CCRemote.xcodeproj
+open ios/Aeon/Aeon.xcodeproj
 ```
 
 - Сопряжение: QR-код из меню Mac («Подключить телефон…»), вставка ссылки или
-  открытие ссылки `ccremote://pair?…`.
+  открытие ссылки `aeon://pair?…`.
 - Список сессий Mac, транскрипт в реальном времени, отправка сообщений,
   Allow/Deny на карточке инструмента, остановка, новая сессия в папке.
 - Устроено как NewChat: на iPhone сессия поверх списка в шторке (свайп вбок или
@@ -99,7 +108,7 @@ open ios/CCRemote/CCRemote.xcodeproj
   Claude Code на Mac, в открытых там сессиях и в запусках демона; для папки, где ещё ничего
   не открывали, телефон получает последний список другой.
 - «+» в поле прикрепляет фото (из галереи или с камеры) и файлы. Каждый сразу уходит на
-  Mac, в `~/Library/Application Support/cc-remoted/uploads/` (хранится неделю), а
+  Mac, в `~/Library/Application Support/aeond/uploads/` (хранится неделю), а
   сообщение называет его строкой `[Attached: <путь>]`; Claude читает файл сам, картинки
   и PDF тоже. Claude, которого запускает демон, получает эту папку через `--add-dir`,
   а мод в сессиях на Mac разрешает её чтение без вопроса. Фото уходят JPEG до 2048 px.
@@ -138,7 +147,7 @@ open ios/CCRemote/CCRemote.xcodeproj
   Пуши отправляет сам Mac через Apple (APNs), своего сервера нет. Нужен
   ключ APNs команды разработчика: Certificates, IDs & Profiles → Keys → «+» → Apple Push
   Notifications service; скачанный `AuthKey_<id>.p8` кладётся без переименования в
-  `~/Library/Application Support/cc-remoted/`. «Прислать пробное» в настройках проверяет
+  `~/Library/Application Support/aeond/`. «Прислать пробное» в настройках проверяет
   всю цепочку.
 - Сессии, открытые на Mac, помечены «на Mac» / «в терминале»: сообщения, «Стоп» и
   разрешения идут в тот Claude через мод, режим и модель берутся из той сессии.
@@ -154,7 +163,7 @@ open ios/CCRemote/CCRemote.xcodeproj
 ```
 
 Иконка iPhone в строке меню; волны рядом с ней значат, что телефон подключён.
-Демон `cc-remoted` лежит внутри `.app` и запускается дочерним процессом:
+Демон `aeond` лежит внутри `.app` и запускается дочерним процессом:
 
 - статус (в сети через relay или только LAN), устройства с отметкой «подключено»,
   активные запуски Claude, число сессий Claude на связи через мод;
@@ -162,7 +171,7 @@ open ios/CCRemote/CCRemote.xcodeproj
   сопряжения показывает имя устройства;
 - удаление устройства сразу рвёт его соединения;
 - выбор `claude` вручную, «Запускать при входе» (SMAppService), лог в
-  `~/Library/Logs/cc-remoted.log`.
+  `~/Library/Logs/aeond.log`.
 
 Приложение берёт `PATH` из login-shell (`$SHELL -ilc`), чтобы демон и
 инструменты Claude видели то же, что в терминале. Демон держит pipe на stdin и
@@ -175,8 +184,8 @@ open ios/CCRemote/CCRemote.xcodeproj
 
 ```bash
 cargo build --release
-./target/release/cc-remoted serve          # в одном терминале
-./target/release/cc-remoted pair           # в другом: QR-код на 10 минут, одноразовый
+./target/release/aeond serve          # в одном терминале
+./target/release/aeond pair           # в другом: QR-код на 10 минут, одноразовый
 ```
 
 `claude` ищется в `PATH`, потом в `~/.local/bin`, `~/.claude/local`, потом в
@@ -187,19 +196,19 @@ cargo build --release
 Проверка без телефона:
 
 ```bash
-./target/release/cc-remote pair 'ccremote://pair?id=…&token=…'
-./target/release/cc-remote ls
-./target/release/cc-remote tail <session-id>
-./target/release/cc-remote run "что дальше?" --session <session-id>
-./target/release/cc-remote run "привет" --cwd ~/code/project
-./target/release/cc-remote say <session-id> "привет"         # в сессию, открытую на Mac
-./target/release/cc-remote stop <session-id>
-./target/release/cc-remote tail <session-id> --answer allow  # отвечать на её разрешения
-./target/release/cc-remote upload screenshot.png             # печатает [Attached: <путь на Mac>]
+./target/release/aeon pair 'aeon://pair?id=…&token=…'
+./target/release/aeon ls
+./target/release/aeon tail <session-id>
+./target/release/aeon run "что дальше?" --session <session-id>
+./target/release/aeon run "привет" --cwd ~/code/project
+./target/release/aeon say <session-id> "привет"         # в сессию, открытую на Mac
+./target/release/aeon stop <session-id>
+./target/release/aeon tail <session-id> --answer allow  # отвечать на её разрешения
+./target/release/aeon upload screenshot.png             # печатает [Attached: <путь на Mac>]
 ```
 
-Управление устройствами: `cc-remoted devices`, `cc-remoted revoke <имя|id>`.
-Данные демона: `~/Library/Application Support/cc-remoted/` (ключ, `devices.json`).
+Управление устройствами: `aeond devices`, `aeond revoke <имя|id>`.
+Данные демона: `~/Library/Application Support/aeond/` (ключ, `devices.json`).
 
 ## Сервер на Linux
 
@@ -207,24 +216,24 @@ cargo build --release
 `claude setup-token`). Из копии репозитория:
 
 ```bash
-scripts/install-linux.sh --name Annex      # сборка, /usr/local/bin, служба cc-remoted
-cc-remoted pair                            # QR-код в терминале
+scripts/install-linux.sh --name Annex      # сборка, /usr/local/bin, служба aeond
+aeond pair                            # QR-код в терминале
 ```
 
 Телефон подключает его так же, как Mac: «Подключить ещё Mac или сервер» и камера на QR-код из
-терминала (или ссылка под ним). Имя (`--name`) хранится в `~/.config/cc-remoted/name`: имя хоста у
+терминала (или ссылка под ним). Имя (`--name`) хранится в `~/.config/aeond/name`: имя хоста у
 серверов часто — номер у провайдера. Повторный запуск скрипта пересобирает и перезапускает
-службу. Под root служба системная (`systemctl status cc-remoted`, `journalctl -u cc-remoted`), под
+службу. Под root служба системная (`systemctl status aeond`, `journalctl -u aeond`), под
 другим пользователем — пользовательская, с `loginctl enable-linger`. Служба получает `PATH`
 того, кто её ставил: Claude и его инструменты находят то же, что в терминале.
 
 Отличия от Mac:
 
-- Данные демона — `~/.config/cc-remoted/`, mDNS выключен (`--no-mdns`): в локальной сети
+- Данные демона — `~/.config/aeond/`, mDNS выключен (`--no-mdns`): в локальной сети
   сервера телефона нет, связь идёт напрямую через NAT или через relay.
 - «Без дела» — это терминалы: никто не печатал ни в одном (`/dev/pts`, как `w`) две минуты, или
   их нет вовсе. Тогда, как на Mac, решения держатся для телефона и уходят пушем.
-- Пушам нужен тот же ключ APNs: положите `AuthKey_<key id>.p8` в `~/.config/cc-remoted/`.
+- Пушам нужен тот же ключ APNs: положите `AuthKey_<key id>.p8` в `~/.config/aeond/`.
 - Сессии, открытые в терминале на сервере (tmux, SSH), телефон ведёт через мод, как на Mac:
   `scripts/install-linux.sh --with-mod` ставит его в Claude Code сервера.
 - Закреплённых сессий и окна десктопа нет: это часть десктопного приложения Claude.
@@ -244,9 +253,9 @@ cc-remoted pair                            # QR-код в терминале
 Выбор хранится для пары; «При открытии приложения» — синхронизировать выбранное само, не чаще
 раза в 15 минут. Компьютеры друг с другом не связываются: демон каждого отдаёт список
 (`claude_inventory`), читает и пишет файлы (`claude_read`, `claude_write`), а что куда — решает
-телефон. Проверить список из терминала: `cc-remote claude`.
+телефон. Проверить список из терминала: `aeon claude`.
 
-## Протокол (`cc-remote/0`)
+## Протокол (`aeon/0`)
 
 Одно iroh-соединение, на каждый запрос свой двунаправленный поток, в потоке
 NDJSON. Клиент пишет `Request`, демон отвечает кадрами `Response`. Типы в
@@ -261,7 +270,7 @@ NDJSON. Клиент пишет `Request`, демон отвечает кадр�
 | `subscribe {session_id, from_line \| tail}` | `entry {line, entry}` × N, `caught_up {next_line, first_line}`, дальше новые `entry` вживую |
 | `history {session_id, before_line, limit}` | `entry` × N (строки до `before_line`), `history_end {from_line}` |
 | `run {session_id \| cwd, prompt, permission_mode, model}` | `claude {event}` (сырой stream-json), `permission_request`, `run_finished` |
-| `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `decide {request_id, decision: allow\|deny\|ask, message}`. Сообщение во время хода ждёт его конца |
+| `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `decide {request_id, decision: allow\|deny\|ask, message, updated_permissions?}`, `set_mode {mode}` (только ниже текущего), `override {model?, effort?, title?}` (модель и усилие поверх меню Mac; без обоих — снять). Сообщение во время хода ждёт его конца |
 | `upload {name, data}` | `uploaded {path}`; `data` — base64, до 20 МБ |
 | `withdraw_message {session_id, id}` | `done`, или `error`, если Claude уже взял сообщение: забирает сообщение, ждущее конца хода |
 | `edit_message {session_id, id, text}` | `done` или `error`: другие слова для сообщения, ждущего конца хода |
@@ -276,9 +285,11 @@ NDJSON. Клиент пишет `Request`, демон отвечает кадр�
 строк каждого транскрипта и дочитывает только дописанное, поэтому список и открытие
 сессии не зависят от размера файлов.
 
-Для сессии, открытой на Mac, `subscribe` ещё присылает `desktop_state {open, busy, surface}`,
-`permission_request` и `permission_resolved {request_id}`, а `list_sessions` — поле
-`desktop {surface, busy}`. `run` в такой сессии демон отклоняет.
+Для сессии, открытой на Mac, `subscribe` ещё присылает `desktop_state {open, busy, surface,
+compacts?, settings?}` (`settings`: `mode`, `model`, `effort`, `override_model`, `override_effort`,
+`sets_mode` — как их прочитал мод), `desktop_refused {error}` (мод не смог сменить режим или
+модель), `permission_request` и `permission_resolved {request_id}`, а `list_sessions` — поле
+`desktop {surface, busy, …}`. `run` в такой сессии демон отклоняет.
 
 Во время `run` клиент шлёт в тот же поток `permission_decision`, `message`
 (следующее сообщение) или `interrupt`. Когда клиент закрывает свою сторону

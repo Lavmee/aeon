@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use cc_remote_proto::{SessionInfo, truncate};
+use aeon_proto::{SessionInfo, truncate};
 use memchr::memmem;
 use serde::Deserialize;
 

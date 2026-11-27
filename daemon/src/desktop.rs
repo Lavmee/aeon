@@ -1,5 +1,5 @@
 //! The desktop bridge: sessions open in an interactive Claude Code on this Mac
-//! (the desktop app, a terminal) reach the daemon through the `cc-remote` mod
+//! (the desktop app, a terminal) reach the daemon through the `aeon` mod
 //! running inside each of them, and phones reach those sessions through it.
 //!
 //! The mod speaks plain HTTP/1.1 over `bridge.sock` in the daemon's home
@@ -7,12 +7,13 @@
 //!
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
-//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?}` | `{commands, watched}`  |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted, error?}` | `{}`  |
+//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?}` | `{commands, watched}` |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused, error?}` | `{}` |
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id}` | `{decision, message}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
 //! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |
+//! | `/v1/settings`   | `{session, mode?, model?, effort?, override_model?, override_effort?, sets_mode?}` | `{known}` |
 //!
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
@@ -35,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
-use cc_remote_proto::{ContextParts, DesktopDecision, DesktopPresence};
+use aeon_proto::{ContextParts, DesktopDecision, DesktopPresence, DesktopSettings};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
@@ -141,6 +142,11 @@ struct Presence {
     held: u32,
     /// When its current turn started, in ms since the epoch.
     busy_since: Option<u64>,
+    /// Its mod compacts for a phone: it says so in its polls, or it measured the context (a mod
+    /// that does came with compacting).
+    compacts: bool,
+    /// Its mode, model and effort, as its mod last told them.
+    settings: Option<DesktopSettings>,
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
@@ -150,6 +156,8 @@ enum Command {
     Message { id: String, text: String },
     Interrupt { id: String },
     Compact { id: String },
+    Mode { id: String, mode: String },
+    Override { id: String, model: Option<String>, effort: Option<String>, title: Option<String> },
 }
 
 struct Pending {
@@ -202,6 +210,8 @@ pub enum DesktopEvent {
     Context { session: String, context: ContextUsage },
     /// A compaction a phone asked for ended; `error` says why nothing was compacted.
     Compacted { session: String, error: Option<String> },
+    /// The mod could not change the mode or the model as a phone asked.
+    Refused { session: String, error: String },
 }
 
 impl DesktopEvent {
@@ -211,7 +221,8 @@ impl DesktopEvent {
             | Self::Permission { session, .. }
             | Self::Resolved { session, .. }
             | Self::Context { session, .. }
-            | Self::Compacted { session, .. } => session,
+            | Self::Compacted { session, .. }
+            | Self::Refused { session, .. } => session,
         }
     }
 }
@@ -259,8 +270,8 @@ impl Desktop {
     }
 
     /// Queues a phone's action for the session's mod, or answers a permission.
-    pub fn act(&self, session: &str, action: cc_remote_proto::DesktopAction) -> Result<()> {
-        use cc_remote_proto::DesktopAction;
+    pub fn act(&self, session: &str, action: aeon_proto::DesktopAction) -> Result<()> {
+        use aeon_proto::DesktopAction;
         let mut state = self.state.lock().unwrap();
         if let DesktopAction::Decide { request_id, decision, message, updated_input, updated_permissions } = action {
             let Some(pending) = state.pending.remove(&request_id).filter(|p| p.session == session) else {
@@ -277,6 +288,13 @@ impl Desktop {
         if matches!(action, DesktopAction::Compact) && presence.busy {
             bail!("Claude is working in this session: compact it once the turn ends");
         }
+        // A mod of before tells no settings, and takes what it doesn't know for a stop.
+        if matches!(action, DesktopAction::Override { .. }) && presence.settings.is_none() {
+            bail!("this session's model can only be changed where it is open");
+        }
+        if matches!(action, DesktopAction::SetMode { .. }) && !presence.settings.as_ref().is_some_and(|s| s.sets_mode) {
+            bail!("this session's mode can only be changed where it is open");
+        }
         state.next_id += 1;
         let id = state.next_id.to_string();
         let command = match action {
@@ -288,6 +306,8 @@ impl Desktop {
             }
             DesktopAction::Interrupt => Command::Interrupt { id },
             DesktopAction::Compact => Command::Compact { id },
+            DesktopAction::SetMode { mode } => Command::Mode { id, mode },
+            DesktopAction::Override { model, effort, title } => Command::Override { id, model, effort, title },
             DesktopAction::Decide { .. } => unreachable!(),
         };
         state.queues.entry(session.to_string()).or_default().push_back(command);
@@ -407,10 +427,14 @@ impl Desktop {
     async fn poll(self: &Arc<Self>, poll: PollBody) -> Value {
         let changed = {
             let mut state = self.state.lock().unwrap();
-            let presence = DesktopPresence { surface: poll.surface.clone(), busy: poll.busy };
+            let known = state.sessions.get(&poll.session);
+            let compacts = poll.compacts || known.is_some_and(|p| p.compacts);
+            let settings = known.and_then(|p| p.settings.clone());
+            let presence = DesktopPresence { surface: poll.surface.clone(), busy: poll.busy, compacts, settings };
             match state.sessions.get_mut(&poll.session) {
                 Some(p) => {
                     let changed = p.public() != presence;
+                    p.compacts = compacts;
                     p.surface = poll.surface;
                     p.set_busy(poll.busy);
                     p.seen = Instant::now();
@@ -418,7 +442,7 @@ impl Desktop {
                     changed.then_some(presence)
                 }
                 None => {
-                    tracing::info!(session = %poll.session, cwd = ?poll.cwd, "desktop session opened");
+                    tracing::info!(session = %poll.session, cwd = ?poll.cwd, compacts = poll.compacts, "desktop session opened");
                     state.sessions.insert(
                         poll.session.clone(),
                         Presence {
@@ -427,6 +451,8 @@ impl Desktop {
                             seen: Instant::now(),
                             held: 1,
                             busy_since: poll.busy.then(now_ms),
+                            compacts,
+                            settings: None,
                         },
                     );
                     Some(presence)
@@ -500,21 +526,52 @@ impl Desktop {
                 }
                 self.emit(DesktopEvent::Compacted { session: event.session, error: event.error });
             }
+            "refused" => {
+                let error = event.error.unwrap_or_else(|| "the mod gave no reason".into());
+                tracing::info!(session = %event.session, %error, "desktop session settings not changed");
+                self.emit(DesktopEvent::Refused { session: event.session, error });
+            }
             other => tracing::debug!(kind = other, "unknown desktop event"),
         }
     }
 
     /// Keeps what the mod measured, and tells the phones following the session when it changed.
     fn measure(&self, body: ContextBody) {
-        let changed = {
+        let (changed, learned) = {
             let mut state = self.state.lock().unwrap();
             let changed = state.contexts.get(&body.session) != Some(&body.context);
             state.contexts.insert(body.session.clone(), body.context.clone());
-            changed
+            // A mod that measures the context compacts it too.
+            let learned = state.sessions.get_mut(&body.session).filter(|p| !p.compacts).map(|p| {
+                p.compacts = true;
+                p.public()
+            });
+            (changed, learned)
         };
+        if let Some(presence) = learned {
+            self.emit(DesktopEvent::State { session: body.session.clone(), presence: Some(presence) });
+        }
         if changed {
             self.emit(DesktopEvent::Context { session: body.session, context: body.context });
         }
+    }
+
+    /// Keeps the session's mode, model and effort as its mod read them, and tells the phones
+    /// following the session when they changed. False for a session not open yet (the mod told
+    /// them before its first poll came): it tells them again.
+    fn settings(&self, body: SettingsBody) -> bool {
+        let presence = {
+            let mut state = self.state.lock().unwrap();
+            let Some(p) = state.sessions.get_mut(&body.session) else { return false };
+            if p.settings.as_ref() == Some(&body.settings) {
+                return true;
+            }
+            tracing::info!(session = %body.session, settings = ?body.settings, "desktop session settings");
+            p.settings = Some(body.settings);
+            p.public()
+        };
+        self.emit(DesktopEvent::State { session: body.session, presence: Some(presence) });
+        true
     }
 
     /// Holds the permission for a phone, with how long it may wait; `None` when no phone has the
@@ -560,7 +617,7 @@ impl Presence {
     }
 
     fn public(&self) -> DesktopPresence {
-        DesktopPresence { surface: self.surface.clone(), busy: self.busy }
+        DesktopPresence { surface: self.surface.clone(), busy: self.busy, compacts: self.compacts, settings: self.settings.clone() }
     }
 }
 
@@ -634,11 +691,15 @@ struct PollBody {
     /// How long the poll may be held; none answers at once.
     #[serde(default)]
     wait_ms: Option<u64>,
+    /// The mod compacts for a phone. A mod of before says nothing, and takes `compact` for a
+    /// stop: in a session between turns, nothing at all.
+    #[serde(default)]
+    compacts: bool,
 }
 
 #[derive(Deserialize)]
 struct LimitsBody {
-    windows: Vec<cc_remote_proto::LimitWindow>,
+    windows: Vec<aeon_proto::LimitWindow>,
 }
 
 #[derive(Deserialize)]
@@ -648,6 +709,13 @@ struct EventBody {
     /// Why a compaction did not happen.
     #[serde(default)]
     error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SettingsBody {
+    session: String,
+    #[serde(flatten)]
+    settings: DesktopSettings,
 }
 
 #[derive(Deserialize)]
@@ -749,6 +817,7 @@ async fn handle(
             desktop.measure(b);
             json!({})
         }),
+        "/v1/settings" => parse(&body).map(|b| json!({ "known": desktop.settings(b) })),
         "/v1/commands" => parse::<CommandsBody>(&body).map(|b| {
             commands.observe(&b.cwd, b.commands);
             json!({})
@@ -801,11 +870,11 @@ fn reply(status: StatusCode, value: Value) -> Response<Full<Bytes>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_remote_proto::DesktopAction;
+    use aeon_proto::DesktopAction;
 
     async fn poll(desktop: &Arc<Desktop>, session: &str, busy: bool) -> Value {
         desktop
-            .poll(PollBody { session: session.into(), cwd: None, surface: Some("desktop".into()), busy, watched: None, wait_ms: None })
+            .poll(PollBody { session: session.into(), cwd: None, surface: Some("desktop".into()), busy, watched: None, wait_ms: None, compacts: false })
             .await
     }
 
@@ -852,6 +921,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_mod_that_says_so_or_measures_compacts() {
+        let desktop = Arc::new(Desktop::default());
+        // The first mod held its polls too, and knew no compacting: how long it waits says nothing.
+        let first = PollBody { session: "old".into(), cwd: None, surface: None, busy: false, watched: None, wait_ms: Some(0), compacts: false };
+        desktop.poll(first).await;
+        assert!(!desktop.presence("old").unwrap().compacts);
+        // One that measures the context came with compacting.
+        desktop.measure(serde_json::from_str(r#"{"session":"old","window":200000}"#).unwrap());
+        assert!(desktop.presence("old").unwrap().compacts);
+        // Today's says so from its first poll: known after the daemon restarts.
+        let today = PollBody { session: "new".into(), cwd: None, surface: None, busy: false, watched: None, wait_ms: Some(0), compacts: true };
+        desktop.poll(today).await;
+        assert!(desktop.presence("new").unwrap().compacts);
+    }
+
+    #[tokio::test]
+    async fn settings_the_mod_reads_reach_phones_and_mode_and_model_go_even_mid_turn() {
+        let desktop = Arc::new(Desktop::default());
+        let mut events = desktop.events();
+        let told = r#"{"session":"s","mode":"auto","model":"claude-opus-5-5","effort":"xhigh","sets_mode":true}"#;
+        // Told before the first poll: not kept, and the mod hears so.
+        assert!(!desktop.settings(serde_json::from_str(told).unwrap()));
+        poll(&desktop, "s", true).await;
+        // A mod of before tells nothing, and would take either for a stop.
+        let mode = || DesktopAction::SetMode { mode: "plan".into() };
+        let over = || DesktopAction::Override { model: Some("sonnet".into()), effort: Some("low".into()), title: Some("Sonnet · низкое".into()) };
+        assert!(desktop.act("s", mode()).is_err());
+        assert!(desktop.act("s", over()).is_err());
+        assert!(desktop.settings(serde_json::from_str(told).unwrap()));
+        let settings = desktop.presence("s").unwrap().settings.unwrap();
+        assert_eq!((settings.mode.as_deref(), settings.effort.as_deref(), settings.sets_mode), (Some("auto"), Some("xhigh"), true));
+        // Told again unchanged: nobody is bothered.
+        desktop.settings(serde_json::from_str(told).unwrap());
+        let mut states = 0;
+        while let Ok(event) = events.try_recv() {
+            states += usize::from(matches!(&*event, DesktopEvent::State { presence: Some(p), .. } if p.settings.is_some()));
+        }
+        assert_eq!(states, 1);
+        // A poll keeps them.
+        poll(&desktop, "s", true).await;
+        assert!(desktop.presence("s").unwrap().settings.is_some());
+
+        // Claude works, and they go anyway: they apply to what comes next.
+        desktop.act("s", mode()).unwrap();
+        desktop.act("s", over()).unwrap();
+        let answer = poll(&desktop, "s", true).await;
+        assert_eq!(answer["commands"][0]["kind"], "mode");
+        assert_eq!(answer["commands"][0]["mode"], "plan");
+        assert_eq!(answer["commands"][1]["kind"], "override");
+        assert_eq!(answer["commands"][1]["model"], "sonnet");
+
+        desktop.event(EventBody { session: "s".into(), kind: "refused".into(), error: Some("not allowed".into()) });
+        assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Refused { error, .. } if error == "not allowed"));
+    }
+
+    #[tokio::test]
     async fn compacting_waits_for_the_turn_to_end() {
         let desktop = Arc::new(Desktop::default());
         poll(&desktop, "s", true).await;
@@ -893,6 +1018,7 @@ mod tests {
                         busy: false,
                         watched: Some(watched),
                         wait_ms: Some(25_000),
+                        compacts: false,
                     })
                     .await
             })
@@ -924,7 +1050,7 @@ mod tests {
         let desktop = Arc::new(Desktop::default());
         assert!(desktop.presence("s").is_none());
         poll(&desktop, "s", false).await;
-        assert_eq!(desktop.presence("s"), Some(DesktopPresence { surface: Some("desktop".into()), busy: false }));
+        assert_eq!(desktop.presence("s"), Some(DesktopPresence { surface: Some("desktop".into()), busy: false, compacts: false, settings: None }));
         desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), error: None });
         assert!(desktop.presence("s").unwrap().busy);
         desktop.event(EventBody { session: "s".into(), kind: "end".into(), error: None });
@@ -1031,6 +1157,7 @@ mod tests {
                         busy: true,
                         watched: Some(false),
                         wait_ms: Some(20_000),
+                        compacts: false,
                     })
                     .await
             }

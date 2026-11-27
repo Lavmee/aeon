@@ -1,10 +1,10 @@
 //! The account's subscription limits as Claude last saw them: the five-hour and the weekly window,
 //! each with how much of it is used and when it resets. They come with Claude's own requests, so
 //! nothing is asked of the API for them: from the `rate_limit_event` of the runs this daemon starts,
-//! and from the cc-remote mod in each session open on the Mac. The latest reading wins; phones
+//! and from the aeon mod in each session open on the Mac. The latest reading wins; phones
 //! watching the session list get each new one.
 
-use cc_remote_proto::LimitWindow;
+use aeon_proto::LimitWindow;
 use serde_json::Value;
 use tokio::sync::watch;
 

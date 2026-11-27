@@ -1,5 +1,5 @@
 //! The slash commands a session can run, for a phone's composer. Claude Code lists them itself:
-//! the cc-remote mod in each session open on the Mac sends its `$.command.list()` when the session
+//! the aeon mod in each session open on the Mac sends its `$.command.list()` when the session
 //! starts and whenever it changes, and the runs this daemon starts answer `initialize` with theirs
 //! and say `commands_changed`. A folder has commands of its own (its `.claude`, the plugins it
 //! enables), so the latest list of each folder is kept, in the daemon's home, for a phone to have
@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use cc_remote_proto::SlashCommand;
+use aeon_proto::SlashCommand;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
