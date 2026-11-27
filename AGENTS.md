@@ -64,7 +64,10 @@ cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'pla
 `scripts/setup-mac-runner.sh` ставит его агентом входа (LaunchAgent, метка `aeon-ios`), а workflow
 `iOS` (`.github/workflows/ios.yml`) на пуш в `main` с правками iOS, ядра или протокола собирает
 ядро, гоняет тесты `AeonCore` и собирает приложение. Запустить вручную — `gh workflow run iOS`,
-следить — `gh run watch`, ошибки — `gh run view --log-failed`.
+следить — `gh run watch`, ошибки — `gh run view --log-failed`. Xcode на этом Mac держит DerivedData,
+кэш компиляции и архивы на внешнем диске (`/Volumes/LVM/Xcode`), куда агенту входа писать нельзя:
+workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECustomCompilationCacheLocation=…`),
+и архиву для TestFlight нужен свой `-archivePath`.
 
 ## Чего не делать
 

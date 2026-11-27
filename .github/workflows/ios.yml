@@ -24,7 +24,8 @@ jobs:
     runs-on: [self-hosted, macOS, aeon-ios]
     timeout-minutes: 60
     env:
-      # Kept between runs, and apart from the Xcode of whoever uses the Mac.
+      # Kept between runs, and apart from the Xcode of whoever uses the Mac, whose settings may put
+      # its build folders on an external disk the runner can't write to.
       DERIVED: ${{ github.workspace }}/../DerivedData
     steps:
       - uses: actions/checkout@v4
@@ -48,22 +49,18 @@ jobs:
           echo "DESTINATION=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
-      - name: Where a /Volumes path comes from (temporary)
-        run: |
-          defaults read com.apple.dt.Xcode 2>/dev/null | grep -iE 'volumes|location|derived|custom' || true
-          env | grep -i volumes || true
-          ls -la ios/AeonCore ios/AeonCore/.swiftpm 2>/dev/null || true
-          grep -rIl Volumes ios/AeonCore/.swiftpm "$HOME/Library/Developer/Xcode/UserData" 2>/dev/null | head || true
-
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
 
       - name: AeonCore tests
         working-directory: ios/AeonCore
-        run: xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core" test
+        run: >-
+          xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
+          -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" test
 
       - name: App
         working-directory: ios/Aeon
         run: >-
           xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "$DESTINATION"
-          -derivedDataPath "$DERIVED/app" CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath "$DERIVED/app" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex"
+          CODE_SIGNING_ALLOWED=NO build
