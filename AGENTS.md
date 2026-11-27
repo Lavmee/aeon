@@ -67,7 +67,11 @@ cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'pla
 следить — `gh run watch`, ошибки — `gh run view --log-failed`. Xcode на этом Mac держит DerivedData,
 кэш компиляции и архивы на внешнем диске (`/Volumes/LVM/Xcode`), куда агенту входа писать нельзя:
 workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECustomCompilationCacheLocation=…`),
-и архиву для TestFlight нужен свой `-archivePath`.
+и архиву для TestFlight нужен свой `-archivePath`. Раннеру нужна связка ключей входа (пароль git
+к приватному ForeskoChatSDK, подпись): скрипт снимает `SessionCreate` с plist, который ставит сам
+раннер. Сборка в TestFlight — `gh workflow run TestFlight` (`.github/workflows/testflight.yml`):
+подпись и выгрузка через ключ App Store Connect API из секретов `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+`ASC_KEY`, номер сборки — время (`ГГГГММДД.ЧЧММ` по UTC).
 
 ## Чего не делать
 

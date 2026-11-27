@@ -1,0 +1,83 @@
+# Archives the app on the Mac's runner and uploads it to TestFlight: `gh workflow run TestFlight`.
+# Signing and the upload go through the App Store Connect API key in the repository's secrets
+# (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY: the .p8 as it is): xcodebuild makes the certificates and
+# profiles it needs with it, and nobody has to be logged in to Xcode.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: [self-hosted, macOS, aeon-ios]
+    timeout-minutes: 90
+    env:
+      # Apart from the Mac's own Xcode, whose settings put these on an external disk the runner
+      # can't write to (see AGENTS.md).
+      DERIVED: ${{ github.workspace }}/../DerivedData
+      ARCHIVE: ${{ github.workspace }}/../Aeon.xcarchive
+      EXPORT: ${{ github.workspace }}/../export
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+
+      - name: Rust core for iOS
+        run: scripts/build-ios-core.sh
+
+      - name: API key
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          (umask 077 && printf '%s\n' "$ASC_KEY" > "$key")
+          echo "KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # Each upload needs a build number of its own, higher than the last: the time does it, and
+      # stays above those uploaded from Xcode by hand.
+      - name: Build number
+        run: echo "BUILD=$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))" >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          rm -rf "$ARCHIVE"
+          xcodebuild -quiet -project ios/Aeon/Aeon.xcodeproj -scheme Aeon -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
+            -derivedDataPath "$DERIVED/release" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD" archive
+
+      - name: Upload to TestFlight
+        run: |
+          team=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$ARCHIVE/Info.plist")
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$team</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          rm -rf "$EXPORT"
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          echo "Build $BUILD uploaded: it shows in TestFlight once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
