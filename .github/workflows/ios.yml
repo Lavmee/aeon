@@ -49,6 +49,16 @@ jobs:
           echo "DESTINATION=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
+      - name: Keychain access (temporary)
+        run: |
+          for f in "$HOME"/Library/LaunchAgents/actions.runner.*.plist; do echo "$f SessionCreate=$(/usr/libexec/PlistBuddy -c 'Print :SessionCreate' "$f" 2>&1)"; done
+          launchctl managername || true
+          security list-keychains || true
+          security default-keychain || true
+          security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" 2>&1 || true
+          git config --show-origin --get-all credential.helper || true
+          printf 'protocol=https\nhost=github.com\n\n' | git credential-osxkeychain get 2>&1 | sed 's/password=.*/password=<set>/' || true
+
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
 
