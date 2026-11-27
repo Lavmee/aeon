@@ -10,8 +10,9 @@
 #   --name NAME     what GitHub calls this runner (default: the Mac's name)
 #   --reconfigure   register again, e.g. after the runner was removed on GitHub
 #
-# It runs as you, in your login session, as a LaunchAgent: the signing identities are in your
-# login keychain and the simulator needs a GUI session, which a LaunchDaemon has neither of. So it
+# It runs as you, in your login session, as a LaunchAgent with your login keychain: the signing
+# identities and git's password for GitHub are there, and the simulator needs a GUI session, which
+# a LaunchDaemon has neither of. So it
 # starts when you log in; to come back after a restart with nobody at the Mac, turn on automatic
 # login (the script says how at the end). Run it again any time: it only fixes what is missing.
 set -euo pipefail
@@ -113,6 +114,14 @@ fi
 if [ -z "$PLIST" ]; then
   say "starting at login (LaunchAgent)"
   ./svc.sh install >/dev/null
+  PLIST="$(ls "$HOME"/Library/LaunchAgents/actions.runner.*aeon*.plist 2>/dev/null | head -1 || true)"
+fi
+# The runner's own plist gives it a security session of its own, without your login keychain:
+# git's password for GitHub (the chat SDK is private) and the signing identities are there.
+if [ -n "$PLIST" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :SessionCreate' "$PLIST" 2>/dev/null)" = true ]; then
+  say "letting the runner use your login keychain"
+  plutil -replace SessionCreate -bool NO "$PLIST"
+  ./svc.sh stop >/dev/null 2>&1 || true
 fi
 ./svc.sh start >/dev/null 2>&1 || true
 ./svc.sh status | grep -iE 'started|running|stopped|not' | head -2 || true
