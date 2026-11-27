@@ -163,6 +163,12 @@ final class SessionModel {
     @ObservationIgnored private var rejoining: Task<Void, Never>?
     /// A message that waited went to Claude as the turn ended: another turn follows in the run.
     @ObservationIgnored private var turnFollows = false
+    /// The five-hour window of the limits as the turn began, as the first of Claude's requests in
+    /// it read it, and as the last did: how far the turn moved it. Other sessions on the account
+    /// move it too, meanwhile.
+    @ObservationIgnored private var limitBeforeTurn: LimitWindow?
+    @ObservationIgnored private var limitFirstInTurn: LimitWindow?
+    @ObservationIgnored private var limitInTurn: LimitWindow?
     /// What Claude left running in the background in this phone's run, in the order it began: the
     /// run goes on after the turn for it, and Claude takes a turn of its own as it ends.
     private(set) var runTasks: [(id: String, title: String)] = []
@@ -902,6 +908,7 @@ final class SessionModel {
     private func beginTurn() {
         phase = .working
         runStartedAt = .now
+        measureTurn(from: freshLimit())
     }
 
     private static func isAlreadyRunning(_ error: any Error) -> Bool {
@@ -945,6 +952,7 @@ final class SessionModel {
         runMessageID = nil
         runReachedClaude = false
         phase = .working
+        measureTurn(from: freshLimit())
         Task { await consume(run, events: events) }
     }
 
@@ -967,17 +975,21 @@ final class SessionModel {
                 case .claude(let event) where event["type"]?.string == "system":
                     noteTask(event)
                     runReachedClaude = true
+                case .claude(let event) where event["type"]?.string == "rate_limit_event":
+                    noteLimits(event)
+                    runReachedClaude = true
                 case .claude(let event) where event["type"]?.string == "result":
                     let failed = event["is_error"]?.bool == true
                     if failed {
                         runError = explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
                     }
-                    transcript.append(.custom(.incoming, Self.summary(of: event, failed: failed, changes: turnChanges())))
+                    transcript.append(.custom(.incoming, turnSummary(of: event, failed: failed)))
                     if turnFollows {
                         // The message that waited is the next turn: the run stays open to answer
                         // what Claude asks in it.
                         turnFollows = false
                         runStartedAt = .now
+                        measureTurn(from: limitInTurn)
                     } else if !runTasks.isEmpty {
                         // Claude stays for the work it left in the background, and takes a turn of
                         // its own as it ends: the run stays open for that, and for messages meanwhile.
@@ -1076,6 +1088,8 @@ final class SessionModel {
             // Claude has the message: the run began with it.
             runReachedClaude = true
             phase = attached.inTurn ? .working : .idle
+            // Taken over midway, the turn's start is unknown: its first reading here stands for it.
+            measureTurn(from: nil)
             Task { await consume(attached.channel, events: attached.channel.events()) }
         } catch {
             guard !RemoteError.isOffline(error) else { return }
@@ -1141,21 +1155,70 @@ final class SessionModel {
         }
     }
 
-    private static func summary(of event: JSONValue, failed: Bool, changes: TurnChanges?) -> TurnSummary {
+    /// The turn's end in the chat. Claude Code's `total_cost_usd` is the session's, counted at the
+    /// API's prices from its start, the turns before this run's included: for a subscription, which
+    /// pays nothing per turn, the share of its limit the turn took stands instead.
+    private func turnSummary(of event: JSONValue, failed: Bool) -> TurnSummary {
         let label: String
         switch event["subtype"]?.string {
         case "error_max_turns": label = "Остановлено: лимит шагов"
         case _ where failed: label = "Остановлено с ошибкой"
         default: label = "Готово"
         }
+        let subscription = limitInTurn != nil || AppModel.keptLimits(host: hostId) != nil
         return TurnSummary(
             succeeded: !failed,
             label: label,
             duration: event["duration_ms"]?.number.map { .milliseconds(Int64($0)) },
             steps: event["num_turns"]?.number.map { Int($0) },
-            costUSD: event["total_cost_usd"]?.number,
-            changes: changes
+            costUSD: subscription ? nil : event["total_cost_usd"]?.number,
+            limitShare: limitShare(),
+            changes: turnChanges()
         )
+    }
+
+    // MARK: The limits a turn takes
+
+    /// A turn begins: its share of the limit is counted from `before`, or else from the first
+    /// reading in it.
+    private func measureTurn(from before: LimitWindow?) {
+        limitBeforeTurn = before
+        limitFirstInTurn = nil
+        limitInTurn = nil
+    }
+
+    /// The five-hour window as the phone last heard of it, while that is recent enough to stand
+    /// for the moment the turn begins: later, other sessions' use would count as the turn's.
+    private func freshLimit() -> LimitWindow? {
+        guard let kept = AppModel.keptLimits(host: hostId), Date.now.timeIntervalSince(kept.observedAt) < 30 * 60,
+              let window = kept.session, !window.hasReset()
+        else { return nil }
+        return window
+    }
+
+    /// A reading of the limits that came with one of Claude's requests in the run.
+    private func noteLimits(_ event: JSONValue) {
+        guard let window = event["rate_limit_info"]?["unifiedWindows"]?["five_hour"], let used = window["utilization"]?.number else { return }
+        let reading = LimitWindow(kind: "five_hour", usedPercent: used * 100,
+                                  resetsAtMs: window["resetsAt"]?.number.map { UInt64($0) * 1000 })
+        if limitFirstInTurn == nil { limitFirstInTurn = reading }
+        limitInTurn = reading
+    }
+
+    /// How far the turn moved the five-hour window, in percent: `nil` when its requests didn't
+    /// say, it didn't move, or it started over meanwhile.
+    private func limitShare() -> Double? {
+        guard let end = limitInTurn else { return nil }
+        let start = [limitBeforeTurn, limitFirstInTurn].compactMap { $0 }.first { Self.sameWindow($0, end) }
+        guard let start else { return nil }
+        let share = end.usedPercent - start.usedPercent
+        return share >= 0.05 ? share : nil
+    }
+
+    /// Two readings of the same window, not one before it started over and one after.
+    private static func sameWindow(_ a: LimitWindow, _ b: LimitWindow) -> Bool {
+        guard let first = a.resetsAtMs, let second = b.resetsAtMs else { return true }
+        return first > second ? first - second < 15 * 60_000 : second - first < 15 * 60_000
     }
 
     /// What the turn now ending changed: the edits since the last message of yours.

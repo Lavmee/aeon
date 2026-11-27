@@ -122,7 +122,9 @@ final class AppModel {
 
     private static func limitsKey(_ host: String) -> String { "limits.\(host)" }
 
-    private static func keptLimits(host: String) -> AccountLimits? {
+    /// The last reading of the Mac's limits, kept on the phone: none for an account without them,
+    /// one that pays by the token.
+    static func keptLimits(host: String) -> AccountLimits? {
         UserDefaults.standard.data(forKey: limitsKey(host)).flatMap { try? JSONDecoder().decode(AccountLimits.self, from: $0) }
     }
 
