@@ -54,6 +54,9 @@ cd ios/AeonCore && xcodebuild -scheme AeonCore -destination 'platform=iOS Simula
 cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
+По одному имени `xcodebuild` ищет устройство на самой новой iOS из Xcode, а там iPhone 17 Pro может
+не быть (у iOS 27 свои модели): тогда добавьте версию, `name=iPhone 17 Pro,OS=26.5`.
+
 Перед тем как сказать «готово», соберите приложение без предупреждений в своих файлах и
 прогоните `cargo test --workspace`, если трогали Rust.
 
