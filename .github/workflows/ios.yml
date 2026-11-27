@@ -48,6 +48,13 @@ jobs:
           echo "DESTINATION=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
+      - name: Where a /Volumes path comes from (temporary)
+        run: |
+          defaults read com.apple.dt.Xcode 2>/dev/null | grep -iE 'volumes|location|derived|custom' || true
+          env | grep -i volumes || true
+          ls -la ios/AeonCore ios/AeonCore/.swiftpm 2>/dev/null || true
+          grep -rIl Volumes ios/AeonCore/.swiftpm "$HOME/Library/Developer/Xcode/UserData" 2>/dev/null | head || true
+
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
 
