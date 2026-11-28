@@ -72,6 +72,19 @@ starting.
 - The APNs key is the owner's secret: don't read it, don't copy it anywhere else, and don't put it
   in the repository.
 
+## The site
+
+- `site/` is `https://aeon.annexflow.tech`: the privacy policy App Store Connect links to and a
+  page about the app at `/`. The policy is English at `/privacy/`, which lists the translations,
+  and each translation is at `/<language>/privacy/` (`/ru/privacy/`, `/zh-hans/privacy/`); the
+  English one applies where they differ.
+- Caddy serves a copy of it from `/opt/caddy/sites/aeon` (`/etc/caddy/sites/aeon` in the container,
+  which mounts `/opt/caddy` read-only): the `@aeon` handler in the `*.annexflow.tech` block, before
+  the 404 for unknown sites.
+- To update: `git pull` in `/home/aeon`, then `cp -r /home/aeon/site/. /opt/caddy/sites/aeon/`.
+  Caddy needs no reload for new files. A file removed from `site/` stays there until removed by
+  hand.
+
 ## TestFlight
 
 - `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build

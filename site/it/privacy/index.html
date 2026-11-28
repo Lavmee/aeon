@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Informativa sulla privacy di Aeon</title>
+  <meta name="description" content="Cosa fa con i tuoi dati Aeon, l’app per iPhone per le tue sessioni di Claude Code.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/it/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>Informativa sulla privacy</h1>
+  <p class="secondary">In vigore dal 28 novembre 2026. Questa è una traduzione: in caso di
+  differenze con la <a href="/privacy/" hreflang="en">versione inglese</a>, prevale la versione
+  inglese.</p>
+
+  <p>Aeon è un’app per iPhone che ti permette di seguire e gestire le sessioni di Claude Code sul tuo
+  Mac o server Linux. Funziona insieme ad Aeon su quel computer: l’app nella barra dei menu e il
+  servizio <code>aeond</code>. In questa informativa, “noi” indica lo sviluppatore di Aeon, che
+  pubblica l’app sull’App Store e gestisce il suo relay per le notifiche push.</p>
+
+  <h2>In breve</h2>
+  <ul>
+    <li>Aeon non ha account, analisi, pubblicità né segnalazioni di arresti anomali, e non ti
+    traccia.</li>
+    <li>Le tue sessioni, i tuoi messaggi, foto e file viaggiano solo tra il tuo telefono e il tuo
+    computer, cifrati. Non li vediamo mai.</li>
+    <li>L’unico server che gestiamo è il relay per le notifiche. Non può leggerle e non tiene alcun
+    elenco di telefoni.</li>
+    <li>Non vendiamo né condividiamo dati personali.</li>
+  </ul>
+
+  <h2>Il tuo telefono e il tuo computer</h2>
+  <p>Abbini Aeon a un computer scansionando un codice QR su di esso. Tutto ciò che l’app mostra
+  proviene da quel computer: le sessioni di Claude Code, i nomi e le cartelle dei tuoi progetti, i
+  limiti di utilizzo di Claude. Ciò che invii (messaggi, risposte alle domande di Claude, foto e
+  file) va solo a quel computer.</p>
+  <p>Sul telefono, Aeon conserva i computer abbinati, una chiave con cui questi riconoscono il
+  telefono, una cache delle sessioni che hai aperto, le tue impostazioni e le chiavi per le
+  notifiche. Le chiavi si trovano nel portachiavi di iOS. Tutto questo resta sul telefono e viene
+  eliminato quando elimini l’app.</p>
+  <p>Sul computer, Aeon conserva i telefoni abbinati (i loro nomi e le loro chiavi pubbliche), la
+  propria chiave, un indice delle sessioni di Claude Code e le foto e i file che hai inviato dal
+  telefono. Tutto questo resta sul tuo computer.</p>
+  <p>Claude Sync (Settings › Claude Sync) copia la memoria, le skill, i plugin e le impostazioni di
+  Claude Code tra i tuoi computer. Passa dal tuo telefono, non da noi.</p>
+
+  <h2>La connessione</h2>
+  <p>Il telefono e il computer comunicano tramite <a href="https://iroh.computer">iroh</a>, con
+  crittografia end-to-end basata sulle chiavi dei dispositivi stessi. Sulla stessa rete si collegano
+  direttamente: per questo iOS chiede ad Aeon l’accesso alla rete locale. Altrove si collegano
+  direttamente via internet quando possibile, altrimenti tramite server relay pubblici gestiti da
+  n0, gli sviluppatori di iroh. I relay trasmettono solo pacchetti cifrati e non possono
+  leggerli.</p>
+  <p>Perché il telefono trovi il computer senza porte aperte, ogni dispositivo pubblica la propria
+  chiave pubblica e l’indirizzo del proprio server relay nel servizio DNS di n0. Come qualsiasi
+  server su internet, i server di n0 vedono gli indirizzi IP dei dispositivi che vi si
+  collegano.</p>
+
+  <h2>Fotocamera e foto</h2>
+  <p>Aeon usa la fotocamera per scansionare il codice QR di abbinamento e per scattare le foto che
+  invii a Claude. Le foto e i file che scegli vanno solo al tuo computer. Aeon vede solo le foto che
+  scegli, non il resto della tua libreria.</p>
+
+  <h2>Claude e Anthropic</h2>
+  <p>Aeon non comunica con Anthropic e non vede mai il tuo accesso a Claude. Usa il Claude Code che
+  hai installato e a cui hai effettuato l’accesso sul tuo computer, e i tuoi messaggi arrivano a
+  Claude tramite esso, come se li digitassi al computer: a essi si applica
+  l’<a href="https://www.anthropic.com/legal/privacy">informativa sulla privacy</a> di Anthropic.
+  Aeon non è affiliata ad Anthropic.</p>
+
+  <h2>Notifiche</h2>
+  <p>Le notifiche sono facoltative; puoi disattivarle nelle impostazioni di Aeon o in Impostazioni
+  di iOS. Quando sono attive, iOS fornisce ad Aeon un token del dispositivo dal servizio di notifiche
+  push di Apple. Il tuo computer invia una notifica quando Claude attende una tua decisione o ha
+  finito di rispondere, tramite il nostro relay per le notifiche push all’indirizzo
+  <code>push.aeon.annexflow.tech</code>, che la consegna ad Apple.</p>
+  <ul>
+    <li>Il telefono invia al relay il proprio token del dispositivo e gli identificativi pubblici dei
+    computer abbinati, e riceve in cambio un identificativo sigillato per ogni computer: il token e
+    l’identificativo del computer, cifrati con una chiave che ha solo il relay. Il telefono consegna a
+    ogni computer il suo identificativo sigillato, così il computer non conosce mai il token e il
+    relay non tiene alcun elenco di telefoni o token.</li>
+    <li>Il tuo computer cifra il testo di ogni notifica con una chiave ricevuta dal tuo telefono. Il
+    relay vede solo il testo cifrato e il tipo di notifica. Invia ad Apple un testo generico
+    (“Claude is waiting for you”, “Claude ti sta aspettando”), e il tuo telefono decifra il testo
+    reale.</li>
+    <li>Il relay memorizza solo gli hash degli identificativi sigillati revocati, affinché smettano
+    di funzionare, per un massimo di 180 giorni. In memoria conserva contatori di limitazione della
+    frequenza di breve durata e gli hash dei token che Apple ha segnalato come non validi. Il suo
+    registro annota che una notifica è stata inviata, il suo tipo e i primi caratteri
+    dell’identificativo pubblico del computer: nessun indirizzo IP, nessun token, nessun testo delle
+    notifiche.</li>
+    <li>Annullare l’abbinamento di un computer o disattivare le notifiche revoca gli identificativi
+    sigillati. Ognuno scade 180 giorni dopo che il relay lo ha creato.</li>
+  </ul>
+  <p>Apple consegna le notifiche secondo la propria
+  <a href="https://www.apple.com/legal/privacy/">informativa sulla privacy</a>.</p>
+
+  <h2>Chi altro è coinvolto</h2>
+  <ul>
+    <li>Apple: l’App Store e le notifiche push.</li>
+    <li>n0: server relay e DNS per la connessione tra i tuoi dispositivi.</li>
+    <li>Anthropic: tramite il Claude Code sul tuo computer, non tramite Aeon.</li>
+  </ul>
+  <p>Aeon non contiene codice di terze parti per analisi, pubblicità o tracciamento.</p>
+
+  <h2>Conservazione ed eliminazione dei dati</h2>
+  <p>Non abbiamo dati che ti identifichino, quindi non c’è nulla che dobbiamo consegnare o
+  eliminare: ciò che Aeon conserva si trova sul tuo telefono e sul tuo computer. Elimina l’app per
+  rimuoverlo dal telefono, e annulla l’abbinamento del telefono o rimuovi Aeon dal computer per
+  rimuoverlo da lì. Gli hash degli identificativi sigillati revocati sul relay scadono dopo 180
+  giorni.</p>
+
+  <h2>Minori</h2>
+  <p>Aeon è uno strumento per sviluppatori e non è destinata ai minori. Non raccogliamo dati
+  personali da nessuno, minori compresi.</p>
+
+  <h2>Modifiche</h2>
+  <p>Se questa informativa cambia, la nuova versione sarà pubblicata su questa pagina con una nuova
+  data.</p>
+
+  <h2>Contatti</h2>
+  <p>Domande sulla privacy:
+  <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kebijakan Privasi Aeon</title>
+  <meta name="description" content="Apa yang dilakukan Aeon, aplikasi iPhone untuk sesi Claude Code milik Anda sendiri, terhadap data Anda.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/id/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>Kebijakan Privasi</h1>
+  <p class="secondary">Berlaku sejak 28 November 2026. Ini adalah terjemahan: jika berbeda dengan
+  <a href="/privacy/" hreflang="en">versi bahasa Inggris</a>, yang berlaku adalah versi bahasa
+  Inggris.</p>
+
+  <p>Aeon adalah aplikasi iPhone untuk memantau dan mengendalikan sesi Claude Code di Mac atau server
+  Linux milik Anda sendiri. Aeon bekerja bersama Aeon di komputer tersebut: aplikasi bar menu dan
+  layanan <code>aeond</code>. Dalam kebijakan ini, “kami” berarti pengembang Aeon, yang menerbitkan
+  aplikasi ini di App Store dan menjalankan server relai notifikasinya.</p>
+
+  <h2>Ringkasnya</h2>
+  <ul>
+    <li>Aeon tidak memiliki akun, analitik, iklan, maupun laporan kerusakan, dan tidak melacak
+    Anda.</li>
+    <li>Sesi, pesan, foto, dan file Anda hanya berpindah antara ponsel Anda dan komputer Anda
+    sendiri, dalam keadaan terenkripsi. Kami tidak pernah melihatnya.</li>
+    <li>Satu-satunya server yang kami jalankan adalah server relai notifikasi. Server ini tidak dapat
+    membaca isi notifikasi dan tidak menyimpan daftar ponsel.</li>
+    <li>Kami tidak menjual atau membagikan data pribadi.</li>
+  </ul>
+
+  <h2>Ponsel dan komputer Anda</h2>
+  <p>Anda memasangkan Aeon dengan sebuah komputer dengan memindai kode QR di komputer itu. Semua yang
+  ditampilkan aplikasi berasal dari komputer tersebut: sesi Claude Code, nama dan folder proyek Anda,
+  batas penggunaan Claude. Apa yang Anda kirim (pesan, jawaban atas pertanyaan Claude, foto, dan file)
+  hanya sampai ke komputer itu.</p>
+  <p>Di ponsel, Aeon menyimpan komputer yang telah Anda pasangkan, kunci yang mengenali ponsel di
+  komputer-komputer itu, cache sesi yang pernah Anda buka, pengaturan Anda, dan kunci untuk
+  notifikasi. Kunci disimpan di Rantai Kunci iOS. Semuanya tetap di ponsel dan terhapus saat Anda
+  menghapus aplikasi.</p>
+  <p>Di komputer, Aeon menyimpan ponsel yang dipasangkan dengannya (nama dan kunci publiknya), kuncinya
+  sendiri, indeks sesi Claude Code, serta foto dan file yang Anda kirim dari ponsel. Semuanya tetap di
+  komputer Anda.</p>
+  <p>Claude Sync (Settings › Claude Sync) menyalin memori, skill, plugin, dan pengaturan Claude Code
+  antarkomputer Anda. Prosesnya melalui ponsel Anda, bukan melalui kami.</p>
+
+  <h2>Koneksi</h2>
+  <p>Ponsel dan komputer berkomunikasi melalui <a href="https://iroh.computer">iroh</a>, dengan
+  enkripsi ujung ke ujung menggunakan kunci milik perangkat itu sendiri. Di jaringan yang sama,
+  keduanya terhubung langsung: itulah sebabnya iOS meminta izin akses jaringan lokal untuk Aeon. Di
+  tempat lain, keduanya terhubung langsung melalui internet bila memungkinkan, dan jika tidak, melalui
+  server relai publik yang dijalankan oleh n0, pengembang iroh. Server relai hanya meneruskan paket
+  terenkripsi dan tidak dapat membacanya.</p>
+  <p>Agar ponsel dapat menemukan komputer tanpa membuka port, setiap perangkat memublikasikan kunci
+  publiknya dan alamat server relainya di layanan DNS milik n0. Seperti server mana pun di internet,
+  server n0 melihat alamat IP perangkat yang terhubung ke sana.</p>
+
+  <h2>Kamera dan foto</h2>
+  <p>Aeon menggunakan kamera untuk memindai kode QR pemasangan dan untuk mengambil foto yang Anda kirim
+  ke Claude. Foto dan file yang Anda pilih hanya sampai ke komputer Anda. Aeon hanya melihat foto yang
+  Anda pilih, bukan isi perpustakaan foto Anda yang lain.</p>
+
+  <h2>Claude dan Anthropic</h2>
+  <p>Aeon tidak berkomunikasi dengan Anthropic dan tidak pernah melihat data masuk Claude Anda. Aeon
+  menggunakan Claude Code yang Anda pasang dan masuki sendiri di komputer Anda, dan pesan Anda sampai
+  ke Claude melaluinya, sama seperti jika Anda mengetiknya langsung di komputer:
+  <a href="https://www.anthropic.com/legal/privacy">kebijakan privasi</a> Anthropic berlaku untuk
+  pesan-pesan tersebut. Aeon tidak berafiliasi dengan Anthropic.</p>
+
+  <h2>Notifikasi</h2>
+  <p>Notifikasi bersifat opsional; Anda dapat mematikannya di pengaturan Aeon atau di Pengaturan iOS.
+  Saat notifikasi aktif, iOS memberi Aeon token perangkat dari Apple Push Notification service.
+  Komputer Anda mengirim notifikasi saat Claude menunggu keputusan Anda atau telah menyelesaikan
+  gilirannya, melalui server relai notifikasi kami di <code>push.aeon.annexflow.tech</code>, yang
+  kemudian meneruskannya ke Apple.</p>
+  <ul>
+    <li>Ponsel mengirimkan token perangkatnya dan ID publik komputer-komputer yang dipasangkan ke server
+    relai, lalu menerima handle tersegel untuk setiap komputer: token dan ID komputer, yang dienkripsi
+    dengan kunci yang hanya dimiliki server relai. Ponsel memberikan handle masing-masing kepada setiap
+    komputer, sehingga komputer tidak pernah mengetahui tokennya, dan server relai tidak menyimpan
+    daftar ponsel atau token.</li>
+    <li>Komputer Anda mengenkripsi teks setiap notifikasi dengan kunci yang diterimanya dari ponsel
+    Anda. Server relai hanya melihat teks terenkripsi dan jenis notifikasinya. Server relai mengirimkan
+    teks umum ke Apple (“Claude is waiting for you”, artinya Claude sedang menunggu Anda), dan ponsel
+    Anda mendekripsi teks yang sebenarnya.</li>
+    <li>Server relai hanya menyimpan hash dari handle yang dicabut, agar handle tersebut tidak lagi
+    berfungsi, paling lama 180 hari. Di memori, server ini menyimpan penghitung batas permintaan yang
+    berumur pendek dan hash token yang dilaporkan Apple tidak valid. Log-nya mencatat bahwa sebuah
+    notifikasi telah dikirim, jenisnya, dan beberapa karakter pertama ID publik komputer: tanpa alamat
+    IP, token, atau teks notifikasi.</li>
+    <li>Memutuskan pemasangan komputer atau mematikan notifikasi akan mencabut handle tersebut. Setiap
+    handle kedaluwarsa 180 hari setelah dibuat oleh server relai.</li>
+  </ul>
+  <p>Apple mengirimkan notifikasi berdasarkan
+  <a href="https://www.apple.com/legal/privacy/">kebijakan privasinya</a> sendiri.</p>
+
+  <h2>Pihak lain yang terlibat</h2>
+  <ul>
+    <li>Apple: App Store dan notifikasi push.</li>
+    <li>n0: server relai dan DNS untuk koneksi antarperangkat Anda.</li>
+    <li>Anthropic: melalui Claude Code di komputer Anda, bukan melalui Aeon.</li>
+  </ul>
+  <p>Aeon tidak berisi kode analitik, iklan, atau pelacakan pihak ketiga.</p>
+
+  <h2>Penyimpanan dan penghapusan data</h2>
+  <p>Kami tidak menyimpan data apa pun yang dapat mengidentifikasi Anda, jadi tidak ada yang perlu kami
+  serahkan atau hapus: apa yang disimpan Aeon ada di ponsel dan komputer Anda. Hapus aplikasi untuk
+  menghapusnya dari ponsel, dan putuskan pemasangan ponsel atau hapus Aeon dari komputer untuk
+  menghapusnya dari sana. Hash handle yang dicabut di server relai kedaluwarsa setelah 180 hari.</p>
+
+  <h2>Anak-anak</h2>
+  <p>Aeon adalah alat untuk pengembang dan tidak ditujukan untuk anak-anak. Kami tidak mengumpulkan
+  informasi pribadi dari siapa pun, termasuk anak-anak.</p>
+
+  <h2>Perubahan</h2>
+  <p>Jika kebijakan ini berubah, versi barunya akan dimuat di halaman ini dengan tanggal baru.</p>
+
+  <h2>Kontak</h2>
+  <p>Pertanyaan tentang privasi: <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+</main>
+</body>
+</html>

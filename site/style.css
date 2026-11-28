@@ -1,0 +1,84 @@
+/* aeon.annexflow.tech: the colors are the app's own (ios/Aeon/Aeon/Design/Palette.swift). */
+:root {
+  color-scheme: light dark;
+  --page: #ffffff;
+  --ink: #000000;
+  --ink-secondary: #6c6c70;
+  --accent: #0066d6;
+  --line: #e5e5ea;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #000000;
+    --ink: #ffffff;
+    --ink-secondary: #a1a1a6;
+    --accent: #4da3ff;
+    --line: #38383a;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+main {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 4rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding-bottom: 1.5rem;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--line);
+}
+
+header .name {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+  margin: 0 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  margin: 2.25rem 0 0.5rem;
+}
+
+p,
+ul {
+  margin: 0 0 1rem;
+}
+
+li {
+  margin-bottom: 0.5rem;
+}
+
+.secondary {
+  color: var(--ink-secondary);
+}
+
+.languages {
+  list-style: none;
+  padding: 0;
+  columns: 11rem;
+}

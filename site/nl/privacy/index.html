@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacybeleid van Aeon</title>
+  <meta name="description" content="Wat Aeon, de iPhone-app voor je eigen Claude Code-sessies, met je gegevens doet.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/nl/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>Privacybeleid</h1>
+  <p class="secondary">Van kracht sinds 28 november 2026. Dit is een vertaling: als die afwijkt van
+  de <a href="/privacy/" hreflang="en">Engelse versie</a>, geldt de Engelse versie.</p>
+
+  <p>Aeon is een iPhone-app waarmee je de Claude Code-sessies op je eigen Mac of Linux-server kunt
+  volgen en besturen. De app werkt samen met Aeon op die computer: de menubalk-app en de dienst
+  <code>aeond</code>. In dit beleid betekent ‘wij’ de ontwikkelaar van Aeon, die de app in de App
+  Store publiceert en de pushrelay ervan beheert.</p>
+
+  <h2>In het kort</h2>
+  <ul>
+    <li>Aeon heeft geen accounts, geen analyse, geen advertenties en geen crashrapporten, en volgt
+    je niet.</li>
+    <li>Je sessies, berichten, foto’s en bestanden gaan alleen tussen je telefoon en je eigen
+    computer, versleuteld. Wij zien ze nooit.</li>
+    <li>De enige server die wij beheren, is de pushrelay voor meldingen. Die kan ze niet lezen en
+    houdt geen lijst van telefoons bij.</li>
+    <li>Wij verkopen en delen geen persoonsgegevens.</li>
+  </ul>
+
+  <h2>Je telefoon en je computer</h2>
+  <p>Je koppelt Aeon aan een computer door een QR-code op die computer te scannen. Alles wat de app
+  toont, komt van die computer: de sessies van Claude Code, de namen en mappen van je projecten, de
+  gebruikslimieten van Claude. Wat je verstuurt (berichten, antwoorden op vragen van Claude, foto’s
+  en bestanden), gaat alleen naar die computer.</p>
+  <p>Op de telefoon bewaart Aeon de computers die je hebt gekoppeld, een sleutel waarmee de telefoon
+  zich bij hen identificeert, een cache van de sessies die je hebt geopend, je instellingen en de
+  sleutels voor meldingen. Sleutels staan in de iOS-sleutelhanger. Dit alles blijft op de telefoon
+  en verdwijnt als je de app verwijdert.</p>
+  <p>Op de computer bewaart Aeon de telefoons die eraan gekoppeld zijn (hun namen en openbare
+  sleutels), zijn eigen sleutel, een index van de sessies van Claude Code, en de foto’s en
+  bestanden die je vanaf de telefoon hebt verstuurd. Dit alles blijft op je computer.</p>
+  <p>Claude Sync (Settings › Claude Sync) kopieert het geheugen, de skills, de plug-ins en de
+  instellingen van Claude Code tussen je computers. Dat gaat via je telefoon, niet via ons.</p>
+
+  <h2>De verbinding</h2>
+  <p>De telefoon en de computer communiceren via <a href="https://iroh.computer">iroh</a>,
+  end-to-end versleuteld met de eigen sleutels van de apparaten. Op hetzelfde netwerk maken ze
+  rechtstreeks verbinding: daarom vraagt iOS Aeon om toegang tot het lokale netwerk. Elders
+  verbinden ze rechtstreeks via het internet als dat lukt, en anders via openbare relayservers van
+  n0, de ontwikkelaars van iroh. De relays geven alleen versleutelde pakketten door en kunnen die
+  niet lezen.</p>
+  <p>Zodat de telefoon de computer kan vinden zonder open poorten, publiceert elk apparaat zijn
+  openbare sleutel en het adres van zijn relayserver in de DNS-dienst van n0. Zoals elke server op
+  het internet zien de servers van n0 de IP-adressen van de apparaten die er verbinding mee
+  maken.</p>
+
+  <h2>Camera en foto’s</h2>
+  <p>Aeon gebruikt de camera om de QR-code voor het koppelen te scannen en om foto’s te maken die je
+  naar Claude stuurt. Foto’s en bestanden die je kiest, gaan alleen naar je computer. Aeon ziet
+  alleen de foto’s die je kiest, niet de rest van je bibliotheek.</p>
+
+  <h2>Claude en Anthropic</h2>
+  <p>Aeon communiceert niet met Anthropic en ziet nooit je inloggegevens voor Claude. De app
+  gebruikt de Claude Code die je zelf op je computer hebt geïnstalleerd en waarin je bent ingelogd,
+  en je berichten bereiken Claude daarlangs, net alsof je ze op de computer had getypt: daarop is het
+  <a href="https://www.anthropic.com/legal/privacy">privacybeleid</a> van Anthropic van toepassing.
+  Aeon is niet verbonden aan Anthropic.</p>
+
+  <h2>Meldingen</h2>
+  <p>Meldingen zijn optioneel; je kunt ze uitschakelen in de instellingen van Aeon of in
+  Instellingen van iOS. Als ze aan staan, geeft iOS Aeon een apparaattoken van de Apple Push
+  Notification-dienst. Je computer stuurt een melding wanneer Claude op je beslissing wacht of
+  klaar is met antwoorden, via onze pushrelay op <code>push.aeon.annexflow.tech</code>, die de
+  melding aan Apple doorgeeft.</p>
+  <ul>
+    <li>De telefoon stuurt de relay zijn apparaattoken en de openbare ID’s van de gekoppelde
+    computers, en krijgt voor elke computer een verzegelde handle terug: het token en de ID van de
+    computer, versleuteld met een sleutel die alleen de relay heeft. De telefoon geeft elke computer
+    zijn handle, zodat de computer het token nooit te weten komt, en de relay houdt geen lijst van
+    telefoons of tokens bij.</li>
+    <li>Je computer versleutelt de tekst van elke melding met een sleutel die hij van je telefoon
+    heeft gekregen. De relay ziet alleen de versleutelde tekst en het soort melding. Hij stuurt Apple
+    een algemene tekst (“Claude is waiting for you”, oftewel: Claude wacht op je), en je telefoon
+    ontsleutelt de echte tekst.</li>
+    <li>De relay bewaart alleen hashes van ingetrokken handles, zodat die niet meer werken, en dat
+    hoogstens 180 dagen. In het geheugen houdt hij kortstondige tellers voor snelheidslimieten bij,
+    en hashes van tokens die Apple ongeldig heeft verklaard. In zijn logboek staat dat een melding is
+    verstuurd, het soort melding en de eerste tekens van de openbare ID van de computer: geen
+    IP-adressen, tokens of tekst van meldingen.</li>
+    <li>Als je een computer ontkoppelt of meldingen uitschakelt, worden de handles ingetrokken. Elke
+    handle verloopt 180 dagen nadat de relay hem heeft aangemaakt.</li>
+  </ul>
+  <p>Apple bezorgt meldingen volgens zijn eigen
+  <a href="https://www.apple.com/legal/privacy/">privacybeleid</a>.</p>
+
+  <h2>Wie er verder bij betrokken is</h2>
+  <ul>
+    <li>Apple: de App Store en pushmeldingen.</li>
+    <li>n0: relay- en DNS-servers voor de verbinding tussen je apparaten.</li>
+    <li>Anthropic: via de Claude Code op je computer, niet via Aeon.</li>
+  </ul>
+  <p>Aeon bevat geen analyse-, advertentie- of trackingcode van derden.</p>
+
+  <h2>Bewaren en verwijderen van gegevens</h2>
+  <p>Wij bewaren geen gegevens waarmee je te identificeren bent, dus er is niets wat wij kunnen
+  overdragen of verwijderen: wat Aeon bewaart, staat op je telefoon en je computer. Verwijder de app
+  om het van de telefoon te verwijderen, en ontkoppel de telefoon of verwijder Aeon van de computer
+  om het daar te verwijderen. De hashes van ingetrokken handles op de relay verlopen na 180
+  dagen.</p>
+
+  <h2>Kinderen</h2>
+  <p>Aeon is een hulpmiddel voor ontwikkelaars en is niet bedoeld voor kinderen. Wij verzamelen van
+  niemand persoonsgegevens, ook niet van kinderen.</p>
+
+  <h2>Wijzigingen</h2>
+  <p>Als dit beleid verandert, staat de nieuwe versie op deze pagina met een nieuwe datum.</p>
+
+  <h2>Contact</h2>
+  <p>Vragen over privacy: <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+</main>
+</body>
+</html>

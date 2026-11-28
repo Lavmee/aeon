@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aeon Gizlilik Politikası</title>
+  <meta name="description" content="Kendi Claude Code oturumlarınız için iPhone uygulaması Aeon’un verilerinizle ne yaptığı.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/tr/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>Gizlilik Politikası</h1>
+  <p class="secondary">Yürürlük tarihi: 28 Kasım 2026. Bu bir çeviridir: <a href="/privacy/"
+  hreflang="en">İngilizce sürümden</a> farklı olduğu durumlarda İngilizce sürüm geçerlidir.</p>
+
+  <p>Aeon, kendi Mac’inizdeki veya Linux sunucunuzdaki Claude Code oturumlarını izlemenizi ve
+  yönetmenizi sağlayan bir iPhone uygulamasıdır. O bilgisayardaki Aeon ile birlikte çalışır: menü
+  çubuğu uygulaması ve <code>aeond</code> hizmeti. Bu politikada “biz”, uygulamayı App Store’da
+  yayımlayan ve anlık bildirim aktarma sunucusunu işleten Aeon geliştiricisi anlamına gelir.</p>
+
+  <h2>Kısaca</h2>
+  <ul>
+    <li>Aeon’da hesap, analiz, reklam veya çökme raporu yoktur ve Aeon sizi izlemez.</li>
+    <li>Oturumlarınız, mesajlarınız, fotoğraflarınız ve dosyalarınız yalnızca telefonunuz ile kendi
+    bilgisayarınız arasında, şifrelenmiş olarak iletilir. Biz bunları hiçbir zaman görmeyiz.</li>
+    <li>İşlettiğimiz tek sunucu, bildirimler için kullanılan anlık bildirim aktarma sunucusudur. Bu
+    sunucu bildirimleri okuyamaz ve telefonların listesini tutmaz.</li>
+    <li>Kişisel verileri satmayız ve paylaşmayız.</li>
+  </ul>
+
+  <h2>Telefonunuz ve bilgisayarınız</h2>
+  <p>Aeon’u bir bilgisayarla, o bilgisayardaki QR kodunu tarayarak eşlersiniz. Uygulamanın
+  gösterdiği her şey o bilgisayardan gelir: Claude Code oturumları, projelerinizin adları ve
+  klasörleri, Claude’un kullanım sınırları. Gönderdikleriniz (mesajlar, Claude’un sorularına
+  yanıtlar, fotoğraflar ve dosyalar) yalnızca o bilgisayara gider.</p>
+  <p>Aeon telefonda; eşlediğiniz bilgisayarları, telefonu onlara tanıtan bir anahtarı, açtığınız
+  oturumların önbelleğini, ayarlarınızı ve bildirim anahtarlarını saklar. Anahtarlar iOS
+  Anahtar Zinciri’nde durur. Bunların hepsi telefonda kalır ve uygulamayı sildiğinizde silinir.</p>
+  <p>Aeon bilgisayarda; onunla eşlenmiş telefonları (adlarını ve açık anahtarlarını), kendi
+  anahtarını, Claude Code oturumlarının bir dizinini ve telefondan gönderdiğiniz fotoğrafları ve
+  dosyaları saklar. Bunların hepsi bilgisayarınızda kalır.</p>
+  <p>Claude Sync (Settings › Claude Sync), Claude Code’un belleğini, becerilerini, eklentilerini ve
+  ayarlarını bilgisayarlarınız arasında kopyalar. Bu işlem bizim üzerimizden değil, telefonunuz
+  üzerinden yapılır.</p>
+
+  <h2>Bağlantı</h2>
+  <p>Telefon ve bilgisayar, cihazların kendi anahtarlarıyla uçtan uca şifrelenmiş olarak
+  <a href="https://iroh.computer">iroh</a> üzerinden iletişim kurar. Aynı ağdayken doğrudan
+  bağlanırlar: iOS’un Aeon için yerel ağ erişimi istemesinin nedeni budur. Diğer durumlarda mümkün
+  olduğunda internet üzerinden doğrudan, mümkün olmadığında ise iroh’un geliştiricisi n0’ın
+  işlettiği herkese açık aktarma sunucuları üzerinden bağlanırlar. Aktarma sunucuları yalnızca
+  şifrelenmiş paketleri iletir ve bunları okuyamaz.</p>
+  <p>Telefonun bilgisayarı açık port olmadan bulabilmesi için her cihaz kendi açık anahtarını ve
+  aktarma sunucusunun adresini n0’ın DNS hizmetinde yayımlar. İnternetteki her sunucu gibi n0’ın
+  sunucuları da kendilerine bağlanan cihazların IP adreslerini görür.</p>
+
+  <h2>Kamera ve fotoğraflar</h2>
+  <p>Aeon kamerayı, eşleme QR kodunu taramak ve Claude’a gönderdiğiniz fotoğrafları çekmek için
+  kullanır. Seçtiğiniz fotoğraflar ve dosyalar yalnızca bilgisayarınıza gider. Aeon yalnızca
+  seçtiğiniz fotoğrafları görür, arşivinizin geri kalanını görmez.</p>
+
+  <h2>Claude ve Anthropic</h2>
+  <p>Aeon, Anthropic ile iletişim kurmaz ve Claude giriş bilgilerinizi hiçbir zaman görmez.
+  Bilgisayarınıza kurduğunuz ve oturum açtığınız Claude Code’u kullanır; mesajlarınız Claude’a
+  onun üzerinden, bilgisayarda kendiniz yazmışsınız gibi ulaşır: bu mesajlar için Anthropic’in
+  <a href="https://www.anthropic.com/legal/privacy">gizlilik politikası</a> geçerlidir. Aeon’un
+  Anthropic ile bir bağlantısı yoktur.</p>
+
+  <h2>Bildirimler</h2>
+  <p>Bildirimler isteğe bağlıdır; bunları Aeon’un ayarlarından veya iOS Ayarlar’dan
+  kapatabilirsiniz. Bildirimler açıkken iOS, Aeon’a Apple Anlık Bildirim Servisi’nden bir cihaz
+  belirteci verir. Bilgisayarınız, Claude kararınızı beklediğinde veya yanıtını bitirdiğinde
+  bildirim gönderir; bildirim, onu Apple’a ileten <code>push.aeon.annexflow.tech</code> adresindeki
+  anlık bildirim aktarma sunucumuz üzerinden gider.</p>
+  <ul>
+    <li>Telefon, aktarma sunucusuna kendi cihaz belirtecini ve eşlenmiş bilgisayarların açık
+    kimliklerini gönderir; karşılığında her bilgisayar için mühürlü bir tanıtıcı alır: belirteç ve
+    bilgisayarın kimliği, yalnızca sunucuda bulunan bir anahtarla şifrelenmiş olarak. Telefon her
+    bilgisayara kendi tanıtıcısını verir; böylece bilgisayar belirteci hiçbir zaman öğrenmez ve
+    sunucu telefonların veya belirteçlerin listesini tutmaz.</li>
+    <li>Bilgisayarınız her bildirimin metnini telefonunuzdan aldığı bir anahtarla şifreler. Sunucu
+    yalnızca şifrelenmiş metni ve bildirimin türünü görür. Apple’a genel bir metin gönderir
+    (“Claude is waiting for you”, yani “Claude sizi bekliyor”), gerçek metni ise telefonunuz
+    çözer.</li>
+    <li>Sunucu, yalnızca iptal edilen tanıtıcıların özetlerini (hash), artık çalışmamaları için en
+    fazla 180 gün saklar. Bellekte kısa ömürlü istek sınırı sayaçlarını ve Apple’ın geçersiz olarak
+    bildirdiği belirteçlerin özetlerini tutar. Günlüğüne bir bildirimin gönderildiğini, türünü ve
+    bilgisayarın açık kimliğinin ilk birkaç karakterini kaydeder: IP adresi, belirteç veya bildirim
+    metni kaydetmez.</li>
+    <li>Bir bilgisayarın eşlemesini kaldırmak veya bildirimleri kapatmak tanıtıcıları iptal eder.
+    Her tanıtıcının süresi, sunucunun onu oluşturmasından 180 gün sonra dolar.</li>
+  </ul>
+  <p>Apple bildirimleri kendi
+  <a href="https://www.apple.com/legal/privacy/">gizlilik politikası</a> kapsamında iletir.</p>
+
+  <h2>Başka kimler işin içinde</h2>
+  <ul>
+    <li>Apple: App Store ve anlık bildirimler.</li>
+    <li>n0: cihazlarınız arasındaki bağlantı için aktarma ve DNS sunucuları.</li>
+    <li>Anthropic: Aeon üzerinden değil, bilgisayarınızdaki Claude Code üzerinden.</li>
+  </ul>
+  <p>Aeon üçüncü taraflara ait analiz, reklam veya izleme kodu içermez.</p>
+
+  <h2>Verilerin saklanması ve silinmesi</h2>
+  <p>Sizi tanımlayan hiçbir veriyi tutmayız; bu yüzden teslim edecek veya silecek bir şeyimiz yoktur:
+  Aeon’un sakladığı her şey telefonunuzda ve bilgisayarınızda durur. Telefondan kaldırmak için
+  uygulamayı silin; bilgisayardan kaldırmak için telefonun eşlemesini kaldırın veya Aeon’u
+  bilgisayardan kaldırın. Sunucudaki iptal edilmiş tanıtıcı özetlerinin süresi 180 gün sonra
+  dolar.</p>
+
+  <h2>Çocuklar</h2>
+  <p>Aeon geliştiricilere yönelik bir araçtır ve çocuklar için tasarlanmamıştır. Çocuklar dahil
+  hiç kimseden kişisel bilgi toplamayız.</p>
+
+  <h2>Değişiklikler</h2>
+  <p>Bu politika değişirse yeni sürüm, yeni bir tarihle bu sayfada yer alır.</p>
+
+  <h2>İletişim</h2>
+  <p>Gizlilikle ilgili sorular: <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+</main>
+</body>
+</html>

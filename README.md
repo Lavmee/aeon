@@ -469,6 +469,9 @@ without a person) are not taken into the project, even if they work. Forks answe
   Store app needs it.
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
   Aeon adds nothing to them.
+- The App Store app's privacy policy says the same for its users:
+  [aeon.annexflow.tech/privacy](https://aeon.annexflow.tech/privacy/), in English and 17 other
+  languages. Its source is [site/](site/privacy/index.html).
 
 ## Contributing
 

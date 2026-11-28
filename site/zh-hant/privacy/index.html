@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aeon 隱私權政策</title>
+  <meta name="description" content="Aeon（用於你自己的 Claude Code 工作階段的 iPhone App）如何處理你的資料。">
+  <link rel="canonical" href="https://aeon.annexflow.tech/zh-hant/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>隱私權政策</h1>
+  <p class="secondary">自 2026 年 11 月 28 日起生效。本文為譯文：如與<a href="/privacy/" hreflang="en">英文版本</a>不一致，以英文版本為準。</p>
+
+  <p>Aeon 是一款 iPhone App，讓你查看並操作你自己的 Mac 或 Linux 伺服器上的 Claude Code
+  工作階段。它與那台電腦上的 Aeon 搭配運作：選單列 App 和 <code>aeond</code> 服務。本政策中的「我們」是指
+  Aeon 的開發者，也就是在 App Store 上架此 App 並營運其推播中繼伺服器的人。</p>
+
+  <h2>簡要說明</h2>
+  <ul>
+    <li>Aeon 沒有帳號、沒有資料分析、沒有廣告，也沒有當機報告，而且不會追蹤你。</li>
+    <li>你的工作階段、訊息、照片和檔案只在你的手機和你自己的電腦之間加密傳輸。我們永遠看不到它們。</li>
+    <li>我們營運的唯一伺服器是用於通知的推播中繼伺服器。它無法讀取通知內容，也不保存手機清單。</li>
+    <li>我們不會出售或分享個人資料。</li>
+  </ul>
+
+  <h2>你的手機和你的電腦</h2>
+  <p>你只要掃描電腦上顯示的 QR Code，就能將 Aeon 與那台電腦配對。App 中顯示的一切都來自那台電腦：Claude Code
+  的工作階段、你的專案名稱和資料夾、Claude 的用量限制。你傳送的內容（訊息、對 Claude 所提問題的回答、照片和檔案）只會傳送到那台電腦。</p>
+  <p>在手機上，Aeon 會保存你已配對的電腦、一把讓這些電腦辨識你手機的金鑰、你開啟過的工作階段的快取、你的設定，以及用於通知的金鑰。金鑰存放在
+  iOS 鑰匙圈中。這些資料全都留在手機上，刪除 App 後即會一併移除。</p>
+  <p>在電腦上，Aeon 會保存與其配對的手機（它們的名稱和公開金鑰）、它自己的金鑰、Claude Code
+  工作階段的索引，以及你從手機傳送的照片和檔案。這些資料全都留在你的電腦上。</p>
+  <p>Claude Sync（Settings › Claude Sync）會在你的多台電腦之間複製 Claude Code
+  的記憶、技能、外掛和設定。它透過你的手機進行，不會經過我們。</p>
+
+  <h2>連線</h2>
+  <p>手機和電腦透過 <a href="https://iroh.computer">iroh</a>
+  通訊，並以裝置自己的金鑰進行端對端加密。在同一個網路中，它們會直接連線：這就是 iOS 會詢問是否允許 Aeon
+  存取區域網路的原因。在其他情況下，它們會盡可能透過網際網路直接連線，否則就經由 iroh 的開發者 n0
+  營運的公用中繼伺服器連線。中繼伺服器只會轉送加密的封包，無法讀取其內容。</p>
+  <p>為了讓手機不必開放連接埠就能找到電腦，每台裝置都會在 n0 的 DNS
+  服務中發布自己的公開金鑰及其中繼伺服器的位址。和網際網路上的任何伺服器一樣，n0 的伺服器看得到連線到它們的裝置的
+  IP 位址。</p>
+
+  <h2>相機和照片</h2>
+  <p>Aeon 使用相機掃描配對用的 QR Code，以及拍攝你要傳送給 Claude 的照片。你選擇的照片和檔案只會傳送到你的電腦。Aeon
+  只看得到你選擇的照片，看不到照片圖庫中的其他內容。</p>
+
+  <h2>Claude 與 Anthropic</h2>
+  <p>Aeon 不會與 Anthropic 通訊，也永遠看不到你的 Claude 登入資訊。它使用你在電腦上安裝並登入的 Claude
+  Code，你的訊息會經由它送達 Claude，就像你坐在電腦前親自輸入一樣：這些訊息適用 Anthropic 的<a
+  href="https://www.anthropic.com/legal/privacy">隱私權政策</a>。Aeon 與 Anthropic 沒有任何關聯。</p>
+
+  <h2>通知</h2>
+  <p>通知是選用的；你可以在 Aeon 的設定或 iOS 的「設定」中將其關閉。開啟通知時，iOS 會提供 Aeon 一個來自 Apple
+  推播通知服務的裝置權杖。當 Claude 在等待你做決定，或已完成一輪回覆時，你的電腦會透過我們位於
+  <code>push.aeon.annexflow.tech</code> 的推播中繼伺服器傳送通知，再由它轉交給 Apple。</p>
+  <ul>
+    <li>手機會將它的裝置權杖和已配對電腦的公開 ID 傳送給中繼伺服器，並為每台電腦取回一個密封的憑證：也就是權杖和該電腦的
+    ID，以只有中繼伺服器才有的金鑰加密。手機會把各自的憑證交給每台電腦，因此電腦永遠不會得知權杖，中繼伺服器也不會保存任何手機或權杖清單。</li>
+    <li>你的電腦會以從你手機取得的金鑰，加密每則通知的文字。中繼伺服器只看得到加密後的文字和通知的類型。它會傳送一段通用文字給 Apple（「Claude is waiting for you」，意即「Claude 在等你」），再由你的手機解密出真正的文字。</li>
+    <li>中繼伺服器只儲存已撤銷憑證的雜湊值，用來讓這些憑證失效，最長保存 180
+    天。它會在記憶體中保存短期的頻率限制計數器，以及被 Apple 回報為無效的權杖的雜湊值。它的記錄檔會記下通知已傳送、通知類型，以及電腦公開
+    ID 的前幾個字元：不會記錄 IP 位址、權杖或通知文字。</li>
+    <li>取消與某台電腦的配對或關閉通知，會撤銷相應的憑證。每個憑證會在中繼伺服器產生後 180 天失效。</li>
+  </ul>
+  <p>Apple 會依據其自身的<a href="https://www.apple.com/legal/privacy/">隱私權政策</a>傳送通知。</p>
+
+  <h2>還有誰參與</h2>
+  <ul>
+    <li>Apple：App Store 和推播通知。</li>
+    <li>n0：為你的裝置之間的連線提供中繼和 DNS 伺服器。</li>
+    <li>Anthropic：透過你電腦上的 Claude Code，而不是透過 Aeon。</li>
+  </ul>
+  <p>Aeon 不含任何第三方資料分析、廣告或追蹤程式碼。</p>
+
+  <h2>資料的保存與刪除</h2>
+  <p>我們不持有任何可識別你身分的資料，因此沒有什麼需要我們提供或刪除：Aeon
+  保存的內容都在你的手機和你的電腦上。刪除 App 即可將其從手機上移除；在電腦上取消與手機的配對或移除
+  Aeon，即可將其從電腦上移除。中繼伺服器上已撤銷憑證的雜湊值會在 180 天後失效。</p>
+
+  <h2>兒童</h2>
+  <p>Aeon 是給開發者使用的工具，並非為兒童設計。我們不向任何人蒐集個人資料，兒童也不例外。</p>
+
+  <h2>變更</h2>
+  <p>如本政策有所變更，新版本會發布在本頁面，並標示新的日期。</p>
+
+  <h2>聯絡我們</h2>
+  <p>有關隱私的問題：<a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>。</p>
+</main>
+</body>
+</html>

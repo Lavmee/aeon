@@ -29,6 +29,7 @@ Authoritative sources: [README.md](README.md) (for people: install, build, relay
 | [ios/AeonChat/](ios/AeonChat/Package.swift) | the chat: open, or closed `ForeskoChatSDK` with `AEON_CHAT_SDK=1` | |
 | [mac/](mac/Sources/AeonMenu/AeonMenuApp.swift) | the menu bar app | `tech.annexflow.aeon.mac` |
 | [scripts/](scripts/fake-claude.py) | `build-ios-core.sh`, `build-app.sh`, `install-linux.sh`, `fake-claude.py`, `licenses.py` | |
+| [site/](site/privacy/index.html) | `aeon.annexflow.tech`: the privacy policy (`/privacy/`, translations at `/<language>/privacy/`) | |
 
 ## `aeon/0`: transport and framing
 

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Politique de confidentialité d’Aeon</title>
+  <meta name="description" content="Ce qu’Aeon, l’app iPhone pour vos propres sessions Claude Code, fait de vos données.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/fr/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="/privacy/" hreflang="en" lang="en">English</a>
+  </header>
+
+  <h1>Politique de confidentialité</h1>
+  <p class="secondary">En vigueur à compter du 28 novembre 2026. Ceci est une traduction : si elle
+  diffère de la <a href="/privacy/" hreflang="en">version anglaise</a>, c’est la version anglaise
+  qui s’applique.</p>
+
+  <p>Aeon est une app pour iPhone qui vous permet de suivre et de piloter les sessions Claude Code
+  sur votre propre Mac ou serveur Linux. Elle fonctionne avec Aeon sur cet ordinateur : l’app de la
+  barre des menus et le service <code>aeond</code>. Dans cette politique, « nous » désigne le
+  développeur d’Aeon, qui publie l’app sur l’App Store et exploite son relais de notifications.</p>
+
+  <h2>En bref</h2>
+  <ul>
+    <li>Aeon n’a ni comptes, ni outils d’analyse, ni publicité, ni rapports de plantage, et ne vous
+    suit pas.</li>
+    <li>Vos sessions, messages, photos et fichiers circulent uniquement entre votre téléphone et
+    votre propre ordinateur, chiffrés. Nous ne les voyons jamais.</li>
+    <li>Le seul serveur que nous exploitons est le relais des notifications. Il ne peut pas les lire
+    et ne tient aucune liste de téléphones.</li>
+    <li>Nous ne vendons ni ne partageons de données personnelles.</li>
+  </ul>
+
+  <h2>Votre téléphone et votre ordinateur</h2>
+  <p>Vous associez Aeon à un ordinateur en scannant un code QR affiché sur celui-ci. Tout ce que
+  l’app affiche provient de cet ordinateur : les sessions de Claude Code, les noms et dossiers de
+  vos projets, les limites d’utilisation de Claude. Ce que vous envoyez (messages, réponses aux
+  questions de Claude, photos et fichiers) va uniquement à cet ordinateur.</p>
+  <p>Sur le téléphone, Aeon conserve les ordinateurs associés, une clé qui permet à ceux-ci de
+  reconnaître le téléphone, un cache des sessions que vous avez ouvertes, vos réglages et les clés
+  des notifications. Les clés sont dans le trousseau d’iOS. Tout cela reste sur le téléphone et
+  disparaît lorsque vous supprimez l’app.</p>
+  <p>Sur l’ordinateur, Aeon conserve les téléphones qui lui sont associés (leurs noms et clés
+  publiques), sa propre clé, un index des sessions de Claude Code, ainsi que les photos et fichiers
+  envoyés depuis le téléphone. Tout cela reste sur votre ordinateur.</p>
+  <p>Claude Sync (Settings › Claude Sync) copie la mémoire, les skills, les plugins et les réglages
+  de Claude Code entre vos ordinateurs. Cela passe par votre téléphone, pas par nous.</p>
+
+  <h2>La connexion</h2>
+  <p>Le téléphone et l’ordinateur communiquent via <a href="https://iroh.computer">iroh</a>, avec
+  un chiffrement de bout en bout fondé sur les propres clés des appareils. Sur le même réseau, ils
+  se connectent directement : c’est pourquoi iOS demande à Aeon l’accès au réseau local. Ailleurs,
+  ils se connectent directement par Internet lorsque c’est possible, et sinon par des serveurs
+  relais publics exploités par n0, les développeurs d’iroh. Les relais ne transmettent que des
+  paquets chiffrés et ne peuvent pas les lire.</p>
+  <p>Pour que le téléphone trouve l’ordinateur sans ports ouverts, chaque appareil publie sa clé
+  publique et l’adresse de son serveur relais dans le service DNS de n0. Comme tout serveur sur
+  Internet, les serveurs de n0 voient les adresses IP des appareils qui s’y connectent.</p>
+
+  <h2>Appareil photo et photos</h2>
+  <p>Aeon utilise l’appareil photo pour scanner le code QR d’association et prendre les photos que
+  vous envoyez à Claude. Les photos et fichiers que vous choisissez vont uniquement à votre
+  ordinateur. Aeon ne voit que les photos que vous choisissez, pas le reste de votre
+  photothèque.</p>
+
+  <h2>Claude et Anthropic</h2>
+  <p>Aeon ne communique pas avec Anthropic et ne voit jamais votre connexion à Claude. Elle utilise
+  le Claude Code que vous avez installé et auquel vous vous êtes connecté sur votre ordinateur, et
+  vos messages parviennent à Claude par son intermédiaire, comme si vous les tapiez sur
+  l’ordinateur : la <a href="https://www.anthropic.com/legal/privacy">politique de
+  confidentialité</a> d’Anthropic s’y applique. Aeon n’est pas affiliée à Anthropic.</p>
+
+  <h2>Notifications</h2>
+  <p>Les notifications sont facultatives ; vous pouvez les désactiver dans les réglages d’Aeon ou
+  dans les Réglages d’iOS. Lorsqu’elles sont activées, iOS fournit à Aeon un jeton d’appareil du
+  service de notifications push d’Apple. Votre ordinateur envoie une notification lorsque Claude
+  attend votre décision ou a fini de répondre, via notre relais de notifications à l’adresse
+  <code>push.aeon.annexflow.tech</code>, qui la transmet à Apple.</p>
+  <ul>
+    <li>Le téléphone envoie au relais son jeton d’appareil et les identifiants publics de ses
+    ordinateurs associés, et reçoit en retour un identifiant scellé pour chaque ordinateur : le
+    jeton et l’identifiant de l’ordinateur, chiffrés avec une clé que seul le relais possède. Le
+    téléphone remet à chaque ordinateur son identifiant scellé, de sorte que l’ordinateur ne connaît
+    jamais le jeton, et le relais ne tient aucune liste de téléphones ni de jetons.</li>
+    <li>Votre ordinateur chiffre le texte de chaque notification avec une clé reçue de votre
+    téléphone. Le relais ne voit que le texte chiffré et le type de notification. Il envoie à Apple
+    un texte générique (« Claude is waiting for you », « Claude vous attend »), et votre téléphone
+    déchiffre le vrai texte.</li>
+    <li>Le relais ne stocke que les empreintes (hashes) des identifiants scellés révoqués, afin
+    qu’ils cessent de fonctionner, pendant 180 jours au plus. En mémoire, il conserve des compteurs
+    de limitation de débit de courte durée et les empreintes des jetons signalés comme non valides
+    par Apple. Son journal enregistre qu’une notification a été envoyée, son type et les premiers
+    caractères de l’identifiant public de l’ordinateur : ni adresses IP, ni jetons, ni texte des
+    notifications.</li>
+    <li>Dissocier un ordinateur ou désactiver les notifications révoque les identifiants scellés.
+    Chacun expire 180 jours après sa création par le relais.</li>
+  </ul>
+  <p>Apple achemine les notifications conformément à sa propre
+  <a href="https://www.apple.com/legal/privacy/">politique de confidentialité</a>.</p>
+
+  <h2>Qui d’autre intervient</h2>
+  <ul>
+    <li>Apple : l’App Store et les notifications push.</li>
+    <li>n0 : serveurs relais et DNS pour la connexion entre vos appareils.</li>
+    <li>Anthropic : par le Claude Code de votre ordinateur, pas par Aeon.</li>
+  </ul>
+  <p>Aeon ne contient aucun code tiers d’analyse, de publicité ou de pistage.</p>
+
+  <h2>Conservation et suppression des données</h2>
+  <p>Nous ne détenons aucune donnée qui vous identifie : nous n’avons donc rien à communiquer ni à
+  supprimer. Ce qu’Aeon conserve se trouve sur votre téléphone et votre ordinateur. Supprimez l’app
+  pour l’effacer du téléphone, et dissociez le téléphone ou supprimez Aeon de l’ordinateur pour
+  l’effacer de celui-ci. Les empreintes des identifiants scellés révoqués sur le relais expirent au
+  bout de 180 jours.</p>
+
+  <h2>Enfants</h2>
+  <p>Aeon est un outil pour les développeurs et n’est pas destinée aux enfants. Nous ne collectons
+  de données personnelles auprès de personne, enfants compris.</p>
+
+  <h2>Modifications</h2>
+  <p>Si cette politique change, la nouvelle version figurera sur cette page avec une nouvelle
+  date.</p>
+
+  <h2>Contact</h2>
+  <p>Questions sur la confidentialité :
+  <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+</main>
+</body>
+</html>

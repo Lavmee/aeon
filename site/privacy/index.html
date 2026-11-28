@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aeon Privacy Policy</title>
+  <meta name="description" content="What Aeon, the iPhone app for your own Claude Code sessions, does with your data.">
+  <link rel="canonical" href="https://aeon.annexflow.tech/privacy/">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <a class="name" href="/">Aeon</a>
+    <a href="#languages">Other languages</a>
+  </header>
+
+  <h1>Privacy Policy</h1>
+  <p class="secondary">Effective 28 November 2026</p>
+
+  <p>Aeon is an iPhone app that lets you watch and drive the Claude Code sessions on your own Mac
+  or Linux server. It works together with Aeon on that computer: the menu bar app and the
+  <code>aeond</code> service. In this policy, “we” means Aeon’s developer, who publishes the app
+  on the App Store and runs its push relay.</p>
+
+  <h2>In short</h2>
+  <ul>
+    <li>Aeon has no accounts, no analytics, no advertising and no crash reporting, and doesn’t
+    track you.</li>
+    <li>Your sessions, messages, photos and files travel only between your phone and your own
+    computer, encrypted. We never see them.</li>
+    <li>The only server we run is the push relay for notifications. It can’t read them and keeps
+    no list of phones.</li>
+    <li>We don’t sell or share personal data.</li>
+  </ul>
+
+  <h2>Your phone and your computer</h2>
+  <p>You pair Aeon with a computer by scanning a QR code on it. Everything the app shows comes from
+  that computer: Claude Code’s sessions, your projects’ names and folders, Claude’s usage limits.
+  What you send (messages, answers to Claude’s questions, photos and files) goes to that computer
+  only.</p>
+  <p>On the phone, Aeon keeps the computers you paired, a key that identifies the phone to them,
+  a cache of the sessions you opened, your settings and the keys for notifications. Keys are in
+  the iOS Keychain. All of it stays on the phone and goes away when you delete the app.</p>
+  <p>On the computer, Aeon keeps the phones paired with it (their names and public keys), its own
+  key, an index of Claude Code’s sessions, and the photos and files you sent from the phone. All of
+  it stays on your computer.</p>
+  <p>Claude Sync (Settings › Claude Sync) copies Claude Code’s memory, skills, plugins and settings
+  between your computers. It goes through your phone, not through us.</p>
+
+  <h2>The connection</h2>
+  <p>The phone and the computer talk over <a href="https://iroh.computer">iroh</a>, encrypted end
+  to end with the devices’ own keys. On the same network they connect directly: that is why iOS
+  asks Aeon for access to the local network. Elsewhere they connect directly over the internet when
+  they can, and otherwise through public relay servers run by n0, the developers of iroh. The relays
+  pass only encrypted packets and can’t read them.</p>
+  <p>So that the phone can find the computer without open ports, each device publishes its public
+  key and the address of its relay server in n0’s DNS service. Like any server on the internet,
+  n0’s servers see the IP addresses of the devices that connect to them.</p>
+
+  <h2>Camera and photos</h2>
+  <p>Aeon uses the camera to scan the pairing QR code and to take photos you send to Claude. Photos
+  and files you pick go to your computer only. Aeon sees only the photos you pick, not the rest of
+  your library.</p>
+
+  <h2>Claude and Anthropic</h2>
+  <p>Aeon doesn’t talk to Anthropic and never sees your Claude sign-in. It uses the Claude Code you
+  installed and signed in to on your computer, and your messages reach Claude through it, as they
+  would if you typed them at the computer: Anthropic’s
+  <a href="https://www.anthropic.com/legal/privacy">privacy policy</a> applies to them. Aeon isn’t
+  affiliated with Anthropic.</p>
+
+  <h2>Notifications</h2>
+  <p>Notifications are optional; you can turn them off in Aeon’s settings or in iOS Settings. When
+  they are on, iOS gives Aeon a device token from Apple Push Notification service. Your computer
+  sends a notification when Claude is waiting for your decision or has finished answering, through our
+  push relay at <code>push.aeon.annexflow.tech</code>, which hands it to Apple.</p>
+  <ul>
+    <li>The phone sends the relay its device token and the public ids of its paired computers, and
+    gets back a sealed handle for each computer: the token and the computer’s id, encrypted with a
+    key only the relay has. The phone gives each computer its handle, so the computer never learns
+    the token, and the relay keeps no list of phones or tokens.</li>
+    <li>Your computer encrypts the words of every notification with a key it got from your phone.
+    The relay sees only the encrypted words and the notification’s kind. It sends Apple a generic
+    text (“Claude is waiting for you”), and your phone decrypts the real words.</li>
+    <li>The relay stores only hashes of revoked handles, so that they stop working, for up to 180
+    days. In memory it keeps short-lived rate-limit counters and hashes of tokens Apple reported as
+    invalid. Its log records that a notification was sent, its kind and the first characters of the
+    computer’s public id: no IP addresses, tokens or words of notifications.</li>
+    <li>Unpairing a computer or turning notifications off revokes the handles. Each handle expires
+    180 days after the relay made it.</li>
+  </ul>
+  <p>Apple delivers notifications under its own
+  <a href="https://www.apple.com/legal/privacy/">privacy policy</a>.</p>
+
+  <h2>Who else is involved</h2>
+  <ul>
+    <li>Apple: the App Store and push notifications.</li>
+    <li>n0: relay and DNS servers for the connection between your devices.</li>
+    <li>Anthropic: through the Claude Code on your computer, not through Aeon.</li>
+  </ul>
+  <p>Aeon contains no third-party analytics, advertising or tracking code.</p>
+
+  <h2>Keeping and deleting data</h2>
+  <p>We hold no data that identifies you, so there is nothing for us to hand over or delete: what
+  Aeon keeps lives on your phone and your computer. Delete the app to remove it from the phone, and
+  unpair the phone or remove Aeon from the computer to remove it there. The relay’s hashes of
+  revoked handles expire after 180 days.</p>
+
+  <h2>Children</h2>
+  <p>Aeon is a tool for developers and isn’t meant for children. We don’t collect personal
+  information from anyone, children included.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the new version will be on this page with a new date.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about privacy: <a href="mailto:privacy@annexflow.tech">privacy@annexflow.tech</a>.</p>
+
+  <h2 id="languages">Other languages</h2>
+  <p>This policy is translated into the languages below. Where a translation differs from this
+  English version, the English version applies.</p>
+  <ul class="languages">
+    <li><a href="/id/privacy/" hreflang="id" lang="id">Bahasa Indonesia</a></li>
+    <li><a href="/de/privacy/" hreflang="de" lang="de">Deutsch</a></li>
+    <li><a href="/es/privacy/" hreflang="es" lang="es">Español</a></li>
+    <li><a href="/fr/privacy/" hreflang="fr" lang="fr">Français</a></li>
+    <li><a href="/it/privacy/" hreflang="it" lang="it">Italiano</a></li>
+    <li><a href="/nl/privacy/" hreflang="nl" lang="nl">Nederlands</a></li>
+    <li><a href="/pl/privacy/" hreflang="pl" lang="pl">Polski</a></li>
+    <li><a href="/pt-br/privacy/" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li>
+    <li><a href="/tr/privacy/" hreflang="tr" lang="tr">Türkçe</a></li>
+    <li><a href="/ru/privacy/" hreflang="ru" lang="ru">Русский</a></li>
+    <li><a href="/uk/privacy/" hreflang="uk" lang="uk">Українська</a></li>
+    <li><a href="/ar/privacy/" hreflang="ar" lang="ar" dir="rtl">العربية</a></li>
+    <li><a href="/hi/privacy/" hreflang="hi" lang="hi">हिन्दी</a></li>
+    <li><a href="/ko/privacy/" hreflang="ko" lang="ko">한국어</a></li>
+    <li><a href="/ja/privacy/" hreflang="ja" lang="ja">日本語</a></li>
+    <li><a href="/zh-hans/privacy/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li>
+    <li><a href="/zh-hant/privacy/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></li>
+  </ul>
+</main>
+</body>
+</html>

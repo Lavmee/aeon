@@ -33,6 +33,7 @@ Procedures are skills in `.agents/skills/` (Claude Code finds them through the `
 | `mac/` | Aeon, the menu bar app; it runs the daemon | Swift |
 | `plugin/` | the `aeon` mod for Claude Code: sessions open on the Mac | TypeScript |
 | `scripts/` | building the iOS core and the Mac app, a stand-in for Claude | bash, Python |
+| `site/` | `aeon.annexflow.tech`: the privacy policy for the App Store | HTML |
 
 Everything is called Aeon: the apps on the iPhone (`tech.annexflow.aeon`) and in the Mac's menu bar
 (`tech.annexflow.aeon.mac`), the daemon `aeond`, the CLI `aeon`, the mod and marketplace `aeon`,
@@ -64,6 +65,10 @@ new ones.
   `Signing.local.example.xcconfig`). The "Signing settings" step of the iOS workflow checks both,
   for both targets; the runner doesn't clean its folder between runs, so TestFlight removes
   `Signing.local.xcconfig` before archiving.
+- Don't change what leaves the devices (a new server or SDK, analytics, what the push relay keeps
+  or logs, a new permission on the phone) without the privacy policy: `site/privacy/index.html`
+  and every translation of it (`site/<language>/privacy/index.html`), with a new date, and
+  "Privacy" in the README. App Review holds the app to what the policy says.
 - Don't run the real Claude to check something: it spends the owner's limits and writes into their
   sessions. `scripts/fake-claude.py` is there for the protocol and the daemon.
 - Don't press Stop or write into other people's sessions in the simulator: the app there is
