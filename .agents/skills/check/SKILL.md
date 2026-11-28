@@ -36,9 +36,10 @@ scripts/check-linux.sh             # on a Mac, after a change to code under cfg(
 - The push relay: `cargo test -p aeon-push`. After a change to its `Dockerfile`, run
   `docker build -f push-relay/Dockerfile .` from the repository's root.
 
-Without a Mac, the `CI` workflow (`.github/workflows/ci.yml`) runs all of the above but
-`check-linux.sh` on GitHub's Linux runners, on a pull request and on a push to `main` that touches
-the Rust build. It also builds the push relay's image, and checks the advisories every day.
+The `CI` workflow (`.github/workflows/ci.yml`) runs all of the above but `check-linux.sh` on the
+owner's Linux server (the runner `aeon-linux`), on a pull request and on a push to `main` that
+touches the Rust build. It also builds the push relay's image, and checks the advisories every day.
+To run it on a branch without a pull request: `gh workflow run CI --ref <branch>`.
 
 ## The mod: plugin/
 

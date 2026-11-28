@@ -33,7 +33,8 @@ Short, with no template:
 
 ## CI
 
-A pull request starts the `CI` workflow (Rust, dependencies, the push relay's image) when it
-touches the Rust build, and the `Docs` workflow always: both run on GitHub's runners. It doesn't
-start the iOS workflow: that runs on the owner's Mac, and the owner starts it after reading the
-change. Run the mod's checks yourself and give their results in Testing.
+A pull request from a branch of this repository starts the `CI` workflow (Rust, dependencies, the
+push relay's image) when it touches the Rust build, and the `Docs` workflow always. Both run on the
+owner's Linux server, so a pull request from a fork starts neither: the owner runs them after
+reading the change, as for the iOS workflow on the owner's Mac. Run the Rust and mod checks
+yourself and give their results in Testing.

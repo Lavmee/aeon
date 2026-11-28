@@ -109,7 +109,24 @@ starting.
   update that reaches the iOS core needs `scripts/licenses.py` run on its branch, or CI and the iOS
   workflow fail on `Licenses.json`; a new license fails `cargo deny` until `deny.toml` takes it.
 
-## The Mac runner
+## The runners
+
+GitHub's own runners aren't used: the workflows run on the owner's machines.
+
+### The Linux runner
+
+- `scripts/setup-linux-runner.sh` (as root) makes the Linux server the runner `annex`, label
+  `aeon-linux`, for the `CI` and `Docs` workflows: the user `aeon-runner` with its own rustup in
+  `/var/lib/aeon-runner`, the runner in `/opt/aeon-runner`, the systemd service
+  `actions.runner.Lavmee-aeon.annex.service`. Run it again any time; `--reconfigure` registers
+  anew.
+- The service is niced, with low CPU and I/O weights and `MemoryMax=2200M` (a drop-in,
+  `limits.conf`), so that a build yields to the push relay and `aeond` on the same small server.
+- The runner is in the docker group for the relay's image, which is as much as root on the server:
+  the workflows skip pull requests from forks. Before the repository goes public, keep it so, and
+  require approval for outside contributors' runs (Settings › Actions › General).
+
+### The Mac runner
 
 - `scripts/setup-mac-runner.sh` installs the GitHub Actions runner on the owner's Mac as a login
   agent (LaunchAgent, label `aeon-ios`).
