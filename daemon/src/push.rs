@@ -19,6 +19,10 @@
 //! On a Linux server the same holds, with the terminals in place of the keyboard: nobody typing
 //! in one for two minutes, or none open, and the server is left alone.
 
+mod words;
+
+use words::{Lang, Phrase};
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -77,32 +81,33 @@ pub struct Alert {
     pub kind: Kind,
 }
 
-/// What a push says, in each language a phone may ask for: its `PushTarget.language` picks one,
+/// What a push says, in every language the app speaks: the phone's `PushTarget.language` picks one,
 /// English for a phone that names none (an app from before the field).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Words {
-    pub en: String,
-    pub ru: String,
-}
+pub struct Words([String; Lang::ALL.len()]);
 
 impl Words {
-    fn new(en: impl Into<String>, ru: impl Into<String>) -> Self {
-        Self { en: en.into(), ru: ru.into() }
+    fn new(phrase: Phrase) -> Self {
+        Self(Lang::ALL.map(|lang| phrase.text(lang).to_string()))
+    }
+
+    /// The phrase with `value` (a command, a file, Claude's words) in place of its `{}`.
+    fn with(phrase: Phrase, value: &str) -> Self {
+        Self(Lang::ALL.map(|lang| phrase.text(lang).replacen("{}", value, 1)))
+    }
+
+    fn get(&self, lang: Lang) -> &str {
+        &self.0[lang as usize]
     }
 
     /// The words for this phone.
     fn for_target(&self, target: &PushTarget) -> &str {
-        if target.language.as_deref().is_some_and(|l| l.starts_with("ru")) { &self.ru } else { &self.en }
+        self.get(Lang::of(target.language.as_deref()))
     }
 
     fn map(self, f: impl Fn(&str) -> String) -> Self {
-        Self { en: f(&self.en), ru: f(&self.ru) }
+        Self(self.0.map(|text| f(&text)))
     }
-}
-
-/// Where Claude runs, as a push says it: on this Mac, or on this server.
-fn here() -> (&'static str, &'static str) {
-    if cfg!(target_os = "macos") { ("on the Mac", "на Mac") } else { ("on the server", "на сервере") }
 }
 
 /// Why a push didn't go.
@@ -164,11 +169,7 @@ impl Pusher {
         }
         let alert = Alert {
             title: "Aeon".into(),
-            body: if cfg!(target_os = "macos") {
-                Words::new("Notifications from this Mac work", "Уведомления с этого Mac доходят")
-            } else {
-                Words::new("Notifications from this server work", "Уведомления с этого сервера доходят")
-            },
+            body: Words::new(if cfg!(target_os = "macos") { Phrase::TestMac } else { Phrase::TestServer }),
             session: String::new(),
             kind: Kind::Test,
         };
@@ -432,22 +433,15 @@ fn waiting_text(ask: &PermissionAsk) -> Words {
     let said = match ask.tool_name.as_str() {
         "AskUserQuestion" => input.pointer("/questions/0/question").and_then(Value::as_str).map(|q| {
             let q = one_line(q, MAX_BODY_CHARS);
-            Words::new(format!("Asks: {q}"), format!("Спрашивает: {q}"))
+            Words::with(Phrase::Asks, &q)
         }),
-        "ExitPlanMode" => Some(Words::new("A plan waits for approval", "План ждёт утверждения")),
-        "Bash" => {
-            text("command").map(|c| Words::new(format!("Allow the command: {c}"), format!("Разрешить команду: {c}")))
-        }
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
-            file().map(|f| Words::new(format!("Allow the edit to {f}"), format!("Разрешить правку {f}")))
-        }
-        "WebFetch" => text("url").map(|u| Words::new(format!("Allow opening {u}"), format!("Разрешить открыть {u}"))),
+        "ExitPlanMode" => Some(Words::new(Phrase::PlanWaits)),
+        "Bash" => text("command").map(|c| Words::with(Phrase::AllowCommand, &c)),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => file().map(|f| Words::with(Phrase::AllowEdit, &f)),
+        "WebFetch" => text("url").map(|u| Words::with(Phrase::AllowOpening, &u)),
         _ => None,
     };
-    let said = said.unwrap_or_else(|| {
-        let tool = tool_name(&ask.tool_name);
-        Words::new(format!("Allow {tool}"), format!("Разрешить {tool}"))
-    });
+    let said = said.unwrap_or_else(|| Words::with(Phrase::AllowTool, &tool_name(&ask.tool_name)));
     said.map(|s| one_line(s, MAX_BODY_CHARS))
 }
 
@@ -456,32 +450,18 @@ fn waiting_text(ask: &PermissionAsk) -> Words {
 fn finished_text(ending: &Ending) -> Option<Words> {
     let words = match ending {
         Ending::Interrupted => return None,
-        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => {
-            Words::new(format!("Done. {ask}"), format!("Готово. {ask}"))
-        }
-        Ending::NextStep { recap, ask: Some(ask) } => {
-            Words::new(format!("Done. {ask}\n{recap}"), format!("Готово. {ask}\n{recap}"))
-        }
-        Ending::NextStep { recap, ask: None } => Words::new(format!("Done. {recap}"), format!("Готово. {recap}")),
-        Ending::Said(text) if text.is_empty() => Words::new("Done", "Готово"),
-        Ending::Said(text) => {
-            let said = ending::plain(text);
-            Words::new(format!("Done. {said}"), format!("Готово. {said}"))
-        }
+        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => Words::with(Phrase::DoneWith, ask),
+        Ending::NextStep { recap, ask: Some(ask) } => Words::with(Phrase::DoneWith, &format!("{ask}\n{recap}")),
+        Ending::NextStep { recap, ask: None } => Words::with(Phrase::DoneWith, recap),
+        Ending::Said(text) if text.is_empty() => Words::new(Phrase::Done),
+        Ending::Said(text) => Words::with(Phrase::DoneWith, &ending::plain(text)),
         Ending::Failed { kind, text } => match kind.as_str() {
-            "rate_limit" => Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит"),
+            "rate_limit" => Words::new(Phrase::LimitRanOut),
             "authentication_failed" => {
-                let (en, ru) = here();
-                Words::new(
-                    format!("Stopped: Claude {en} isn't signed in"),
-                    format!("Остановлено: Claude {ru} не вошёл в аккаунт"),
-                )
+                Words::new(if cfg!(target_os = "macos") { Phrase::SignedOutMac } else { Phrase::SignedOutServer })
             }
-            _ if text.is_empty() => Words::new("Stopped by an error", "Остановлено с ошибкой"),
-            _ => {
-                let line = one_line(text, MAX_BODY_CHARS);
-                Words::new(format!("Stopped by an error: {line}"), format!("Остановлено с ошибкой: {line}"))
-            }
+            _ if text.is_empty() => Words::new(Phrase::Error),
+            _ => Words::with(Phrase::ErrorWith, &one_line(text, MAX_BODY_CHARS)),
         },
     };
     Some(words.map(|s| cut(s, MAX_FINISHED_CHARS)))
@@ -579,28 +559,23 @@ mod tests {
     #[test]
     fn says_what_the_session_waits_for() {
         let words = |tool: &str, input: Value| waiting_text(&ask(tool, input));
+        let en = |tool: &str, input: Value| words(tool, input).get(Lang::En).to_string();
+        assert_eq!(en("Bash", json!({"command": "npm test\nnpm run lint"})), "Allow the command: npm test");
+        assert_eq!(en("Edit", json!({"file_path": "/a/b/LocalStore.swift"})), "Allow the edit to LocalStore.swift");
         assert_eq!(
-            words("Bash", json!({"command": "npm test\nnpm run lint"})),
-            Words::new("Allow the command: npm test", "Разрешить команду: npm test")
+            en("AskUserQuestion", json!({"questions": [{"question": "Which model?", "options": []}]})),
+            "Asks: Which model?"
         );
+        assert_eq!(en("ExitPlanMode", json!({"plan": "…"})), "A plan waits for approval");
+        assert_eq!(en("mcp__github__create_issue", json!({})), "Allow github · create_issue");
         assert_eq!(
-            words("Edit", json!({"file_path": "/a/b/LocalStore.swift"})),
-            Words::new("Allow the edit to LocalStore.swift", "Разрешить правку LocalStore.swift")
-        );
-        assert_eq!(
-            words("AskUserQuestion", json!({"questions": [{"question": "Which model?", "options": []}]})),
-            Words::new("Asks: Which model?", "Спрашивает: Which model?")
-        );
-        assert_eq!(
-            words("ExitPlanMode", json!({"plan": "…"})),
-            Words::new("A plan waits for approval", "План ждёт утверждения")
-        );
-        assert_eq!(
-            words("mcp__github__create_issue", json!({})),
-            Words::new("Allow github · create_issue", "Разрешить github · create_issue")
+            words("Bash", json!({"command": "npm test"})).get(Lang::Ru),
+            "Разрешить команду: npm test",
+            "the value goes into every language's phrase"
         );
         let long = words("Bash", json!({"command": "x".repeat(500)}));
-        for text in [&long.en, &long.ru] {
+        for lang in Lang::ALL {
+            let text = long.get(lang);
             assert!(text.ends_with('…') && text.chars().count() <= MAX_BODY_CHARS, "{text}");
         }
     }
@@ -608,22 +583,20 @@ mod tests {
     #[test]
     fn says_how_the_turn_ended() {
         let step = |recap: &str, ask: Option<&str>| Ending::NextStep { recap: recap.into(), ask: ask.map(Into::into) };
-        let en = |ending: &Ending| finished_text(ending).unwrap().en;
+        let en = |ending: &Ending| finished_text(ending).unwrap().get(Lang::En).to_string();
         assert_eq!(en(&step("Fixed the crash.", Some("Commit?"))), "Done. Commit?\nFixed the crash.");
         assert_eq!(en(&step("Fixed the crash.", None)), "Done. Fixed the crash.");
         assert_eq!(en(&step("", Some("Commit?"))), "Done. Commit?");
         assert_eq!(en(&Ending::Said("**Done**, see `a.rs`".into())), "Done. Done, see a.rs");
         assert_eq!(en(&Ending::Said(String::new())), "Done");
-        assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap().ru, "Готово. Fixed the crash.");
+        assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap().get(Lang::Ru), "Готово. Fixed the crash.");
         let failed = |kind: &str, text: &str| Ending::Failed { kind: kind.into(), text: text.into() };
-        assert_eq!(
-            finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(),
-            Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит")
-        );
+        assert_eq!(en(&failed("rate_limit", "You've hit your limit")), "Stopped: the limit ran out");
         assert_eq!(en(&failed("server_error", "API Error: 529\nOverloaded")), "Stopped by an error: API Error: 529");
         assert_eq!(finished_text(&Ending::Interrupted), None);
         let long = finished_text(&Ending::Said("word ".repeat(100))).unwrap();
-        for text in [&long.en, &long.ru] {
+        for lang in Lang::ALL {
+            let text = long.get(lang);
             assert!(text.ends_with('…') && text.chars().count() <= MAX_FINISHED_CHARS, "{text}");
         }
     }
@@ -639,11 +612,19 @@ mod tests {
             relay: None,
             language: language.map(Into::into),
         };
-        let words = Words::new("Done", "Готово");
+        let words = Words::new(Phrase::Done);
         assert_eq!(words.for_target(&target(Some("ru"))), "Готово");
         assert_eq!(words.for_target(&target(Some("ru-RU"))), "Готово");
         assert_eq!(words.for_target(&target(Some("en-GB"))), "Done");
-        assert_eq!(words.for_target(&target(Some("de"))), "Done", "a language without words of its own");
+        assert_eq!(words.for_target(&target(Some("pt-BR"))), Phrase::Done.text(Lang::PtBr));
+        assert_eq!(words.for_target(&target(Some("zh-Hant"))), Phrase::Done.text(Lang::ZhHant));
+        assert_eq!(words.for_target(&target(Some("zh-Hans"))), Phrase::Done.text(Lang::ZhHans));
+        assert_ne!(
+            Phrase::TestServer.text(Lang::ZhHans),
+            Phrase::TestServer.text(Lang::ZhHant),
+            "two scripts, two vocabularies"
+        );
+        assert_eq!(words.for_target(&target(Some("sv"))), "Done", "a language the app doesn't speak");
         assert_eq!(words.for_target(&target(None)), "Done", "an app from before the field");
     }
 
@@ -680,7 +661,7 @@ mod tests {
     fn the_payload_opens_the_session() {
         let alert = Alert {
             title: "aeon".into(),
-            body: Words::new("Allow the command: ls", "Разрешить команду: ls"),
+            body: Words::with(Phrase::AllowCommand, "ls"),
             session: "abc".into(),
             kind: Kind::Decision,
         };
@@ -793,7 +774,7 @@ mod tests {
         let pusher = Pusher::new(&home, secret).unwrap();
         let alert = Alert {
             title: "Почини падение".into(),
-            body: Words::new("Allow the command: ls", "Разрешить команду: ls"),
+            body: Words::with(Phrase::AllowCommand, "ls"),
             session: "abc".into(),
             kind: Kind::Decision,
         };
