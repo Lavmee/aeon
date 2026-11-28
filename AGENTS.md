@@ -140,11 +140,12 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
   именем (`PairedHost.word`, «нет связи с Annex»), демон — `HERE` («на Mac» / «на сервере»).
   «Без дела» на сервере — время с последнего ввода в терминалах (`/dev/pts`, `idle_time` в
   `daemon/src/push.rs`). Мод ищет домашнюю папку демона по `$.session.info().platform`.
-- Сервер пушей владельца (`https://push.annexflow.tech`, его хост в `AEON_PUSH_RELAY_HOST`) — на
+- Сервер пушей владельца (`https://push.aeon.annexflow.tech`, его хост в `AEON_PUSH_RELAY_HOST`) — на
   Linux-сервере в Docker: `/opt/aeon-push/compose.yaml`, образ собирается из копии репозитория
   `/home/aeon` (`push-relay/Dockerfile`), дом — `/opt/aeon-push/data` (ключ APNs — копия ключа
   `aeond` из `/root/.config/aeond`, и `handle.key`: новый обнуляет все ручки). Снаружи его отдаёт
-  Caddy (контейнер `caddy`, `/opt/caddy/Caddyfile`, блок `@push`, `X-Real-IP` ставит сам). Обновить —
+  Caddy (контейнер `caddy`, `/opt/caddy/Caddyfile`, отдельный сайт со своим сертификатом: wildcard
+  `*.annexflow.tech` второй уровень не покрывает; `X-Real-IP` ставит сам). Обновить —
   `git pull` в `/home/aeon`, затем `docker compose up -d --build` в `/opt/aeon-push`. Сборка
   приложения с этим хостом шлёт пуши только через демоны, знающие сервер пушей: прежде чем ставить
   такую сборку, обновите `aeond` на всех Mac и серверах, иначе телефон просит их обновить.

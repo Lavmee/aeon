@@ -14,6 +14,6 @@ CODE_SIGN_ENTITLEMENTS = Aeon.entitlements
 // know relays (66a6d8d or later), or the phone asks to update it. Empty: each Mac pushes with the
 // key put on it. The relay pushes only to its own team's app, so a build of your own needs a relay
 // of yours, or none. The owner's runs on the Linux server, /opt/aeon-push (see AGENTS.md).
-AEON_PUSH_RELAY_HOST = push.annexflow.tech
+AEON_PUSH_RELAY_HOST = push.aeon.annexflow.tech
 
 #include? "Signing.local.xcconfig"
