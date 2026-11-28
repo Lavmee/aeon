@@ -1,376 +1,393 @@
 # AGENTS.md
 
-Заметки для агентов, которые работают в этом репозитории. Что такое aeon, как он
-устроен и как им пользоваться, написано в [README.md](README.md); здесь — то, что нужно,
-чтобы менять код и не сломать работающую установку.
+Notes for agents working in this repository. What aeon is, how it is built and how to use it is in
+[README.md](README.md); here is what you need to change the code without breaking a working
+installation.
 
-## Из чего состоит
+## What it is made of
 
-| Папка | Что это | Язык |
+| Folder | What it is | Language |
 | --- | --- | --- |
-| `proto/` | типы протокола `aeon/0` и NDJSON-фрейминг | Rust |
-| `daemon/` | `aeond`: сервер на Mac, iroh, запуск Claude, мост к моду | Rust |
-| `mobile/` | Rust-ядро для iOS (uniffi) | Rust |
-| `cli/` | терминальный клиент вместо телефона, для проверки | Rust |
-| `apns/` | подпись и отправка в APNs, общие для демона и сервера пушей | Rust |
-| `push-relay/` | `aeon-push`: сервер пушей для приложения из App Store | Rust |
-| `ios/AeonCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
-| `ios/Aeon/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
-| `ios/Aeon/Notifications/` | расширение уведомлений: открывает пуши сервера пушей | Swift |
-| `ios/AeonChat/` | чат: открытый, а с `AEON_CHAT_SDK=1` — закрытый ForeskoChatSDK | Swift |
-| `mac/` | Aeon — приложение в строке меню, запускает демон | Swift |
-| `plugin/` | мод `aeon` для Claude Code: сессии, открытые на Mac | TypeScript |
-| `scripts/` | сборка ядра для iOS и приложения для Mac, заглушка Claude | bash, Python |
+| `proto/` | the `aeon/0` protocol types and NDJSON framing | Rust |
+| `daemon/` | `aeond`: the server on the Mac, iroh, running Claude, the bridge to the mod | Rust |
+| `mobile/` | the Rust core for iOS (uniffi) | Rust |
+| `cli/` | a terminal client in place of the phone, for testing | Rust |
+| `apns/` | signing and sending to APNs, shared by the daemon and the push relay | Rust |
+| `push-relay/` | `aeon-push`: the push relay for the App Store app | Rust |
+| `ios/AeonCore/` | Swift package: protocol, connection, `RemoteHost`, `RunChannel` | Swift |
+| `ios/Aeon/` | the iOS app (SwiftUI, iOS 26) | Swift |
+| `ios/Aeon/Notifications/` | the notification service extension: opens the push relay's pushes | Swift |
+| `ios/AeonChat/` | the chat: the open one, or the closed ForeskoChatSDK with `AEON_CHAT_SDK=1` | Swift |
+| `mac/` | Aeon, the menu bar app; it runs the daemon | Swift |
+| `plugin/` | the `aeon` mod for Claude Code: sessions open on the Mac | TypeScript |
+| `scripts/` | building the iOS core and the Mac app, a stand-in for Claude | bash, Python |
 
-Всё называется Aeon: приложения на iPhone (`tech.annexflow.aeon`) и в строке меню Mac
-(`tech.annexflow.aeon.mac`), демон `aeond`, CLI `aeon`, мод и маркетплейс `aeon`, протокол
-`aeon/0`, ссылка `aeon://pair`. До 27.11.2026 проект звался cc-remote: демон `cc-remoted` с
-папкой `cc-remoted`, мод `cc-remote@cc-remote`, bundle id `tech.annexflow.ccremote` и
-`local.ccremote.menubar`. Демон при запуске сам переносит папку `cc-remoted` в `aeond` рядом
-(`move_old_home` в `daemon/src/store.rs`): ключ узла — id, по которому телефоны знают машину.
-Новый bundle id — новое приложение: сопряжения, кэш и токен пушей у него свои, Mac просит
-разрешения и вход при логине заново. Ещё раз bundle id не меняйте без нужды. Старое приложение
-говорит `cc-remote/0`, и демон принимает это имя тоже (`OLD_ALPN` в `proto/src/lib.rs`), чтобы
-оно работало, пока новое не поставлено и не сопряжено; потом `OLD_ALPN` можно убрать.
+Everything is called Aeon: the apps on the iPhone (`tech.annexflow.aeon`) and in the Mac's menu bar
+(`tech.annexflow.aeon.mac`), the daemon `aeond`, the CLI `aeon`, the mod and marketplace `aeon`,
+the protocol `aeon/0`, the link `aeon://pair`. Until 27.11.2026 the project was cc-remote: the
+daemon `cc-remoted` with the folder `cc-remoted`, the mod `cc-remote@cc-remote`, the bundle ids
+`tech.annexflow.ccremote` and `local.ccremote.menubar`. At start the daemon moves the `cc-remoted`
+folder to `aeond` next to it itself (`move_old_home` in `daemon/src/store.rs`): the node key is the
+id phones know the machine by. A new bundle id is a new app: its pairings, cache and push token are
+its own, and the Mac asks for permissions and login items again. Don't change the bundle id again
+without need. The old app speaks `cc-remote/0`, and the daemon takes that name too (`OLD_ALPN` in
+`proto/src/lib.rs`), so that it works until the new one is installed and paired; `OLD_ALPN` can go
+after that.
 
-Протокол живёт в трёх местах сразу: `proto/src/lib.rs`, `ios/AeonCore/Sources/AeonCore`
-(`Request.swift`, `Response.swift`, `RunRequest.swift`, `Desktop.swift`) и `cli/`. Меняете
-одно — меняйте все три. Новые поля — необязательные (`#[serde(default,
-skip_serializing_if = "Option::is_none")]`): старый демон и старое приложение на телефоне
-должны понимать новые.
+The protocol lives in three places at once: `proto/src/lib.rs`, `ios/AeonCore/Sources/AeonCore`
+(`Request.swift`, `Response.swift`, `RunRequest.swift`, `Desktop.swift`) and `cli/`. Change one,
+change all three. New fields are optional (`#[serde(default,
+skip_serializing_if = "Option::is_none")]`): an old daemon and an old phone app must understand
+new ones.
 
-## Сборка и проверки
+## Building and checking
 
 ```bash
 cargo test --workspace                     # Rust: proto, daemon, cli
 cargo clippy --workspace --all-targets
-scripts/build-ios-core.sh                  # xcframework для AeonCore (в .gitignore, собрать до iOS)
-tsc -p plugin                              # мод: типы
-claude plugin validate plugin              # мод: проверка движком
-scripts/licenses.py                        # экран «Лицензии» в приложении: после правок Cargo.lock
-scripts/build-app.sh                       # dist/Aeon.app (демон + приложение в строке меню)
+scripts/build-ios-core.sh                  # the xcframework for AeonCore (gitignored; build before iOS)
+tsc -p plugin                              # the mod: types
+claude plugin validate plugin              # the mod: the engine's check
+scripts/licenses.py                        # the app's Licenses screen: after a change to Cargo.lock
+scripts/build-app.sh                       # dist/Aeon.app (the daemon and the menu bar app)
 ```
 
-Swift-ядро тестируется только на симуляторе: у xcframework нет среза для macOS, и
-`swift test` не соберётся. В пакете две библиотеки (`AeonCore` и `AeonPush` для расширения
-уведомлений), поэтому тесты — в общей схеме `AeonCore-Package`, а не в схеме `AeonCore`.
+The Swift core is tested on the simulator only: the xcframework has no macOS slice, and `swift
+test` won't build. The package has two libraries (`AeonCore`, and `AeonPush` for the notification
+service extension), so its tests are in the shared `AeonCore-Package` scheme, not the `AeonCore`
+scheme.
 
 ```bash
 cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-По одному имени `xcodebuild` ищет устройство на самой новой iOS из Xcode, а там iPhone 17 Pro может
-не быть (у iOS 27 свои модели): тогда добавьте версию, `name=iPhone 17 Pro,OS=26.5`.
+By name alone `xcodebuild` looks for the device on the newest iOS in Xcode, which may have no
+iPhone 17 Pro (iOS 27 has its own models): then add the version, `name=iPhone 17 Pro,OS=26.5`.
 
-Перед тем как сказать «готово», соберите приложение без предупреждений в своих файлах и
-прогоните `cargo test --workspace`, если трогали Rust.
+Before saying "done", build the app with no warnings in your files, and run `cargo test
+--workspace` if you touched Rust.
 
-Без Mac (агент на Linux-сервере) Swift проверяет раннер GitHub Actions на Mac владельца:
-`scripts/setup-mac-runner.sh` ставит его агентом входа (LaunchAgent, метка `aeon-ios`), а workflow
-`iOS` (`.github/workflows/ios.yml`) на пуш в `main` с правками iOS, ядра или протокола собирает
-ядро, гоняет тесты `AeonCore` и собирает приложение. Запустить вручную — `gh workflow run iOS`,
-следить — `gh run watch`, ошибки — `gh run view --log-failed`. Xcode на этом Mac держит DerivedData,
-кэш компиляции и архивы на внешнем диске (`/Volumes/LVM/Xcode`), куда агенту входа писать нельзя:
-workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECustomCompilationCacheLocation=…`),
-и архиву для TestFlight нужен свой `-archivePath`. Раннеру нужна связка ключей входа (пароль git
-к приватному ForeskoChatSDK, подпись): скрипт снимает `SessionCreate` с plist, который ставит сам
-раннер. Сборка в TestFlight — `gh workflow run TestFlight` (`.github/workflows/testflight.yml`):
-подпись и выгрузка через ключ App Store Connect API из секретов `ASC_KEY_ID`, `ASC_ISSUER_ID`,
-`ASC_KEY`, номер сборки — время (`ГГГГММДД.ЧЧММ` по UTC). Ключ — с ролью Admin: App Manager не
-пускают к облачным сертификатам распространения, и без них нет профиля App Store.
+Without a Mac (an agent on a Linux server), Swift is checked by a GitHub Actions runner on the
+owner's Mac: `scripts/setup-mac-runner.sh` installs it as a login agent (LaunchAgent, label
+`aeon-ios`), and the `iOS` workflow (`.github/workflows/ios.yml`), on a push to `main` that touches
+iOS, the core or the protocol, builds the core, runs `AeonCore`'s tests and builds the app. To run
+it by hand: `gh workflow run iOS` (on a branch: `--ref <branch>`); to follow: `gh run watch`; the
+errors: `gh run view --log-failed`. Xcode on that Mac keeps DerivedData, the compilation cache and
+archives on an external disk (`/Volumes/LVM/Xcode`) the login agent can't write to: the workflow
+gives `xcodebuild` places of its own (`-derivedDataPath`, `-IDECustomCompilationCacheLocation=…`),
+and the TestFlight archive needs an `-archivePath` of its own. The runner needs the login keychain
+(the git password for the private ForeskoChatSDK, signing): the script takes `SessionCreate` off
+the plist the runner installs itself. A TestFlight build is `gh workflow run TestFlight`
+(`.github/workflows/testflight.yml`): signing and the upload go through the App Store Connect API
+key in the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY`, and the build number is the time
+(`YYYYMMDD.HHMM` in UTC). The key has the Admin role: App Manager isn't let near cloud distribution
+certificates, and without them there is no App Store profile.
 
-## Чего не делать
+## What not to do
 
-- Не меняйте `DEVELOPMENT_TEAM`, `AEON_BUNDLE_ID`, `PRODUCT_BUNDLE_IDENTIFIER` и
-  `CODE_SIGN_ENTITLEMENTS` в `ios/Aeon/Signing.xcconfig` и не возвращайте их в настройки цели
-  приложения в `project.pbxproj` (они перекрыли бы xcconfig): это подпись владельца, а bundle id —
-  ещё и сопряжения, кэш и пуши на телефоне. Расширение уведомлений берёт bundle id
-  `$(AEON_BUNDLE_ID).notifications` и свои права в настройках своей цели, версию оба берут из
-  настроек проекта: у расширения она должна быть та же, что у приложения. Своя подпись — в
-  `Signing.local.xcconfig` (в `.gitignore`, образец — `Signing.local.example.xcconfig`). Шаг
-  «Signing settings» в workflow iOS проверяет и то и другое для обеих целей; раннер не чистит
-  папку между запусками, поэтому TestFlight перед архивом удаляет `Signing.local.xcconfig`.
-- Не запускайте настоящий Claude ради проверки: это тратит лимиты владельца и пишет в его
-  сессии. Для протокола и демона есть `scripts/fake-claude.py`.
-- Не нажимайте «Стоп» и не пишите в чужие сессии в симуляторе: приложение там подключено к
-  настоящему Mac.
-- Лимиты подписки берутся только из событий самого Claude CLI (`rate_limit_event`), не из
-  токенов и не из неофициальных API.
-- Не трогайте данные входа Claude (Keychain, `~/.claude/.credentials.json`, токены сессий), не
-  ходите в API Anthropic, не встраивайте `claude` в приложения и не запускайте ходы Claude без
-  человека: проект держится правил Anthropic для сторонних приложений (раздел «Как Aeon обращается
-  с Claude» в README). «Claude» и знаков Anthropic нет в названиях, иконках и bundle id.
-- Код — под MIT или Apache-2.0 на выбор (`LICENSE-MIT`, `LICENSE-APACHE`): новому крейту —
-  `license = "MIT OR Apache-2.0"`, новой зависимости — лицензия, совместимая с обеими (не GPL).
-  Крейты ядра iOS с их лицензиями — в `ios/Aeon/Aeon/Settings/Licenses.json` (экран
-  Настройки → «Лицензии»): его пишет `scripts/licenses.py` из `Cargo.lock` и текстов, которые
-  крейты везут с собой (лицензию без текста он берёт из `scripts/license-texts/`), а шаг
-  «Licenses» в workflow iOS падает, пока файл отстаёт от `Cargo.lock`.
-- Не выдавайте `total_cost_usd` из `result` за цену хода: это цена всей сессии с её начала по
-  ценам API (при `--resume` Claude Code продолжает счётчик из записи `cost-state` в транскрипте).
-  Подписка за ход не платит: в итоге хода телефон показывает, насколько ход сдвинул пятичасовой
-  лимит (`limitShare` в `TurnSummary`, по `rate_limit_event` хода), а доллары — только аккаунту
-  без лимитов.
+- Don't change `DEVELOPMENT_TEAM`, `AEON_BUNDLE_ID`, `PRODUCT_BUNDLE_IDENTIFIER` or
+  `CODE_SIGN_ENTITLEMENTS` in `ios/Aeon/Signing.xcconfig`, and don't put them back in the app
+  target's settings in `project.pbxproj` (they would override the xcconfig): this is the owner's
+  signing, and the bundle id is also the phone's pairings, cache and pushes. The notification
+  service extension takes the bundle id `$(AEON_BUNDLE_ID).notifications` and its entitlements in
+  its own target's settings; both take the version from the project's settings, as an extension's
+  must be its app's. One's own signing goes in `Signing.local.xcconfig` (gitignored; the sample is
+  `Signing.local.example.xcconfig`). The "Signing settings" step of the iOS workflow checks both,
+  for both targets; the runner doesn't clean its folder between runs, so TestFlight removes
+  `Signing.local.xcconfig` before archiving.
+- Don't run the real Claude to check something: it spends the owner's limits and writes into their
+  sessions. `scripts/fake-claude.py` is there for the protocol and the daemon.
+- Don't press Stop or write into other people's sessions in the simulator: the app there is
+  connected to a real Mac.
+- The subscription's limits come only from the Claude CLI's own events (`rate_limit_event`), not
+  from tokens and not from unofficial APIs.
+- Don't touch Claude's sign-in data (the Keychain, `~/.claude/.credentials.json`, session tokens),
+  don't call Anthropic's API, don't bundle `claude` into the apps, and don't start Claude's turns
+  without a person: the project keeps to Anthropic's rules for third-party apps ("How Aeon treats
+  Claude" in the README). There is no "Claude" and no Anthropic mark in names, icons or bundle ids.
+- The code is under MIT or Apache-2.0, at your choice (`LICENSE-MIT`, `LICENSE-APACHE`): a new
+  crate gets `license = "MIT OR Apache-2.0"`, a new dependency a license compatible with both (not
+  GPL). The iOS core's crates and their licenses are in `ios/Aeon/Aeon/Settings/Licenses.json`
+  (Settings › Licenses): `scripts/licenses.py` writes it from `Cargo.lock` and the texts the crates
+  ship (a license with no text comes from `scripts/license-texts/`), and the "Licenses" step of the
+  iOS workflow fails while the file lags behind `Cargo.lock`.
+- Don't pass off `total_cost_usd` from `result` as a turn's price: it is the price of the whole
+  session from its start at API rates (with `--resume` Claude Code continues the count from the
+  `cost-state` record in the transcript). A subscription doesn't pay per turn: at the end of a turn
+  the phone shows how far the turn moved the five-hour limit (`limitShare` in `TurnSummary`, from
+  the turn's `rate_limit_event`), and dollars only to an account without limits.
 
-## Как изменения доходят до работающей установки
+## How changes reach the working installation
 
-- `scripts/build-app.sh` собирает только `dist/Aeon.app`. Работает копия в
-  `/Applications/Aeon.app`: демон `aeond serve --exit-with-stdin` — её дочерний
-  процесс. Изменение демона действует, только когда копию из `dist` положили в
-  `/Applications` и перезапустили приложение.
-- Картинка в строке меню — шаблон `mac/Resources/aeonTemplate.png` (и `@2x`): строка меню
-  красит его альфу сама, белым или чёрным. `build-app.sh` кладёт его в `Contents/Resources`, приложение
-  берёт по имени и дорисовывает состояние: тусклый шлем — демон остановлен, точка — телефон
-  подключён, при ошибке вместо шлема треугольник.
-- `osascript -e 'quit app "Aeon"'` его не закрывает; закрывает `kill -TERM` процесса
-  `AeonMenu`, демон уходит вместе с ним. Потом `open "/Applications/Aeon.app"`.
-- Перед перезапуском проверьте, что у демона нет дочерних `claude`: запуски, начатые с
-  телефона, оборвутся. Проверить, что работает новый демон, — по времени старта в `ps`.
-- Мод `aeon` ставится из маркетплейса-папки в корне репозитория и читается прямо из `plugin/`
-  (`claude plugin update aeon@aeon` так и отвечает: «read from its folder»). Правка мода действует
-  в сессиях, запущенных после неё, или после `/reload-plugins`. Сессия, в которой хоть раз
-  загружался скилл plugin-authoring, подключает ещё `~/.claude/dev-mods/<id сессии>/`, и мод с
-  тем же именем оттуда перекрывает установленный — только в ней. Какой мод говорит с демоном,
-  видно по журналу: «desktop session opened … compacts=false» — мод старше 0.2.0.
-- Linux-сервер (`scripts/install-linux.sh`): копия репозитория на сервере, сборка там же
-  (`nice`, на сервере работает и другое), бинарники в `/usr/local/bin`, служба systemd
-  `aeond`. Обновить — снова прислать файлы и запустить скрипт: он пересобирает и
-  перезапускает службу. Платформу демон сообщает в ссылке подключения (`os` в `pair_uri`),
-  телефон хранит её в `PairedHost.os`: нет поля — Mac. В текстах приложения сервер зовётся своим
-  именем (`PairedHost.word`, «нет связи с Annex»), демон — `HERE` («на Mac» / «на сервере»).
-  «Без дела» на сервере — время с последнего ввода в терминалах (`/dev/pts`, `idle_time` в
-  `daemon/src/push.rs`). Мод ищет домашнюю папку демона по `$.session.info().platform`.
-- Сервер пушей владельца (`https://push.aeon.annexflow.tech`, его хост в `AEON_PUSH_RELAY_HOST`) — на
-  Linux-сервере в Docker: `/opt/aeon-push/compose.yaml`, образ собирается из копии репозитория
-  `/home/aeon` (`push-relay/Dockerfile`), дом — `/opt/aeon-push/data` (ключ APNs — копия ключа
-  `aeond` из `/root/.config/aeond`, и `handle.key`: новый обнуляет все ручки). Снаружи его отдаёт
-  Caddy (контейнер `caddy`, `/opt/caddy/Caddyfile`, отдельный сайт со своим сертификатом: wildcard
-  `*.annexflow.tech` второй уровень не покрывает; `X-Real-IP` ставит сам). Обновить —
-  `git pull` в `/home/aeon`, затем `docker compose up -d --build` в `/opt/aeon-push`. Сборка
-  приложения с этим хостом шлёт пуши только через демоны, знающие сервер пушей: прежде чем ставить
-  такую сборку, обновите `aeond` на всех Mac и серверах, иначе телефон просит их обновить.
-- Синхронизация Claude Code между компьютерами — дело телефона: демон только отдаёт список
-  (`ClaudeInventory`: проекты с git remote и файлами памяти, скиллы, моды с источником
-  маркетплейса, `settings.json` без ключей модов), читает и пишет файлы (`daemon/src/claude_files.rs`,
-  только `projects/<ключ>/memory/<файл>` и `skills/<имя>/…`, не `synced`) и ставит моды через
-  `claude plugin`. План — `ClaudeSyncPlan` в `AeonCore` (с тестами), экран —
-  `Settings/ClaudeSyncScreen.swift`, выбор для пары — `ClaudeSyncSetup`. Папку проекта демон берёт
-  из транскриптов: `cwd`, совпадающий с ключом папки (сессия могла начаться в другой папке и
-  перейти), а remote — из `.git/config` сам, без git; последний известный — в
-  `claude-remotes.json` в папке демона, для проектов на неподключённом диске. На Mac клоны без
-  сессий не ищутся: обход домашней папки спросил бы доступ к Документам.
-- Приложение на телефоне хранит строки транскриптов в SQLite (`Shared/LocalStore.swift`).
-  Если демон начинает отдавать строки иначе, поднимите `linesFormat`: кэш сбросится один раз.
+- `scripts/build-app.sh` builds only `dist/Aeon.app`. The copy that runs is in
+  `/Applications/Aeon.app`: the daemon `aeond serve --exit-with-stdin` is its child process. A
+  change to the daemon takes effect only once the copy from `dist` is in `/Applications` and the
+  app restarted.
+- The menu bar image is the template `mac/Resources/aeonTemplate.png` (and `@2x`): the menu bar
+  paints its alpha itself, white or black. `build-app.sh` puts it in `Contents/Resources`, and the
+  app takes it by name and draws the state over it: a dim helmet, the daemon is stopped; a dot, a
+  phone is connected; on an error, a triangle in place of the helmet.
+- `osascript -e 'quit app "Aeon"'` doesn't close it; `kill -TERM` of the `AeonMenu` process does,
+  and the daemon goes with it. Then `open "/Applications/Aeon.app"`.
+- Before a restart, check that the daemon has no `claude` children: runs started from the phone
+  would be cut off. That the new daemon runs shows in its start time in `ps`.
+- The `aeon` mod is installed from the folder marketplace at the repository's root and read
+  straight from `plugin/` (`claude plugin update aeon@aeon` says as much: "read from its folder").
+  A change to the mod takes effect in sessions started after it, or after `/reload-plugins`. A
+  session that has loaded the plugin-authoring skill even once also loads
+  `~/.claude/dev-mods/<session id>/`, and a mod of the same name there overrides the installed one,
+  in that session only. Which mod talks to the daemon shows in the log: "desktop session opened …
+  compacts=false" is a mod older than 0.2.0.
+- The Linux server (`scripts/install-linux.sh`): a copy of the repository on the server, built
+  there (`nice`, the server does other work too), the binaries in `/usr/local/bin`, the systemd
+  service `aeond`. To update: send the files again and run the script, which rebuilds and restarts
+  the service. The daemon tells its platform in the pairing link (`os` in `pair_uri`), and the phone
+  keeps it in `PairedHost.os`: no field means a Mac. In the app's texts a server goes by its own
+  name (`PairedHost.word`, "can't reach Annex"), and the daemon's place is `HERE` ("on the Mac" /
+  "on the server"). "Nobody uses it" on a server is the time since the last input in its terminals
+  (`/dev/pts`, `idle_time` in `daemon/src/push.rs`). The mod finds the daemon's home by
+  `$.session.info().platform`.
+- The owner's push relay (`https://push.aeon.annexflow.tech`, its host in `AEON_PUSH_RELAY_HOST`)
+  runs on the Linux server in Docker: `/opt/aeon-push/compose.yaml`, the image built from the copy
+  of the repository in `/home/aeon` (`push-relay/Dockerfile`), its home `/opt/aeon-push/data` (the
+  APNs key, a copy of `aeond`'s from `/root/.config/aeond`, and `handle.key`: a new one voids every
+  handle). Caddy serves it outside (the `caddy` container, `/opt/caddy/Caddyfile`, a site of its
+  own with a certificate of its own: the `*.annexflow.tech` wildcard doesn't reach a second level;
+  it sets `X-Real-IP` itself). To update: `git pull` in `/home/aeon`, then `docker compose up -d
+  --build` in `/opt/aeon-push`. An app build with this host pushes only through daemons that know
+  the push relay: before installing such a build, update `aeond` on every Mac and server, or the
+  phone asks to update them.
+- Syncing Claude Code between computers is the phone's business: the daemon only gives its list
+  (`ClaudeInventory`: projects with a git remote and memory files, skills, mods with their
+  marketplace source, `settings.json` without the mods' keys), reads and writes files
+  (`daemon/src/claude_files.rs`, only `projects/<key>/memory/<file>` and `skills/<name>/…`, not
+  `synced`) and installs mods through `claude plugin`. The plan is `ClaudeSyncPlan` in `AeonCore`
+  (with tests), the screen `Settings/ClaudeSyncScreen.swift`, the choice for a pair
+  `ClaudeSyncSetup`. The daemon takes a project's folder from its transcripts: the `cwd` that
+  matches the folder's key (a session may have started in another folder and moved), and the
+  remote from `.git/config` itself, without git; the last one known is in `claude-remotes.json` in
+  the daemon's folder, for projects on a disk not mounted. On a Mac, clones without sessions aren't
+  looked for: walking the home folder would ask for access to Documents.
+- The phone app keeps transcript lines in SQLite (`Shared/LocalStore.swift`). If the daemon starts
+  giving lines differently, raise `linesFormat`: the cache is dropped once.
 
-Логи: демон — `~/Library/Logs/aeond.log`, десктопный Claude — `~/Library/Logs/Claude/main.log`.
+Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
+`~/Library/Logs/Claude/main.log`.
 
-## Что важно знать о Claude на Mac
+## What to know about Claude on the Mac
 
-- Сессии, открытые в десктопном Claude или терминале, телефон ведёт через мод: сообщения,
-  «Стоп» и разрешения идут через `bridge.sock`. Свой запуск (`claude -p --resume`) демон
-  делает только для сессий, которые нигде не открыты.
-- Вопросы Claude (`AskUserQuestion`) и план на утверждение (`ExitPlanMode`) десктоп
-  показывает своей карточкой, и ответ хука `PermissionRequest` её не закрывает. Мод отвечает
-  на них раньше, в `tool.call`: ответы на вопросы — результатом инструмента, «Доработать» —
-  отказом. Начать по плану с телефона нельзя: выход из режима плана умеет только карточка
-  на Mac.
-- Инструменты `mcp__ccd_turn__*` — интерфейс самого десктопного приложения, а не шаги работы:
-  `update_plan` ведёт список задач (на телефоне — план над полем и в панели сессии), `wrap_up`
-  отмечает его выполненным. В группах шагов их не показываем. Вопрос `wrap_up` (`ask`, итог
-  `recap`, кнопки `actions`) телефон показывает карточкой над полем, пока в сессии ничего не
-  сказано (`Session/NextStep.swift`): кнопка-ответ отправляет свою подпись сообщением, как на Mac;
-  кнопки действий приложения (`{"action": "commit"}`) есть только на Mac.
-- Заполненность контекста телефон считает по `usage` последнего ответа в транскрипте, а
-  размер окна в транскрипте не записан (модель с окном 1 млн называется так же). Его и
-  разбивку, как в `/context`, присылает мод (`/v1/context` после каждого хода). «Сжать
-  контекст» — `$.session.compact()` в моде, только между ходами; набранный с телефона `/compact`
-  мод ведёт туда же (через `$.command.run` он не запускался). Мод из сессии, открытой до
-  обновления, команду `compact` не знает: кнопку телефон показывает по `compacts` в состоянии
-  сессии — демон ставит его, когда мод говорит `compacts: true` в опросе или прислал контекст
-  (контекст и сжатие пришли в мод одним коммитом). `wait_ms` в опросе был с первой версии мода и
-  ничего не значит: первый мод принимает `compact` за «Стоп». Иначе в панели вместо кнопки подсказка.
-- Режим, модель и усилие сессии на Mac — у десктопа: он запускает процесс с `--model`,
-  `--effort`, `--permission-mode` и меняет их своим каналом, куда у нас хода нет. Мод читает их у
-  десктопа (`$.mcp.call('ccd_session_mgmt', 'get_session', {session_id: 'self'})`, в терминале —
-  только `$.session.model()`) и шлёт в `/v1/settings` после опроса, хода, смены модели на Mac и
-  каждого опроса, пока телефон смотрит; демон отвечает `known: false`, пока не видел опроса сессии,
-  и мод повторяет. Режим телефон меняет тем же инструментом десктопа
-  (`set_session_permission_mode`), а он из самой сессии пускает только вниз (`plan` < `default` <
-  `acceptEdits` < `auto` < `bypassPermissions`); выше — только карточкой на Mac, поэтому в меню
-  телефона такие пункты выключены. Вверх можно ответом на разрешение: «Разрешить все правки» —
-  `setMode acceptEdits` в `updated_permissions`, как «Yes, allow all edits» в Claude Code; десктоп
-  следит за режимом, который сообщает процесс (`system/status`), и переключает своё меню сам.
-  Модель и усилие себе сессия у десктопа сменить не может (`set_session_model` отказывает «self»),
-  поэтому мод подменяет их в каждом запросе главного цикла (`turn.step`), хранит выбор телефона в
-  `$.state` (`plugin/types/index.d.ts`), а над полем на Mac рисует «📱 С телефона: …» с кнопкой
-  «Как в меню». Меню десктопа при этом показывает своё, а новый процесс (Claude перезапустился)
-  подмену теряет. Модель с окном меньше нынешнего контекста запрос не примет: телефон это пока не
-  проверяет. Старый мод любую незнакомую команду принимает за «Стоп», поэтому демон шлёт `override`
-  и `set_mode` только сессиям, чей мод прислал настройки; новый мод незнакомое пропускает.
-- Разбивку для любой сессии, и без мода, даёт демон: системный промпт и инструменты своих
-  запросов Claude Code пишет в транскрипт (`api-request-shape`, в начале и после каждого
-  изменения), индекс помнит последнюю такую строку, а демон после бэклога присылает её размер
-  кадром `context_base` (`daemon/src/shape.rs`: символы / 2,8, сверено с кэшем первых запросов).
-  Если мод прислал свою разбивку, телефон берёт её.
-- Запуск демона живёт дольше потока, на котором начат (`daemon/src/run.rs`): Claude говорит с
-  `Bridge`, а поток телефона — с запуском через каналы (`run::follow`). Пропал поток (приложение
-  в фоне, `resetConnections` при возврате) — Claude продолжает, его разрешения ждут клиента до
-  часа (`UNATTENDED`), а о новых, пока сессию никто не смотрит, демон шлёт пуш. Ждут, только если
-  клиент сказал `rejoins: true` в `run`: приложение старше `attach_run` не вернётся, и ему, как
-  раньше, отказывают сразу. Телефон после
-  `caught_up` забирает запуск запросом `attach_run`: демон повторяет ждущие разрешения, а поток,
-  который был у запуска, закрывает — следит один клиент. Закрыл свою сторону (`finish`) — это
-  «больше не пишу», а не «пропал»: разрешения отклоняются сразу, как раньше. На телефоне
-  потерянный запуск — `runLost` в `SessionModel`; строка «Связь прервалась» остаётся только для
-  демона, который `attach_run` не знает.
-- Claude, оставивший работу в фоне (`run_in_background`, фоновые агенты, команда, ушедшая в фон по
-  таймауту), после `result` не выходит: ждёт её и, когда она кончится, сам берёт ход. В
-  stream-json это `system` `task_started` и `task_notification` (по одному на задачу). Демон ведёт
-  задачи (`Bridge::tasks`), держит stdin открытым, пока клиент может вернуться, а при `attach_run`
-  говорит, идёт ли ход (`in_turn` в `run_attached`), и повторяет живые задачи. Телефон по ним не
-  закрывает поток после хода (`runTasks` в `SessionModel`), показывает над полем «В фоне: …», и
-  сообщение уходит в тот же запуск. На `run` в сессии, где запуск уже идёт, демон отвечает
-  «already running»: телефон тогда забирает запуск `attach_run` и пишет туда, а старому демону,
-  который так не умеет, объясняет отказ по-русски. В
-  `scripts/fake-claude.py` фоновую работу начинает сообщение «в фоне [секунды]».
-- Сообщение с телефона во время хода ждёт на демоне, пока ход не кончится, и уходит отдельным
-  ходом, по одному на ход: в сессию на Mac — очередь мода (`take_deliverable` в
-  `daemon/src/desktop.rs`; промпт мода и так ждёт свободную сессию), в запуск демона — `Held`
-  (`daemon/src/held.rs`), в `claude -p` после `result`. Пока ждёт, телефон забирает его или меняет
-  (`WithdrawMessage`, `EditMessage` по id сообщения телефона); у Claude Code забрать уже нельзя.
-  Ушёл клиент — придержанное всё равно уходит, stdin закрывается после. Отдав придержанное
-  Claude, запуск демона говорит об этом кадром `message_sent` до `result` хода: телефон тогда не
-  закрывает свою сторону после этого `result` (`turnFollows` в `SessionModel`), иначе разрешения
-  в ходе сообщения демон отклонил бы сам. На телефоне такое
-  сообщение — `UserMessage.State.waiting`: пунктир, «После этого хода · Изменить · Отменить».
-- Транскрипты — `~/.claude/projects/<папка>/<сессия>.jsonl`. Записи пишутся по блоку, время
-  у записи — когда блок закончился. Сообщения, отправленные во время хода, лежат как
-  `attachment` с `queued_command`, а не как `user`.
-- Ход, оборвавшийся ошибкой (лимит, вход, сбой API), кончается записью `assistant` с
-  `isApiErrorMessage` и видом ошибки в `error`; `system` с `api_error` — только повторы. Индекс
-  демона отдаёт его в списке как `last_error`, пока после него ничего не сказано. Приложение,
-  обновившись, один раз переспрашивает у Mac сессии из своего кэша (`sessionsFormat` в
-  `AppModel`): старые страницы списка оно иначе не запрашивает.
-- Закрепление в боковой панели десктопа — поле `isStarred` в его файле сессии
-  (`~/Library/Application Support/Claude/claude-code-sessions/<аккаунт>/<организация>/local_<id>.json`),
-  транскрипт — `cliSessionId`. Порядок секции «Pinned» — ручной, `pinnedOrder` в
-  `claude_desktop_config.json` (настройка сортировки этой секции на него не влияет); закреплённые,
-  которых там нет, идут в конце. Демон всё это только читает (`daemon/src/sidebar.rs`): десктоп
-  держит файлы в памяти и перезапишет чужую правку. Архивные закреплённые десктоп не показывает,
-  телефон тоже.
-- Уведомления (`daemon/src/push.rs`): демон раз в 10 с смотрит, сколько Mac без ввода
-  (`ioreg … HIDIdleTime`). Две минуты без дела и телефон с токеном (`set_push`) — Mac
-  «без дела»: для мода все сессии «watched», разрешения, вопросы и планы держатся для
-  телефона (до часа, если мод ждёт столько — новый мод говорит `wait_ms`, старый ждёт
-  3 минуты), а на каждое, чью сессию никто не смотрит, демон шлёт пуш в APNs. Снова
-  работают на Mac — держимое без смотрящих телефонов уходит в окно Mac. Конец хода
-  (`PushTarget.finished`, переключатель на телефоне): в сессии с модом — `busy` из `true` в
-  `false`, пока Mac без дела; в запуске демона — каждый `result`, всегда. Если сессию никто не
-  смотрит, демон через полторы секунды читает хвост транскрипта (`daemon/src/ending.rs`):
-  `wrap_up` этого хода, иначе последний текст Claude, иначе ошибка; остановленный ход молчит.
-  Подпись — ключ
-  `AuthKey_<key id>.p8` в домашней папке демона (ES256 через `ring`), команда и bundle id —
-  из запроса телефона. Ключ — секрет владельца: в репозиторий не класть, не читать.
-  Приложению нужно право `aps-environment` (`Aeon.entitlements`) и профиль с пушами для
-  `tech.annexflow.aeon`; без аккаунта в Xcode `-allowProvisioningUpdates` его не создаст.
-- Второй путь пушей — сервер пушей `aeon-push` (`push-relay/`, API и форматы в
-  `proto/src/push.rs`): для приложения из App Store, у чьих пользователей нет ключа APNs.
-  Телефон регистрирует у сервера токен для каждого Mac и отдаёт Mac в `PushTarget.relay` только
-  ручку (токен и id Mac, зашифрованные ключом сервера) и свой ключ для этого Mac. Mac шифрует
-  текст пуша этим ключом (ChaCha20-Poly1305, `nonce | шифротекст | тег`, как
-  `ChaChaPoly.SealedBox.combined`) и подписывает просьбу ключом узла (`secret.key`); сервер
-  проверяет подпись по id Mac из ручки, сам пишет текст-заглушку по `kind` и ставит
-  `mutable-content` — настоящий текст открывает расширение уведомлений на телефоне. Тестовый
-  вектор шифрования — `seals_as_cryptokit_opens` в `daemon/src/push.rs`, телефон должен
-  открывать его же (`PushRelayTests` в `AeonCore`). На 410 от сервера Mac забывает адрес
-  (`Store::forget_push`), как на «нет такого токена» от APNs.
-- Телефон идёт через сервер пушей, только если в сборке есть его адрес: `AEON_PUSH_RELAY_HOST` в
-  `Signing.xcconfig` (хост без `https://`: `//` в xcconfig — комментарий) → `AeonPushRelayHost` в
-  `Info.plist` → `PushNotifications.relay`; без адреса всё как раньше, токен каждому Mac.
-  Ручки (`PushRelayClient` в `AeonCore`) хранятся в `UserDefaults` (`push.relayHandles`) с токеном
-  и временем и берутся заново для Mac без ручки, при новом токене и раз в сутки; `forget(hostId:)`
-  в `AppModel` и выключение уведомлений их отзывают, а «Прислать пробное», получив «is gone»,
-  берёт новые сразу (`renew`). Ключи для Mac — `PushKeys` в библиотеке `AeonPush` (пакет `AeonCore`,
-  без Rust-ядра: её берёт и расширение) в группе Keychain `TEAMID.<AEON_BUNDLE_ID>.push`, общей с
-  расширением (`keychain-access-groups` в обоих entitlements). У приложения в списке групп первой
-  стоит своя: первая группа — куда пишутся новые записи, и `Keychain.swift` пишет туда же, где всегда.
-  Расширение (`ios/Aeon/Notifications`, цель `Notifications`) подставляет открытые слова, тред и
-  `session` в `userInfo`, чтобы нажатие открыло сессию; чего не открыло — показывает как прислал
-  сервер. Старый демон адрес без `token` не разберёт и закроет поток: телефон тогда пишет «Обновите
-  Aeon на Mac» (`expectDone` в `RemoteHost`).
-- Slash-команды для меню в поле ввода перечисляет сам Claude Code: мод шлёт `$.command.list()`
-  (`/v1/commands`) при старте сессии и после хода, если список изменился, а запуски демона —
-  ответом на `initialize` и `commands_changed`. Демон хранит последний список каждой папки в
-  `commands.json` и отдаёт его по `list_commands` без встроенных команд, которые на Mac только
-  открывают панель или дублируют настройки телефона (`MAC_ONLY` в `daemon/src/commands.rs`).
-  С телефона команда уходит обычным сообщением `/name args`: мод запускает её `$.command.run`,
-  headless-запуск понимает сам. В транскрипте команда — `<command-name>` с `<command-args>`,
-  телефон показывает её как сообщение, а вывод (`<local-command-stdout>`) — тихой строкой.
-- Модели для меню телефона — список, который Claude Code отдаёт в ответе на `initialize`
-  (`models`: уровни усилия, быстрый режим), тот же, что в его `/model` и в десктопе
-  (`daemon/src/models.rs`). Усилия по умолчанию в нём нет: его даёт `get_settings`
-  (`applied.effort`) после `set_model` на каждую модель, с `/effort` владельца для неё. Пока
-  списка нет или он старше 6 часов, демон на запрос `list_models` запускает Claude только ради
-  этих запросов: без сообщения, с `--no-session-persistence` и `disableAllHooks` — модель не
-  вызывается, сессия не пишется (около 10 с на 14 моделей). Запуск демона с другими моделями в
-  своём `initialize` делает список старым. Последний список — в `models.json` (`FORMAT`: список
-  старого формата спрашивается заново). Запуск берёт усилие флагом `--effort`, быстрый режим —
-  `--settings {"fastMode":true}`: в запусках SDK Claude Code включает его только так.
-- Телефон держит списки Mac в `Shared/ModelCatalog.swift`. Выбор запуска — `RunChoice`
-  (`Shared/RunChoice.swift`): модель, усилие (нет — по умолчанию модели, и тогда оно следует за
-  новой моделью), быстрый режим, размышления для модели без усилия. Он и режим запоминаются
-  (`RunChoice.lastPicked`, `PermissionMode.lastPicked`); одобрение плана с переходом в режим —
-  только для своей сессии. Карточка «Модель и усилие» (`Shared/RunSettingsCard.swift`) рисуется
-  поверх всего экрана чата, а не из поля: поле живёт в своём hosting controller внутри SDK и за
-  свои края рисовать не может. Где чип и верх поля, карточка узнаёт в координатах окна через
-  UIKit (`WindowFrame`): `.global` у SwiftUI — пространство своего hosting controller.
-- Демон облегчает строки для телефона (`daemon/src/light.rs`): убирает байты картинок (размер
-  оставляет: `width`/`height` рядом с `omitted_bytes`), подписи размышлений, файлы из результатов
-  правок, режет длинные тексты.
-- Картинку телефон просит запросом `image` (`daemon/src/images.rs`), когда показывает её:
-  по строке транскрипта и номеру среди картинок строки (блоки сообщения по порядку, внутри
-  `tool_result` — его собственные) или по пути загруженного с телефона файла — только из
-  папки загрузок. Номера на телефоне считает `TranscriptParser` тем же правилом; меняете одно —
-  меняйте оба. Кэш картинок — `Shared/Pictures.swift` (память и Caches).
+- Sessions open in the Claude desktop app or a terminal are driven by the phone through the mod:
+  messages, Stop and permissions go through `bridge.sock`. The daemon makes its own run (`claude -p
+  --resume`) only for sessions open nowhere.
+- Claude's questions (`AskUserQuestion`) and a plan to approve (`ExitPlanMode`) the desktop shows in
+  a card of its own, and an answer to the `PermissionRequest` hook doesn't close it. The mod answers
+  them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
+  plan can't be started from the phone: only the card on the Mac can leave plan mode.
+- The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
+  `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
+  panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,
+  the recap `recap`, the buttons `actions`) the phone shows as a card over the field while nothing
+  has been said in the session (`Session/NextStep.swift`): an answer button sends its label as a
+  message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
+- The phone counts how full the context is from the `usage` of the transcript's last answer, and
+  the window's size isn't in the transcript (a model with a 1M window has the same name). That size,
+  and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn). "Compact
+  context" is `$.session.compact()` in the mod, only between turns; a `/compact` typed on the phone
+  the mod takes there too (it didn't run through `$.command.run`). A mod from a session opened before
+  the update doesn't know the `compact` command: the phone shows the button by `compacts` in the
+  session's state, which the daemon sets when the mod says `compacts: true` in its poll or has sent
+  the context (context and compaction came to the mod in one commit). `wait_ms` in the poll has been
+  there since the mod's first version and means nothing: the first mod takes `compact` for Stop.
+  Otherwise the panel shows a hint in place of the button.
+- A Mac session's mode, model and effort belong to the desktop: it starts the process with
+  `--model`, `--effort`, `--permission-mode` and changes them over a channel of its own we can't
+  reach. The mod reads them from the desktop (`$.mcp.call('ccd_session_mgmt', 'get_session',
+  {session_id: 'self'})`, in a terminal only `$.session.model()`) and sends them to `/v1/settings`
+  after a poll, a turn, a model change on the Mac, and every poll while a phone watches; the daemon
+  answers `known: false` until it has seen the session's poll, and the mod repeats. The phone
+  changes the mode with the same desktop tool (`set_session_permission_mode`), which from within the
+  session only goes down (`plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`); up
+  only through the card on the Mac, so such items are disabled in the phone's menu. Up is possible
+  through an answer to a permission: "Allow All Edits" is `setMode acceptEdits` in
+  `updated_permissions`, as "Yes, allow all edits" in Claude Code; the desktop follows the mode the
+  process reports (`system/status`) and switches its menu itself. A session at the desktop can't
+  change its own model and effort (`set_session_model` refuses "self"), so the mod substitutes them
+  in every request of the main loop (`turn.step`), keeps the phone's choice in `$.state`
+  (`plugin/types/index.d.ts`), and over the field on the Mac draws "📱 From the phone: …" with an
+  "As in the Menu" button. The desktop's menu meanwhile shows its own, and a new process (Claude
+  restarted) loses the substitution. A model with a window smaller than the current context won't
+  take the request: the phone doesn't check that yet. An old mod takes any command it doesn't know
+  for Stop, so the daemon sends `override` and `set_mode` only to sessions whose mod has sent its
+  settings; a new mod skips what it doesn't know.
+- The daemon gives the breakdown for any session, even without the mod: Claude Code writes its
+  requests' system prompt and tools into the transcript (`api-request-shape`, at the start and after
+  every change), the index remembers the last such line, and after the backlog the daemon sends its
+  size in a `context_base` frame (`daemon/src/shape.rs`: characters / 2.8, checked against the cache
+  of the first requests). If the mod has sent its own breakdown, the phone takes that.
+- A daemon run outlives the stream it started on (`daemon/src/run.rs`): Claude talks to `Bridge`,
+  and the phone's stream to the run through channels (`run::follow`). When the stream is gone (the
+  app in the background, `resetConnections` on return), Claude goes on, its permissions wait for a
+  client up to an hour (`UNATTENDED`), and for new ones, while nobody watches the session, the daemon
+  sends a push. They wait only if the client said `rejoins: true` in `run`: an app older than
+  `attach_run` won't come back, and, as before, gets an immediate refusal. After `caught_up` the
+  phone takes the run over with `attach_run`: the daemon repeats the waiting permissions and closes
+  the stream the run had; one client follows. Closing its side (`finish`) means "I write no more",
+  not "gone": permissions are refused at once, as before. On the phone a lost run is `runLost` in
+  `SessionModel`; the "Connection lost" line stays only for a daemon that doesn't know `attach_run`.
+- Claude that left work in the background (`run_in_background`, background agents, a command moved
+  to the background on timeout) doesn't exit after `result`: it waits for it and, when it ends,
+  takes a turn itself. In stream-json that is `system` `task_started` and `task_notification` (one
+  per task). The daemon tracks the tasks (`Bridge::tasks`), keeps stdin open while a client may come
+  back, and on `attach_run` says whether a turn is under way (`in_turn` in `run_attached`) and
+  repeats the live tasks. By them the phone doesn't close its stream after a turn (`runTasks` in
+  `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
+  run. To a `run` in a session where a run is already under way, the daemon answers "already
+  running": the phone then takes the run over with `attach_run` and writes there, and to an old
+  daemon that can't, it explains the refusal. In `scripts/fake-claude.py` the message "background
+  [seconds]" starts background work.
+- A message from the phone during a turn waits on the daemon until the turn ends and goes as a turn
+  of its own, one per turn: into a session on the Mac, the mod's queue (`take_deliverable` in
+  `daemon/src/desktop.rs`; the mod's prompt waits for a free session anyway); into a daemon run,
+  `Held` (`daemon/src/held.rs`), into `claude -p` after `result`. While it waits, the phone takes it
+  back or changes it (`WithdrawMessage`, `EditMessage` by the phone's message id); once Claude Code
+  has it, it can't be taken back. When the client goes, what was held still goes, and stdin closes
+  after. Having given Claude what was held, the daemon run says so with a `message_sent` frame
+  before the turn's `result`: the phone then doesn't close its side after that `result`
+  (`turnFollows` in `SessionModel`), or the daemon would refuse the permissions in the message's
+  turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
+  · Edit · Cancel".
+- Transcripts are `~/.claude/projects/<folder>/<session>.jsonl`. Records are written by block, and a
+  record's time is when its block ended. Messages sent during a turn lie as an `attachment` with
+  `queued_command`, not as `user`.
+- A turn cut short by an error (a limit, sign-in, an API failure) ends with an `assistant` record
+  with `isApiErrorMessage` and the error's kind in `error`; `system` with `api_error` is only the
+  retries. The daemon's index gives it in the list as `last_error` until something is said after
+  it. Once updated, the app asks the Mac again, once, for the sessions in its cache
+  (`sessionsFormat` in `AppModel`): it doesn't otherwise ask for old pages of the list.
+- Pinning in the desktop's sidebar is the `isStarred` field in its session file
+  (`~/Library/Application Support/Claude/claude-code-sessions/<account>/<organization>/local_<id>.json`),
+  and the transcript is `cliSessionId`. The order of the "Pinned" section is manual, `pinnedOrder`
+  in `claude_desktop_config.json` (the section's sort setting doesn't affect it); pinned sessions
+  not there go last. The daemon only reads all this (`daemon/src/sidebar.rs`): the desktop keeps the
+  files in memory and would overwrite someone else's change. The desktop doesn't show archived
+  pinned sessions, and neither does the phone.
+- Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
+  input (`ioreg … HIDIdleTime`). Two minutes of that and a phone with a token (`set_push`) make the
+  Mac "nobody uses it": to the mod every session is "watched", permissions, questions and plans are
+  held for the phone (up to an hour, if the mod waits that long: a new mod says `wait_ms`, an old one
+  waits 3 minutes), and for each one whose session nobody watches the daemon sends a push to APNs.
+  When someone works on the Mac again, what is held with no phone watching goes to the Mac's window.
+  The end of a turn (`PushTarget.finished`, a switch on the phone): in a session with the mod,
+  `busy` going from `true` to `false` while nobody uses the Mac; in a daemon run, every `result`,
+  always. If nobody watches the session, the daemon reads the transcript's tail after a second and a
+  half (`daemon/src/ending.rs`): this turn's `wrap_up`, else Claude's last text, else the error; a
+  stopped turn says nothing. Signing is the key `AuthKey_<key id>.p8` in the daemon's home (ES256
+  through `ring`), and the team and bundle id come from the phone's request. The key is the owner's
+  secret: don't put it in the repository, don't read it. The app needs the `aps-environment`
+  entitlement (`Aeon.entitlements`) and a profile with pushes for `tech.annexflow.aeon`; without an
+  account in Xcode, `-allowProvisioningUpdates` won't create it.
+- The second way of pushes is the push relay `aeon-push` (`push-relay/`, the API and formats in
+  `proto/src/push.rs`): for the App Store app, whose users have no APNs key. The phone registers
+  its token with the relay for each Mac and gives the Mac in `PushTarget.relay` only a handle (the
+  token and the Mac's id sealed with the relay's key) and its own key for that Mac. The Mac seals a
+  push's words with that key (ChaCha20-Poly1305, `nonce | ciphertext | tag`, as
+  `ChaChaPoly.SealedBox.combined`) and signs the request with its node key (`secret.key`); the relay
+  checks the signature against the Mac id in the handle, writes placeholder words by `kind` itself
+  and sets `mutable-content`, and the notification service extension on the phone opens the real
+  words. The sealing test vector is `seals_as_cryptokit_opens` in `daemon/src/push.rs`, and the
+  phone must open that very one (`PushRelayTests` in `AeonCore`). On a 410 from the relay the Mac
+  forgets the address (`Store::forget_push`), as on "no such token" from APNs.
+- The phone goes through the push relay only if its build has the relay's host:
+  `AEON_PUSH_RELAY_HOST` in `Signing.xcconfig` (the host without `https://`: `//` is a comment in an
+  xcconfig) → `AeonPushRelayHost` in `Info.plist` → `PushNotifications.relay`; without a host, all
+  is as before, the token to every Mac. The handles (`PushRelayClient` in `AeonCore`) are kept in
+  `UserDefaults` (`push.relayHandles`) with the token and the time, and taken anew for a Mac without
+  one, on a new token and once a day; `forget(hostId:)` in `AppModel` and turning notifications off
+  revoke them, and "Send a Test", getting "is gone", takes new ones at once (`renew`). The keys for
+  the Macs are `PushKeys` in the `AeonPush` library (in the `AeonCore` package, without the Rust
+  core, so that the extension takes it too) in the Keychain group `TEAMID.<AEON_BUNDLE_ID>.push`,
+  shared with the extension (`keychain-access-groups` in both entitlements). In the app's list of
+  groups its own comes first: the first group is where new items go, and `Keychain.swift` writes
+  where it always has. The extension (`ios/Aeon/Notifications`, the `Notifications` target) puts in
+  the opened words, the thread and `session` in `userInfo`, so that a tap opens the session; what it
+  can't open it shows as the relay sent it. An old daemon can't read an address without `token` and
+  closes the stream: the phone then says "Update Aeon on the Mac" (`expectDone` in `RemoteHost`).
+- Slash commands for the menu in the field are listed by Claude Code itself: the mod sends
+  `$.command.list()` (`/v1/commands`) at the session's start and after a turn if the list changed,
+  and the daemon's runs, in the answer to `initialize` and on `commands_changed`. The daemon keeps
+  each folder's last list in `commands.json` and gives it on `list_commands` without the built-in
+  commands that on the Mac only open a panel or repeat the phone's settings (`MAC_ONLY` in
+  `daemon/src/commands.rs`). From the phone a command goes as a plain message `/name args`: the mod
+  runs it with `$.command.run`, and a headless run understands it itself. In the transcript a command
+  is `<command-name>` with `<command-args>`; the phone shows it as a message, and its output
+  (`<local-command-stdout>`) as a quiet line.
+- The models for the phone's menu are the list Claude Code gives in its answer to `initialize`
+  (`models`: effort levels, fast mode), the same as in its `/model` and in the desktop
+  (`daemon/src/models.rs`). It has no default effort: `get_settings` gives that (`applied.effort`)
+  after `set_model` on each model, with the owner's `/effort` for it. While there is no list or it is
+  older than 6 hours, on `list_models` the daemon starts Claude just for these requests: no message,
+  with `--no-session-persistence` and `disableAllHooks`, so the model isn't called and no session is
+  written (about 10 s for 14 models). A daemon run with other models in its `initialize` makes the
+  list old. The last list is in `models.json` (`FORMAT`: a list of an older format is asked again).
+  A run takes effort with the `--effort` flag and fast mode with `--settings {"fastMode":true}`: in
+  SDK runs Claude Code turns it on only that way.
+- The phone keeps the Macs' lists in `Shared/ModelCatalog.swift`. A run's choice is `RunChoice`
+  (`Shared/RunChoice.swift`): model, effort (none means the model's default, which then follows a
+  new model), fast mode, thinking for a model without effort. It and the mode are remembered
+  (`RunChoice.lastPicked`, `PermissionMode.lastPicked`); approving a plan while switching the mode is
+  only for one's own session. The "Model & Effort" card (`Shared/RunSettingsCard.swift`) is drawn
+  over the whole chat screen, not from the field: the field lives in a hosting controller of its own
+  inside the SDK and can't draw past its edges. Where the chip and the field's top are, the card
+  learns in window coordinates through UIKit (`WindowFrame`): SwiftUI's `.global` is its own hosting
+  controller's space.
+- The daemon lightens lines for the phone (`daemon/src/light.rs`): it drops images' bytes (keeping
+  the size: `width`/`height` next to `omitted_bytes`), thinking signatures, the files in edits'
+  results, and cuts long texts.
+- The phone asks for an image with an `image` request (`daemon/src/images.rs`) when it shows it: by
+  the transcript line and its number among the line's images (the message's blocks in order, inside
+  a `tool_result` its own) or by the path of a file uploaded from the phone, only from the uploads
+  folder. On the phone `TranscriptParser` counts the numbers by the same rule; change one, change
+  both. The image cache is `Shared/Pictures.swift` (memory and Caches).
 
-## iOS-приложение
+## The iOS app
 
-- Чат — пакет `ios/AeonChat`, приложение импортирует только его (`import AeonChat`). С
-  `AEON_CHAT_SDK=1` при чтении его манифеста он отдаёт закрытый `ForeskoChatSDK` (официальная
-  сборка: TestFlight, шаг «App (official chat)»; SDK нельзя открыть, в README так и сказано), без
-  неё — открытый чат с теми же именами (`Sources/AeonChat/Open`). Новый вызов SDK в приложении
-  требует того же в открытом чате: шаг «App (open chat)» иначе не соберётся. Оба шага проверяют по
-  самой сборке, какой чат в неё попал, TestFlight — тоже; закреплённая версия SDK — в
-  `Package.resolved` проекта, открытая сборка его не трогает (шаг возвращает файл). В Xcode SDK
-  берётся после `launchctl setenv AEON_CHAT_SDK 1` и перезапуска.
-- В SDK история дописывается в конец, сообщения меняются на
-  месте, а страница ранних может встать сверху: SDK (с 0.4.15) узнаёт её по тому, что последнее
-  сообщение то же, а сообщения окна сдвинулись на число добавленных, и держит место. Поэтому
-  у сообщений стабильные id (`строка.номер`), и подгрузка ранних (`SessionModel.loadEarlier`)
-  не пересоздаёт чат. Своё сообщение — `.custom(...)` с `Hashable`-значением, высота считается
-  один раз на значение. Всё, что меняет высоту строки, должно быть в этом значении. Места под последней
-  строкой у SDK нет: живое состояние Claude — последнее сообщение (`LiveStatus`).
-- Макеты — в артефакте Claude Design «CC Remote» (так он называется до сих пор), страница «Редизайн»
-  (https://claude.ai/code/artifact/867bf919-ed13-42c0-b548-19c7ee8de14b). Цвета — в
-  `Design/Palette.swift`, названия совпадают с CSS-переменными макета (`--ink2` →
+- The chat is the `ios/AeonChat` package, and the app imports only it (`import AeonChat`). With
+  `AEON_CHAT_SDK=1` when its manifest is read, it gives the closed `ForeskoChatSDK` (the official
+  build: TestFlight, the "App (official chat)" step; the SDK can't be opened, and the README says
+  so); without it, the open chat under the same names (`Sources/AeonChat/Open`). A new SDK call in
+  the app needs the same in the open chat, or the "App (open chat)" step won't build. Both steps
+  check from the build itself which chat went into it, and so does TestFlight; the SDK's pinned
+  version is in the project's `Package.resolved`, which the open build leaves alone (the step puts
+  the file back). In Xcode the SDK comes after `launchctl setenv AEON_CHAT_SDK 1` and a restart.
+- In the SDK the history grows at the end, messages change in place, and a page of earlier ones may
+  go in on top: the SDK (from 0.4.15) knows it by the last message being the same while the window's
+  messages moved by the number added, and holds its place. So messages have stable ids
+  (`line.number`), and loading earlier ones (`SessionModel.loadEarlier`) doesn't recreate the chat.
+  One's own message is `.custom(...)` with a `Hashable` value, and its height is measured once per
+  value. Everything that changes a row's height must be in that value. The SDK has no room under the
+  last row: Claude's live state is the last message (`LiveStatus`).
+- The mockups are in the Claude Design artifact "CC Remote" (it is still called that), page
+  "Редизайн" (https://claude.ai/code/artifact/867bf919-ed13-42c0-b548-19c7ee8de14b). The colors are
+  in `Design/Palette.swift`, their names those of the mockup's CSS variables (`--ink2` →
   `inkSecondary`, `--surfaceHi` → `surfaceRaised`).
-- Подводные камни iOS 26:
-  - `.background(Color)` внутри карточки со скруглением скругляет и сам ребёнок; берите
+- iOS 26 pitfalls:
+  - `.background(Color)` inside a card with rounded corners rounds the child itself; use
     `.background(Rectangle().fill(...))`.
-  - `scaleEffect` на `List` обрезает его по безопасной зоне: строки под нижней панелью
-    пропадают.
-  - Меню, открывающееся вверх, переворачивает порядок пунктов; держите `.menuOrder(.fixed)`.
-- Чат лежит в шторке (`Sessions/SessionDrawer.swift`): слева выезжает список сессий, справа —
-  панель открытой сессии (`Session/SessionPanel.swift`). Обе стороны — одно состояние
-  `DrawerState` и один жест.
-- Новые `.swift` файлы попадают в проект сами (synchronized groups, у приложения — `Aeon/`, у
-  расширения — `Notifications/`), `project.pbxproj` трогать не нужно.
+  - `scaleEffect` on a `List` clips it to the safe area: rows under the bottom bar disappear.
+  - A menu opening upward reverses its items' order; keep `.menuOrder(.fixed)`.
+- The chat lies in a drawer (`Sessions/SessionDrawer.swift`): the session list slides out on the
+  left, and the open session's panel on the right (`Session/SessionPanel.swift`). Both sides are one
+  `DrawerState` and one gesture.
+- New `.swift` files join the project by themselves (synchronized groups: the app's `Aeon/`, the
+  extension's `Notifications/`); no need to touch `project.pbxproj`.
 
-## Стиль
+## Style
 
-- Интерфейс по-русски, коротко и по-человечески: «Claude пока ничего не менял», а не
-  «Изменения отсутствуют». Комментарии и имена в коде — по-английски.
-- Комментарий объясняет, зачем код такой, полными фразами; не пересказывает, что он делает.
-- Новые возможности проверяйте в симуляторе (iPhone 17 Pro) на настоящих данных, временные
-  демо-флаги после проверки удаляйте.
+- The interface speaks briefly and plainly: "Claude hasn't changed anything yet", not "No changes
+  present". English is the development language of every text; the Russian translation is in the
+  String Catalogs, and a new text needs its Russian there too. Comments and names in code are in
+  English.
+- A comment explains in full sentences why the code is as it is; it doesn't retell what it does.
+- Check new features in the simulator (iPhone 17 Pro) on real data, and remove temporary demo
+  flags after checking.

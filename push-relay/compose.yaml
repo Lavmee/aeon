@@ -3,7 +3,7 @@
 #   data/ — the relay's home, owned by uid 10001: the APNs key AuthKey_<key id>.p8, which you put
 #           there, and handle.key and revoked.json, which the relay writes. Not for git.
 # A proxy with TLS in front of it on this machine (Caddy, nginx) sends it the client's address in
-# X-Real-IP; see «Сервер пушей» in README.md.
+# X-Real-IP; see "Push relay" in README.md.
 services:
   aeon-push:
     build:

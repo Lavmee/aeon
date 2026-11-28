@@ -3,7 +3,7 @@
 and the apps without spending tokens. For every user message it asks permission
 to run a Bash command, then reports whether it was allowed. Exits when stdin closes.
 
-A message that starts with "в фоне" (optionally followed by seconds, default 1) leaves a
+A message that starts with "background" (optionally followed by seconds, default 1) leaves a
 command running in the background instead: the turn ends at once, and when the command
 ends Claude takes a turn of its own, as Claude Code does. With stdin closed it waits for
 its background work before it exits.
@@ -72,12 +72,12 @@ BACKGROUND = []
 
 def in_background(text):
     """Starts a background command; its end comes later, with a turn of Claude's own."""
-    rest = text[len("в фоне"):].strip()
+    rest = text[len("background"):].strip()
     seconds = float(rest.split()[0]) if rest and rest.split()[0].replace(".", "", 1).isdigit() else 1.0
     tool_id = "toolu_" + uuid.uuid4().hex[:8]
     task_id = "b" + uuid.uuid4().hex[:8]
     content = [
-        {"type": "text", "text": "Запущу проверку в фоне."},
+        {"type": "text", "text": "I'll run the check in the background."},
         {"type": "tool_use", "id": tool_id, "name": "Bash",
          "input": {"command": "sleep 1", "description": "Wait in the background", "run_in_background": True}},
     ]
@@ -89,7 +89,7 @@ def in_background(text):
                 "content": f"Command running in background with ID: {task_id}."}]
     record("user", started)
     out({"type": "user", "session_id": session, "message": {"role": "user", "content": started}})
-    answer = "Слежу за ней в фоне."
+    answer = "Watching it in the background."
     record("assistant", [{"type": "text", "text": answer}])
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
     out({"type": "result", "subtype": "success", "session_id": session, "result": answer})
@@ -98,7 +98,7 @@ def in_background(text):
         time.sleep(seconds)
         out({"type": "system", "subtype": "task_notification", "task_id": task_id, "tool_use_id": tool_id,
              "status": "completed", "summary": "Background command completed", "output_file": "", "session_id": session})
-        said = "Фоновая проверка закончилась."
+        said = "The background check finished."
         record("assistant", [{"type": "text", "text": said}])
         out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": said}]}})
         out({"type": "result", "subtype": "success", "session_id": session, "result": said})
@@ -150,14 +150,14 @@ while True:
         continue
     text = msg["message"]["content"]
     record("user", text)
-    if text.startswith("в фоне"):
+    if text.startswith("background"):
         in_background(text)
         continue
     time.sleep(delay)
     tool_id = "toolu_" + uuid.uuid4().hex[:8]
     tool_input = {"command": "git status --short", "description": "Show changed files"}
     content = [
-        {"type": "text", "text": f"Посмотрю, что изменилось в репозитории, чтобы ответить на «{text}»."},
+        {"type": "text", "text": f"Let me see what changed in the repository, to answer “{text}”."},
         {"type": "tool_use", "id": tool_id, "name": "Bash", "input": tool_input},
     ]
     record("assistant", content)
@@ -182,8 +182,8 @@ while True:
     record("user", [result_block])
     out({"type": "user", "session_id": session, "message": {"role": "user", "content": [result_block]}})
     time.sleep(delay)
-    answer = ("Изменён **src/main.rs**, и появился новый файл `notes.md`." if allowed
-              else "Хорошо, не буду запускать команду.")
+    answer = ("**src/main.rs** changed, and there is a new file, `notes.md`." if allowed
+              else "All right, I won't run the command.")
     record("assistant", [{"type": "text", "text": answer}])
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
     out({"type": "result", "subtype": "success", "session_id": session, "result": answer})

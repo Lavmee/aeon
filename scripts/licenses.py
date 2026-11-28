@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the licenses of what the iPhone app is built from to ios/Aeon/Aeon/Settings/Licenses.json,
-for the app's "Лицензии" screen: Aeon's own, and those of the Rust crates linked into its core
+for the app's Licenses screen: Aeon's own, and those of the Rust crates linked into its core
 (aeon-mobile for aarch64-apple-ios; proc macros and build dependencies end up in no binary).
 
 Each crate's text is the one its authors ship with it (its copyright lines are what MIT and the

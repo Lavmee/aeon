@@ -772,7 +772,7 @@ mod tests {
     #[tokio::test]
     async fn work_in_the_background_keeps_the_run_open() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
-        spec.prompt = "в фоне 2".into();
+        spec.prompt = "background 2".into();
         let (first, mut first_stream) = client();
         let (joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
@@ -794,7 +794,7 @@ mod tests {
         stream.said.send(Said::Input(allow)).unwrap();
         assert!(until_result(&mut stream).await.contains("src/main.rs"));
         // The work ends, and Claude says so in a turn of its own.
-        assert!(until_result(&mut stream).await.contains("Фоновая проверка закончилась"));
+        assert!(until_result(&mut stream).await.contains("The background check finished"));
         stream.said.send(Said::Done).unwrap();
         assert!(until_asked(&mut stream).await.is_none(), "nothing is left: Claude exits");
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
@@ -805,13 +805,13 @@ mod tests {
     #[tokio::test]
     async fn a_client_done_after_the_turn_hears_the_work_end() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
-        spec.prompt = "в фоне 0.5".into();
+        spec.prompt = "background 0.5".into();
         let (first, mut stream) = client();
         let (_joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         assert!(until_result(&mut stream).await.contains("Слежу"));
         stream.said.send(Said::Done).unwrap();
-        assert!(until_result(&mut stream).await.contains("Фоновая проверка закончилась"));
+        assert!(until_result(&mut stream).await.contains("The background check finished"));
         assert!(until_asked(&mut stream).await.is_none());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
     }

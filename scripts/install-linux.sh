@@ -116,4 +116,4 @@ fi
 
 sleep 2
 echo "✓ aeond is running ($STATUS)"
-echo "  Pair a phone: $BIN/aeond pair, then scan the code in Aeon › Подключить ещё Mac или сервер"
+echo "  Pair a phone: $BIN/aeond pair, then scan the code in Aeon › Connect a Mac or Server"
