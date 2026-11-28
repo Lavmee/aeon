@@ -1,7 +1,12 @@
 # The Rust workspace on Linux: format, clippy, tests, docs, the dependencies' licenses and
-# advisories, and the push relay's image. GitHub's own runners, so it may run on pull requests;
-# Swift is checked by the iOS workflow on the owner's Mac.
+# advisories, and the push relay's image. On the owner's Linux server, the runner that
+# scripts/setup-linux-runner.sh makes (label aeon-linux); Swift is checked by the iOS workflow on
+# the owner's Mac.
 #
+# - A self-hosted runner runs what a pull request brings on the server itself: pull requests from
+#   forks are skipped, and the branches of this repository (Dependabot's among them) run.
+# - The checkout keeps target/ between runs, as the iOS workflow does: the next run builds only
+#   what changed. Jobs on the one runner take turns.
 # - The compiler and its components come from rust-toolchain.toml; cargo runs with `--locked`.
 # - Actions are pinned by commit, the version in a comment; Dependabot (.github/dependabot.yml)
 #   raises them.
@@ -58,17 +63,19 @@ env:
 
 jobs:
   rust:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-26.04
+    if: >-
+      github.event_name != 'schedule' && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux, aeon-linux]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          clean: false
       - name: Rust from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
       - run: cargo fmt --all -- --check
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The daemon's tests run scripts/fake-claude.py in place of Claude: python3 is on the runner.
       - run: cargo test --workspace --locked
@@ -77,7 +84,8 @@ jobs:
           RUSTDOCFLAGS: -Dwarnings
 
   dependencies:
-    runs-on: ubuntu-26.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, aeon-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,11 +107,16 @@ jobs:
           python3 scripts/licenses.py --check
 
   relay-image:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-26.04
+    if: >-
+      github.event_name != 'schedule' && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux, aeon-linux]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -f push-relay/Dockerfile --tag aeon-push:ci .
+          clean: false
+      # The server's own Docker, where the relay that runs is built too: the image is checked and
+      # removed, its build cache kept.
+      - run: docker build -f push-relay/Dockerfile --tag aeon-push:ci . && docker image rm aeon-push:ci

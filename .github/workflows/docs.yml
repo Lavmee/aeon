@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   links:
-    runs-on: ubuntu-26.04
+    # The owner's Linux server (scripts/setup-linux-runner.sh); not for pull requests from forks.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, aeon-linux]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
