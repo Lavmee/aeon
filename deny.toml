@@ -1,0 +1,70 @@
+# cargo-deny's rules for the workspace's dependencies (`cargo deny --locked check`; CI runs it on
+# every change and the advisories once a day).
+
+# Only what is built for the platforms Aeon ships on: the Mac, a Linux server, the iPhone and its
+# simulator. Windows' and WebAssembly's dependencies of iroh never go into a build.
+[graph]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = []
+
+# The code is MIT OR Apache-2.0, at the user's choice: a dependency's license must allow both.
+# No GPL or LGPL. A weak copyleft (MPL-2.0) is allowed only crate by crate, below, after a look.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+exceptions = [
+    # The iOS core's bindings; MPL-2.0 covers changes to uniffi's own files, not the app's code.
+    { crate = "uniffi", allow = ["MPL-2.0"] },
+    { crate = "uniffi_core", allow = ["MPL-2.0"] },
+    { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+    { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # Mozilla's root certificates as data.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "openssl", reason = "TLS goes through rustls" },
+    { crate = "openssl-sys", reason = "TLS goes through rustls" },
+    { crate = "native-tls", reason = "TLS goes through rustls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
