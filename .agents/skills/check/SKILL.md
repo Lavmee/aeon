@@ -76,6 +76,10 @@ scripts/build-app.sh        # dist/Aeon.app: the daemon and the menu bar app
 - A new feature is checked in the simulator (iPhone 17 Pro) on real data, and temporary demo flags
   are removed afterwards. The app there is connected to a real Mac: don't press Stop or write into
   other people's sessions.
+- Without a Mac, the `Screenshots` workflow shoots the app's first screen in the languages asked
+  for, in a simulator of its own with nobody's data: `gh workflow run Screenshots -f languages="ar
+  de ja"`, then `gh run download <id>`. It shows that a language loads and how its layout falls
+  (Arabic right to left, long German), not the screens behind pairing.
 
 Without a Mac (an agent on the Linux server), Swift is checked by the `iOS` workflow
 (`.github/workflows/ios.yml`) on the owner's Mac. It runs by itself on a push to `main` that

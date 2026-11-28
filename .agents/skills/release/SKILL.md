@@ -51,9 +51,23 @@ starting.
 - `scripts/install-linux.sh` runs on the server, in the repository's copy there. It builds under
   `nice`, as the server does other work too, puts the binaries in `/usr/local/bin` and restarts the
   systemd service `aeond`. To update, bring the copy up to date and run the script again.
+- On the owner's server that copy is `/root/aeon`, a plain folder, not a clone: the `aeon` mod
+  there is installed from it too, so new sessions take a new mod as soon as the copy has it. From
+  the clone in `/home/aeon`: `git archive main | tar -x -C /root/aeon`.
 - An agent may itself be running under that `aeond`: a session started from the phone is its
-  child. Walk up the process tree (`ps -o ppid= -p <pid>`) before a restart. From inside such a
-  session, leave the restart to the owner.
+  child, and a restart would cut it off along with every run of the phone's. Walk up the process
+  tree (`ps -o ppid= -p <pid>`) before a restart. From inside such a session, build first, then
+  leave the restart to a unit of its own that waits until `aeond` has no children (checked twice, a
+  minute apart):
+
+  ```sh
+  systemd-run --unit=aeond-update --setenv=HOME=/root \
+    --setenv=PATH="$(systemctl show aeond -p Environment --value | sed -n 's/.*PATH=\([^ ]*\).*/\1/p')" \
+    /bin/sh -c 'idle() { pid=$(systemctl show -p MainPID --value aeond); [ "$pid" != 0 ] && ! pgrep -P "$pid" >/dev/null; }; while :; do if idle; then sleep 60; idle && break; fi; sleep 60; done; exec /root/aeon/scripts/install-linux.sh'
+  ```
+
+  The service's PATH goes along because the script writes the one it runs with into the unit,
+  and Claude's tools need the full one.
 
 ## The push relay
 
