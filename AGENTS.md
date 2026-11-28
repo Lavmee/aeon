@@ -71,7 +71,8 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
 к приватному ForeskoChatSDK, подпись): скрипт снимает `SessionCreate` с plist, который ставит сам
 раннер. Сборка в TestFlight — `gh workflow run TestFlight` (`.github/workflows/testflight.yml`):
 подпись и выгрузка через ключ App Store Connect API из секретов `ASC_KEY_ID`, `ASC_ISSUER_ID`,
-`ASC_KEY`, номер сборки — время (`ГГГГММДД.ЧЧММ` по UTC).
+`ASC_KEY`, номер сборки — время (`ГГГГММДД.ЧЧММ` по UTC). Ключ — с ролью Admin: App Manager не
+пускают к облачным сертификатам распространения, и без них нет профиля App Store.
 
 ## Чего не делать
 
