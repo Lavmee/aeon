@@ -757,6 +757,16 @@
         }
       }
     },
+    "/Users/…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/Users/…"
+          }
+        }
+      }
+    },
     "5 Hours": {
       "localizations": {
         "ru": {
@@ -803,6 +813,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Уточнить для Claude…"
+          }
+        }
+      }
+    },
+    "Aeon %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon %@"
           }
         }
       }
@@ -2577,6 +2597,16 @@
         }
       }
     },
+    "ID": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID"
+          }
+        }
+      }
+    },
     "Image": {
       "localizations": {
         "ru": {
@@ -3255,6 +3285,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Уведомления"
+          }
+        }
+      }
+    },
+    "OK": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОК"
           }
         }
       }
