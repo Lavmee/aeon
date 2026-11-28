@@ -709,9 +709,9 @@ mod tests {
         }
         task.await.unwrap().unwrap();
         let text = said.join("\n");
-        assert!(text.contains("«one»") && text.contains("«two»"), "{text}");
+        assert!(text.contains("“one”") && text.contains("“two”"), "{text}");
         assert_eq!(text.matches("src/main.rs").count(), 2, "both turns' commands were allowed: {text}");
-        assert!(!text.contains("«three»"), "taken back: {text}");
+        assert!(!text.contains("“three”"), "taken back: {text}");
     }
 
     /// The frames of a client's stream until a permission request, or the run's end.
@@ -776,7 +776,7 @@ mod tests {
         let (first, mut first_stream) = client();
         let (joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
-        assert!(until_result(&mut first_stream).await.contains("Слежу"));
+        assert!(until_result(&mut first_stream).await.contains("Watching"));
         first_stream.said.send(Said::Gone).unwrap();
         drop(first_stream);
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(event["subtype"], "task_started");
 
         // A message meanwhile is a turn of its own at once.
-        stream.said.send(Said::Input(RunInput::Message { text: "ещё".into(), id: Some("m".into()) })).unwrap();
+        stream.said.send(Said::Input(RunInput::Message { text: "more".into(), id: Some("m".into()) })).unwrap();
         let asked = until_asked(&mut stream).await.unwrap();
         let allow = RunInput::PermissionDecision { request_id: asked, allow: true, message: None, updated_input: None, updated_permissions: None };
         stream.said.send(Said::Input(allow)).unwrap();
@@ -809,7 +809,7 @@ mod tests {
         let (first, mut stream) = client();
         let (_joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
-        assert!(until_result(&mut stream).await.contains("Слежу"));
+        assert!(until_result(&mut stream).await.contains("Watching"));
         stream.said.send(Said::Done).unwrap();
         assert!(until_result(&mut stream).await.contains("The background check finished"));
         assert!(until_asked(&mut stream).await.is_none());
@@ -858,7 +858,7 @@ mod tests {
 
         let deny = RunInput::PermissionDecision { request_id: ask.request_id, allow: false, message: None, updated_input: None, updated_permissions: None };
         third_stream.said.send(Said::Input(deny)).unwrap();
-        assert!(until_result(&mut third_stream).await.contains("не буду"), "denied");
+        assert!(until_result(&mut third_stream).await.contains("won't run"), "denied");
         third_stream.said.send(Said::Gone).unwrap();
         // Lost between turns: Claude has nothing left to do.
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
