@@ -5,6 +5,8 @@ ios
 mac
 plugin
 .git
+# The image's Rust is the one its tag names; this file would make rustup fetch rustfmt and clippy.
+rust-toolchain.toml
 **/data
 # A key never goes into an image's context.
 *.p8

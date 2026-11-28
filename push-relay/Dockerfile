@@ -1,6 +1,6 @@
 # The push relay as an image. The crate is part of the workspace, so the context is the
 # repository's root: `docker build -f push-relay/Dockerfile .`, or push-relay/compose.yaml.
-FROM rust:1-slim-trixie AS build
+FROM rust:1.100-slim-trixie AS build
 WORKDIR /src
 COPY . .
 # The registry and the build are kept between builds: a change to the relay rebuilds only it.

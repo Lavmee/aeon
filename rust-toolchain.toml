@@ -1,0 +1,7 @@
+# One Rust for the Mac, the Linux server, CI and the push relay's image (its tag in
+# push-relay/Dockerfile names the same version): a new clippy brings new lints, and CI fails on
+# any warning. Raising it is a change of its own: clippy and the tests pass on the new version.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

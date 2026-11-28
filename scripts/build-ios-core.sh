@@ -17,6 +17,10 @@ rm -rf "$GEN" && mkdir -p "$GEN/headers"
 cargo run -q -p aeon-mobile --features bindgen --bin uniffi-bindgen -- \
   generate --library "target/release/$LIB.dylib" --language swift --out-dir "$GEN"
 
+# The toolchain rust-toolchain.toml pins comes without the iOS targets; only this script needs
+# them, so they aren't in that file (Linux would download them for nothing).
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
   echo "→ $target"
   cargo build -p aeon-mobile --release --lib --target "$target"
