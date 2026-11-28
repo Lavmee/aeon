@@ -1,0 +1,44 @@
+/* The menu bar app's Indonesian. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Pasangkan Ponsel";
+"Pair a Phone…" = "Pasangkan Ponsel…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Pindai dengan kamera iPhone di app Aeon";
+"Single-use code, good for %@ more" = "Kode sekali pakai, berlaku %@ lagi";
+"The code has expired" = "Kode telah kedaluwarsa";
+"Copy Link" = "Salin Tautan";
+"New Code" = "Kode Baru";
+"Paired: %@" = "Dipasangkan: %@";
+"Done" = "Selesai";
+"Couldn’t make the QR code" = "Tidak dapat membuat kode QR";
+"aeond isn’t next to the app" = "aeond tidak ada di samping app";
+"Couldn’t start aeond: %@" = "Tidak dapat memulai aeond: %@";
+"exit code %d" = "kode keluar %d";
+"the daemon isn’t answering; restarting" = "daemon tidak menjawab; memulai ulang";
+"unexpected answer: %@" = "jawaban tak terduga: %@";
+"Choose the claude executable" = "Pilih file eksekusi claude";
+"aeond not found" = "aeond tidak ditemukan";
+"Starting…" = "Memulai…";
+"Stopped" = "Berhenti";
+"Error: %@" = "Kesalahan: %@";
+"Running outside the app" = "Berjalan di luar app";
+"Online" = "Online";
+"Local network only" = "Hanya jaringan lokal";
+" · outside the app" = " · di luar app";
+"Running Now (%lld)" = "Sedang Berjalan (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Sesi Claude terjangkau: %lld, bekerja: %lld";
+"Claude sessions reached: %lld" = "Sesi Claude terjangkau: %lld";
+"Choose File…" = "Pilih File…";
+"Find Automatically" = "Cari Otomatis";
+"Open at Login" = "Buka saat Masuk";
+"Open Log" = "Buka Log";
+"Start Daemon" = "Mulai Daemon";
+"Restart Daemon" = "Mulai Ulang Daemon";
+"Quit" = "Keluar";
+"Devices (%lld)" = "Perangkat (%lld)";
+"No paired devices" = "Tidak ada perangkat yang dipasangkan";
+"Connected now" = "Terhubung sekarang";
+"Offline" = "Offline";
+"Remove Device" = "Hapus Perangkat";
+"automatic" = "otomatis";
+"from the Claude app" = "dari app Claude";

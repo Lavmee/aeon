@@ -1,0 +1,44 @@
+/* The menu bar app's German. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Telefon koppeln";
+"Pair a Phone…" = "Telefon koppeln …";
+"Scan it with the iPhone’s camera in the Aeon app" = "Scanne ihn mit der Kamera des iPhone in der Aeon-App";
+"Single-use code, good for %@ more" = "Einmalcode, noch %@ gültig";
+"The code has expired" = "Der Code ist abgelaufen";
+"Copy Link" = "Link kopieren";
+"New Code" = "Neuer Code";
+"Paired: %@" = "Gekoppelt: %@";
+"Done" = "Fertig";
+"Couldn’t make the QR code" = "Der QR-Code konnte nicht erstellt werden";
+"aeond isn’t next to the app" = "aeond liegt nicht neben der App";
+"Couldn’t start aeond: %@" = "aeond konnte nicht gestartet werden: %@";
+"exit code %d" = "Exit-Code %d";
+"the daemon isn’t answering; restarting" = "Der Daemon antwortet nicht; Neustart";
+"unexpected answer: %@" = "unerwartete Antwort: %@";
+"Choose the claude executable" = "Ausführbare Datei claude auswählen";
+"aeond not found" = "aeond nicht gefunden";
+"Starting…" = "Wird gestartet …";
+"Stopped" = "Gestoppt";
+"Error: %@" = "Fehler: %@";
+"Running outside the app" = "Läuft außerhalb der App";
+"Online" = "Online";
+"Local network only" = "Nur lokales Netzwerk";
+" · outside the app" = " · außerhalb der App";
+"Running Now (%lld)" = "Läuft gerade (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Erreichbare Claude-Sitzungen: %lld, davon aktiv: %lld";
+"Claude sessions reached: %lld" = "Erreichbare Claude-Sitzungen: %lld";
+"Choose File…" = "Datei auswählen …";
+"Find Automatically" = "Automatisch suchen";
+"Open at Login" = "Bei der Anmeldung öffnen";
+"Open Log" = "Protokoll öffnen";
+"Start Daemon" = "Daemon starten";
+"Restart Daemon" = "Daemon neu starten";
+"Quit" = "Beenden";
+"Devices (%lld)" = "Geräte (%lld)";
+"No paired devices" = "Keine gekoppelten Geräte";
+"Connected now" = "Jetzt verbunden";
+"Offline" = "Offline";
+"Remove Device" = "Gerät entfernen";
+"automatic" = "automatisch";
+"from the Claude app" = "aus der Claude-App";

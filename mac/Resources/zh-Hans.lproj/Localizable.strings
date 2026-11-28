@@ -1,0 +1,44 @@
+/* The menu bar app's Simplified Chinese. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "配对手机";
+"Pair a Phone…" = "配对手机…";
+"Scan it with the iPhone’s camera in the Aeon app" = "在Aeon App中用iPhone的相机扫描";
+"Single-use code, good for %@ more" = "一次性代码，%@内有效";
+"The code has expired" = "代码已过期";
+"Copy Link" = "拷贝链接";
+"New Code" = "新代码";
+"Paired: %@" = "已配对：%@";
+"Done" = "完成";
+"Couldn’t make the QR code" = "无法生成二维码";
+"aeond isn’t next to the app" = "在App旁边找不到aeond";
+"Couldn’t start aeond: %@" = "无法启动aeond：%@";
+"exit code %d" = "退出代码%d";
+"the daemon isn’t answering; restarting" = "守护进程没有响应，正在重启";
+"unexpected answer: %@" = "意外的响应：%@";
+"Choose the claude executable" = "选择claude可执行文件";
+"aeond not found" = "未找到aeond";
+"Starting…" = "正在启动…";
+"Stopped" = "已停止";
+"Error: %@" = "错误：%@";
+"Running outside the app" = "在App外运行";
+"Online" = "在线";
+"Local network only" = "仅本地网络";
+" · outside the app" = " · 在App外";
+"Running Now (%lld)" = "正在运行（%lld）";
+"Claude sessions reached: %lld, working: %lld" = "已连接的Claude会话：%lld，工作中：%lld";
+"Claude sessions reached: %lld" = "已连接的Claude会话：%lld";
+"Choose File…" = "选择文件…";
+"Find Automatically" = "自动查找";
+"Open at Login" = "登录时打开";
+"Open Log" = "打开日志";
+"Start Daemon" = "启动守护进程";
+"Restart Daemon" = "重启守护进程";
+"Quit" = "退出";
+"Devices (%lld)" = "设备（%lld）";
+"No paired devices" = "没有已配对的设备";
+"Connected now" = "当前已连接";
+"Offline" = "离线";
+"Remove Device" = "移除设备";
+"automatic" = "自动";
+"from the Claude app" = "来自Claude App";

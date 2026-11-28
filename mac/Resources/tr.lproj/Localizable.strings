@@ -1,0 +1,44 @@
+/* The menu bar app's Turkish. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Telefon Eşleştir";
+"Pair a Phone…" = "Telefon Eşleştir…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Aeon uygulamasında iPhone'un kamerasıyla tarayın";
+"Single-use code, good for %@ more" = "Tek kullanımlık kod, %@ daha geçerli";
+"The code has expired" = "Kodun süresi doldu";
+"Copy Link" = "Bağlantıyı Kopyala";
+"New Code" = "Yeni Kod";
+"Paired: %@" = "Eşleştirildi: %@";
+"Done" = "Bitti";
+"Couldn’t make the QR code" = "QR kodu oluşturulamadı";
+"aeond isn’t next to the app" = "aeond uygulamanın yanında değil";
+"Couldn’t start aeond: %@" = "aeond başlatılamadı: %@";
+"exit code %d" = "çıkış kodu %d";
+"the daemon isn’t answering; restarting" = "hizmet yanıt vermiyor; yeniden başlatılıyor";
+"unexpected answer: %@" = "beklenmeyen yanıt: %@";
+"Choose the claude executable" = "claude yürütülebilir dosyasını seçin";
+"aeond not found" = "aeond bulunamadı";
+"Starting…" = "Başlatılıyor…";
+"Stopped" = "Durduruldu";
+"Error: %@" = "Hata: %@";
+"Running outside the app" = "Uygulama dışında çalışıyor";
+"Online" = "Çevrimiçi";
+"Local network only" = "Yalnızca yerel ağ";
+" · outside the app" = " · uygulama dışında";
+"Running Now (%lld)" = "Şu An Çalışan (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Erişilen Claude oturumları: %lld, çalışan: %lld";
+"Claude sessions reached: %lld" = "Erişilen Claude oturumları: %lld";
+"Choose File…" = "Dosya Seç…";
+"Find Automatically" = "Otomatik Bul";
+"Open at Login" = "Girişte Aç";
+"Open Log" = "Günlüğü Aç";
+"Start Daemon" = "Hizmeti Başlat";
+"Restart Daemon" = "Hizmeti Yeniden Başlat";
+"Quit" = "Çık";
+"Devices (%lld)" = "Aygıtlar (%lld)";
+"No paired devices" = "Eşleştirilmiş aygıt yok";
+"Connected now" = "Şu an bağlı";
+"Offline" = "Çevrim dışı";
+"Remove Device" = "Aygıtı Kaldır";
+"automatic" = "otomatik";
+"from the Claude app" = "Claude uygulamasından";

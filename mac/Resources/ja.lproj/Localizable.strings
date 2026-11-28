@@ -1,0 +1,44 @@
+/* The menu bar app's Japanese. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "iPhoneをペアリング";
+"Pair a Phone…" = "iPhoneをペアリング…";
+"Scan it with the iPhone’s camera in the Aeon app" = "iPhoneのAeonアプリでカメラを使ってスキャンしてください";
+"Single-use code, good for %@ more" = "1回限りのコードです。あと%@有効です";
+"The code has expired" = "コードの有効期限が切れました";
+"Copy Link" = "リンクをコピー";
+"New Code" = "新しいコード";
+"Paired: %@" = "ペアリング済み：%@";
+"Done" = "完了";
+"Couldn’t make the QR code" = "QRコードを作成できませんでした";
+"aeond isn’t next to the app" = "アプリと同じ場所にaeondがありません";
+"Couldn’t start aeond: %@" = "aeondを起動できませんでした：%@";
+"exit code %d" = "終了コード%d";
+"the daemon isn’t answering; restarting" = "デーモンが応答しません。再起動しています";
+"unexpected answer: %@" = "予期しない応答：%@";
+"Choose the claude executable" = "claudeの実行ファイルを選択";
+"aeond not found" = "aeondが見つかりません";
+"Starting…" = "起動中…";
+"Stopped" = "停止中";
+"Error: %@" = "エラー：%@";
+"Running outside the app" = "アプリ外で実行中";
+"Online" = "オンライン";
+"Local network only" = "ローカルネットワークのみ";
+" · outside the app" = " · アプリ外";
+"Running Now (%lld)" = "実行中（%lld）";
+"Claude sessions reached: %lld, working: %lld" = "接続中のClaudeセッション：%1$lld、作業中：%2$lld";
+"Claude sessions reached: %lld" = "接続中のClaudeセッション：%lld";
+"Choose File…" = "ファイルを選択…";
+"Find Automatically" = "自動的に検索";
+"Open at Login" = "ログイン時に開く";
+"Open Log" = "ログを開く";
+"Start Daemon" = "デーモンを起動";
+"Restart Daemon" = "デーモンを再起動";
+"Quit" = "終了";
+"Devices (%lld)" = "デバイス（%lld）";
+"No paired devices" = "ペアリングされたデバイスはありません";
+"Connected now" = "接続中";
+"Offline" = "オフライン";
+"Remove Device" = "デバイスを削除";
+"automatic" = "自動";
+"from the Claude app" = "Claudeアプリから";

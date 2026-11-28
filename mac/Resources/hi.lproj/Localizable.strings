@@ -1,0 +1,44 @@
+/* The menu bar app's Hindi. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "फ़ोन पेयर करें";
+"Pair a Phone…" = "फ़ोन पेयर करें…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Aeon ऐप में iPhone के कैमरे से इसे स्कैन करें";
+"Single-use code, good for %@ more" = "एक बार इस्तेमाल होने वाला कोड, %@ और मान्य";
+"The code has expired" = "कोड की अवधि समाप्त हो गई है";
+"Copy Link" = "लिंक कॉपी करें";
+"New Code" = "नया कोड";
+"Paired: %@" = "पेयर किया गया: %@";
+"Done" = "पूर्ण";
+"Couldn’t make the QR code" = "QR कोड नहीं बन सका";
+"aeond isn’t next to the app" = "aeond ऐप के साथ नहीं मिला";
+"Couldn’t start aeond: %@" = "aeond शुरू नहीं हो सका: %@";
+"exit code %d" = "एग्ज़िट कोड %d";
+"the daemon isn’t answering; restarting" = "डेमन जवाब नहीं दे रहा; रीस्टार्ट हो रहा है";
+"unexpected answer: %@" = "अनपेक्षित जवाब: %@";
+"Choose the claude executable" = "claude एक्ज़ीक्यूटेबल चुनें";
+"aeond not found" = "aeond नहीं मिला";
+"Starting…" = "शुरू हो रहा है…";
+"Stopped" = "रुका हुआ";
+"Error: %@" = "त्रुटि: %@";
+"Running outside the app" = "ऐप के बाहर चल रहा है";
+"Online" = "ऑनलाइन";
+"Local network only" = "सिर्फ़ स्थानीय नेटवर्क";
+" · outside the app" = " · ऐप के बाहर";
+"Running Now (%lld)" = "अभी चल रहे (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "पहुँच में Claude सेशन: %lld, काम कर रहे: %lld";
+"Claude sessions reached: %lld" = "पहुँच में Claude सेशन: %lld";
+"Choose File…" = "फ़ाइल चुनें…";
+"Find Automatically" = "अपने-आप खोजें";
+"Open at Login" = "लॉगिन पर खोलें";
+"Open Log" = "लॉग खोलें";
+"Start Daemon" = "डेमन शुरू करें";
+"Restart Daemon" = "डेमन रीस्टार्ट करें";
+"Quit" = "बंद करें";
+"Devices (%lld)" = "डिवाइस (%lld)";
+"No paired devices" = "कोई पेयर किया गया डिवाइस नहीं";
+"Connected now" = "अभी कनेक्ट है";
+"Offline" = "ऑफ़लाइन";
+"Remove Device" = "डिवाइस हटाएँ";
+"automatic" = "स्वचालित";
+"from the Claude app" = "Claude ऐप से";

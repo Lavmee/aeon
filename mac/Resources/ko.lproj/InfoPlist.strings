@@ -1,0 +1,2 @@
+/* The menu bar app's Info.plist in Korean. */
+"NSLocalNetworkUsageDescription" = "Aeon은 직접 연결할 수 있도록 로컬 네트워크에서 iPhone을 찾습니다.";

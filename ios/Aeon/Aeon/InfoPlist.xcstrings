@@ -4,10 +4,82 @@
     "NSCameraUsageDescription": {
       "extractionState": "manual",
       "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمسح الكاميرا رمز QR للإقران من جهاز Mac وتلتقط الصور لـ Claude."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kamera scannt den QR-Code zum Koppeln von deinem Mac und nimmt Fotos für Claude auf."
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The camera scans the pairing QR code from your Mac and takes photos for Claude."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cámara escanea el código QR de vinculación de tu Mac y toma fotos para Claude."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appareil photo scanne le code QR de jumelage affiché par votre Mac et prend des photos pour Claude."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कैमरा आपके Mac से पेयरिंग QR कोड स्कैन करता है और Claude के लिए फ़ोटो लेता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera memindai kode QR pemasangan dari Mac Anda dan mengambil foto untuk Claude."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fotocamera scansiona il codice QR di abbinamento del Mac e scatta foto per Claude."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラは、MacのペアリングQRコードをスキャンしたり、Claudeに送る写真を撮ったりするために使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카메라는 Mac의 페어링 QR 코드를 스캔하고 Claude에게 보낼 사진을 찍는 데 사용됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De camera scant de QR-code voor het koppelen vanaf je Mac en maakt foto's voor Claude."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparat skanuje kod QR do parowania z Maca i robi zdjęcia dla Claude’a."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A câmera escaneia o código QR de emparelhamento do seu Mac e tira fotos para o Claude."
           }
         },
         "ru": {
@@ -15,22 +87,142 @@
             "state": "translated",
             "value": "Камера нужна, чтобы отсканировать QR-код подключения с Mac и снять фото для Claude."
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera, Mac'inizdeki eşleştirme QR kodunu tarar ve Claude için fotoğraf çeker."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера сканує QR-код для підключення з Mac і знімає фото для Claude."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机用于扫描Mac上的配对二维码，以及为Claude拍照。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相機用來掃描Mac上的配對QR Code，以及為Claude拍照。"
+          }
         }
       }
     },
     "NSLocalNetworkUsageDescription": {
       "extractionState": "manual",
       "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتصل Aeon بجهاز Mac مباشرةً عندما يكون على الشبكة نفسها."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon verbindet sich direkt mit deinem Mac, wenn er im selben Netzwerk ist."
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Aeon connects to your Mac directly when it is on the same network."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon se conecta directamente con tu Mac cuando está en la misma red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon se connecte directement à votre Mac lorsqu’il est sur le même réseau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब आपका Mac उसी नेटवर्क पर होता है, तो Aeon उससे सीधे कनेक्ट होता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon terhubung langsung ke Mac Anda saat Mac berada di jaringan yang sama."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon si collega direttamente al Mac quando è sulla stessa rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macが同じネットワーク上にあるとき、AeonはMacに直接接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac이 같은 네트워크에 있으면 Aeon이 Mac에 직접 연결합니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon maakt rechtstreeks verbinding met je Mac als die op hetzelfde netwerk zit."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon łączy się z Twoim Makiem bezpośrednio, gdy jest w tej samej sieci."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Aeon se conecta diretamente ao seu Mac quando ele está na mesma rede."
+          }
+        },
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Aeon соединяется с вашим Mac напрямую, когда он в той же сети."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon, Mac'iniz aynı ağdayken ona doğrudan bağlanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon з’єднується з вашим Mac напряму, коли він у тій самій мережі."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你的Mac在同一网络中时，Aeon会直接与它连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你的Mac在同一個網路上時，Aeon會直接與它連線。"
           }
         }
       }

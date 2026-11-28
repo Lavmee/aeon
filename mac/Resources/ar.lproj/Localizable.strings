@@ -1,0 +1,44 @@
+/* The menu bar app's Arabic. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "إقران هاتف";
+"Pair a Phone…" = "إقران هاتف…";
+"Scan it with the iPhone’s camera in the Aeon app" = "امسحه بكاميرا iPhone في تطبيق Aeon";
+"Single-use code, good for %@ more" = "رمز لمرة واحدة، يبقى صالحًا لمدة %@";
+"The code has expired" = "انتهت صلاحية الرمز";
+"Copy Link" = "نسخ الرابط";
+"New Code" = "رمز جديد";
+"Paired: %@" = "تم الإقران: %@";
+"Done" = "تم";
+"Couldn’t make the QR code" = "تعذّر إنشاء رمز QR";
+"aeond isn’t next to the app" = "aeond غير موجود بجانب التطبيق";
+"Couldn’t start aeond: %@" = "تعذّر تشغيل aeond: %@";
+"exit code %d" = "رمز الخروج %d";
+"the daemon isn’t answering; restarting" = "الخدمة لا تستجيب؛ جارٍ إعادة التشغيل";
+"unexpected answer: %@" = "استجابة غير متوقعة: %@";
+"Choose the claude executable" = "اختر الملف التنفيذي claude";
+"aeond not found" = "لم يُعثر على aeond";
+"Starting…" = "جارٍ البدء…";
+"Stopped" = "متوقف";
+"Error: %@" = "خطأ: %@";
+"Running outside the app" = "يعمل خارج التطبيق";
+"Online" = "متصل";
+"Local network only" = "الشبكة المحلية فقط";
+" · outside the app" = " · خارج التطبيق";
+"Running Now (%lld)" = "قيد التشغيل الآن (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "جلسات Claude المتصلة: %lld، العاملة منها: %lld";
+"Claude sessions reached: %lld" = "جلسات Claude المتصلة: %lld";
+"Choose File…" = "اختيار ملف…";
+"Find Automatically" = "البحث تلقائيًا";
+"Open at Login" = "فتح عند تسجيل الدخول";
+"Open Log" = "فتح السجل";
+"Start Daemon" = "تشغيل الخدمة";
+"Restart Daemon" = "إعادة تشغيل الخدمة";
+"Quit" = "إنهاء";
+"Devices (%lld)" = "الأجهزة (%lld)";
+"No paired devices" = "لا توجد أجهزة مقترنة";
+"Connected now" = "متصل الآن";
+"Offline" = "غير متصل";
+"Remove Device" = "إزالة الجهاز";
+"automatic" = "تلقائي";
+"from the Claude app" = "من تطبيق Claude";

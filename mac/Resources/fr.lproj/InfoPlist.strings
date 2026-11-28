@@ -1,0 +1,2 @@
+/* The menu bar app's Info.plist in French. */
+"NSLocalNetworkUsageDescription" = "Aeon trouve votre iPhone sur le réseau local pour s’y connecter directement.";

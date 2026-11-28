@@ -1,0 +1,44 @@
+/* The menu bar app's Italian. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Abbina un telefono";
+"Pair a Phone…" = "Abbina un telefono…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Scansionalo con la fotocamera di iPhone nell’app Aeon";
+"Single-use code, good for %@ more" = "Codice monouso, valido ancora per %@";
+"The code has expired" = "Il codice è scaduto";
+"Copy Link" = "Copia link";
+"New Code" = "Nuovo codice";
+"Paired: %@" = "Abbinato: %@";
+"Done" = "Fine";
+"Couldn’t make the QR code" = "Impossibile creare il codice QR";
+"aeond isn’t next to the app" = "aeond non si trova accanto all’app";
+"Couldn’t start aeond: %@" = "Impossibile avviare aeond: %@";
+"exit code %d" = "codice di uscita %d";
+"the daemon isn’t answering; restarting" = "il daemon non risponde; riavvio in corso";
+"unexpected answer: %@" = "risposta inattesa: %@";
+"Choose the claude executable" = "Scegli l’eseguibile claude";
+"aeond not found" = "aeond non trovato";
+"Starting…" = "Avvio…";
+"Stopped" = "Arrestato";
+"Error: %@" = "Errore: %@";
+"Running outside the app" = "In esecuzione fuori dall’app";
+"Online" = "Online";
+"Local network only" = "Solo rete locale";
+" · outside the app" = " · fuori dall’app";
+"Running Now (%lld)" = "In esecuzione ora (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Sessioni di Claude collegate: %lld, al lavoro: %lld";
+"Claude sessions reached: %lld" = "Sessioni di Claude collegate: %lld";
+"Choose File…" = "Scegli file…";
+"Find Automatically" = "Trova automaticamente";
+"Open at Login" = "Apri al login";
+"Open Log" = "Apri log";
+"Start Daemon" = "Avvia daemon";
+"Restart Daemon" = "Riavvia daemon";
+"Quit" = "Esci";
+"Devices (%lld)" = "Dispositivi (%lld)";
+"No paired devices" = "Nessun dispositivo abbinato";
+"Connected now" = "Connesso ora";
+"Offline" = "Offline";
+"Remove Device" = "Rimuovi dispositivo";
+"automatic" = "automatico";
+"from the Claude app" = "dall’app Claude";

@@ -1,0 +1,44 @@
+/* The menu bar app's Spanish. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Vincular teléfono";
+"Pair a Phone…" = "Vincular teléfono…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Escanéalo con la cámara del iPhone en la app Aeon";
+"Single-use code, good for %@ more" = "Código de un solo uso, válido durante %@ más";
+"The code has expired" = "El código ha caducado";
+"Copy Link" = "Copiar enlace";
+"New Code" = "Nuevo código";
+"Paired: %@" = "Vinculado: %@";
+"Done" = "OK";
+"Couldn’t make the QR code" = "No se pudo crear el código QR";
+"aeond isn’t next to the app" = "aeond no está junto a la app";
+"Couldn’t start aeond: %@" = "No se pudo iniciar aeond: %@";
+"exit code %d" = "código de salida %d";
+"the daemon isn’t answering; restarting" = "el daemon no responde; reiniciando";
+"unexpected answer: %@" = "respuesta inesperada: %@";
+"Choose the claude executable" = "Elige el ejecutable de claude";
+"aeond not found" = "No se encontró aeond";
+"Starting…" = "Iniciando…";
+"Stopped" = "Detenido";
+"Error: %@" = "Error: %@";
+"Running outside the app" = "En ejecución fuera de la app";
+"Online" = "En línea";
+"Local network only" = "Solo red local";
+" · outside the app" = " · fuera de la app";
+"Running Now (%lld)" = "Trabajando ahora (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Sesiones de Claude conectadas: %lld, trabajando: %lld";
+"Claude sessions reached: %lld" = "Sesiones de Claude conectadas: %lld";
+"Choose File…" = "Elegir archivo…";
+"Find Automatically" = "Buscar automáticamente";
+"Open at Login" = "Abrir al iniciar sesión";
+"Open Log" = "Abrir registro";
+"Start Daemon" = "Iniciar daemon";
+"Restart Daemon" = "Reiniciar daemon";
+"Quit" = "Salir";
+"Devices (%lld)" = "Dispositivos (%lld)";
+"No paired devices" = "No hay dispositivos vinculados";
+"Connected now" = "Conectado ahora";
+"Offline" = "Sin conexión";
+"Remove Device" = "Eliminar dispositivo";
+"automatic" = "automático";
+"from the Claude app" = "de la app de Claude";

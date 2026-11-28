@@ -1,0 +1,44 @@
+/* The menu bar app's French. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Jumeler un téléphone";
+"Pair a Phone…" = "Jumeler un téléphone…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Scannez-le avec l’appareil photo de l’iPhone dans l’app Aeon";
+"Single-use code, good for %@ more" = "Code à usage unique, encore valable %@";
+"The code has expired" = "Le code a expiré";
+"Copy Link" = "Copier le lien";
+"New Code" = "Nouveau code";
+"Paired: %@" = "Jumelé : %@";
+"Done" = "Terminé";
+"Couldn’t make the QR code" = "Impossible de créer le code QR";
+"aeond isn’t next to the app" = "aeond est introuvable à côté de l’app";
+"Couldn’t start aeond: %@" = "Impossible de lancer aeond : %@";
+"exit code %d" = "code de sortie %d";
+"the daemon isn’t answering; restarting" = "le démon ne répond pas ; redémarrage";
+"unexpected answer: %@" = "réponse inattendue : %@";
+"Choose the claude executable" = "Choisissez l’exécutable claude";
+"aeond not found" = "aeond introuvable";
+"Starting…" = "Démarrage…";
+"Stopped" = "Arrêté";
+"Error: %@" = "Erreur : %@";
+"Running outside the app" = "Lancé en dehors de l’app";
+"Online" = "En ligne";
+"Local network only" = "Réseau local uniquement";
+" · outside the app" = " · en dehors de l’app";
+"Running Now (%lld)" = "En cours (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Sessions Claude connectées : %lld, au travail : %lld";
+"Claude sessions reached: %lld" = "Sessions Claude connectées : %lld";
+"Choose File…" = "Choisir un fichier…";
+"Find Automatically" = "Rechercher automatiquement";
+"Open at Login" = "Ouvrir à l’ouverture de session";
+"Open Log" = "Ouvrir le journal";
+"Start Daemon" = "Démarrer le démon";
+"Restart Daemon" = "Redémarrer le démon";
+"Quit" = "Quitter";
+"Devices (%lld)" = "Appareils (%lld)";
+"No paired devices" = "Aucun appareil jumelé";
+"Connected now" = "Connecté maintenant";
+"Offline" = "Hors ligne";
+"Remove Device" = "Supprimer l’appareil";
+"automatic" = "automatique";
+"from the Claude app" = "de l’app Claude";

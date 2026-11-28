@@ -1,0 +1,44 @@
+/* The menu bar app's Dutch. Keys are its English texts, as SwiftUI and String(localized:) look
+   them up: an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Koppel een telefoon";
+"Pair a Phone…" = "Koppel een telefoon…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Scan de code met de camera van de iPhone in de Aeon-app";
+"Single-use code, good for %@ more" = "Eenmalige code, nog %@ geldig";
+"The code has expired" = "De code is verlopen";
+"Copy Link" = "Kopieer link";
+"New Code" = "Nieuwe code";
+"Paired: %@" = "Gekoppeld: %@";
+"Done" = "Gereed";
+"Couldn’t make the QR code" = "Kan de QR-code niet maken";
+"aeond isn’t next to the app" = "aeond staat niet naast de app";
+"Couldn’t start aeond: %@" = "Kan aeond niet starten: %@";
+"exit code %d" = "exitcode %d";
+"the daemon isn’t answering; restarting" = "de daemon reageert niet; wordt herstart";
+"unexpected answer: %@" = "onverwacht antwoord: %@";
+"Choose the claude executable" = "Kies het uitvoerbare bestand claude";
+"aeond not found" = "aeond niet gevonden";
+"Starting…" = "Starten…";
+"Stopped" = "Gestopt";
+"Error: %@" = "Fout: %@";
+"Running outside the app" = "Actief buiten de app";
+"Online" = "Online";
+"Local network only" = "Alleen lokaal netwerk";
+" · outside the app" = " · buiten de app";
+"Running Now (%lld)" = "Nu actief (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Bereikbare Claude-sessies: %lld, waarvan bezig: %lld";
+"Claude sessions reached: %lld" = "Bereikbare Claude-sessies: %lld";
+"Choose File…" = "Kies bestand…";
+"Find Automatically" = "Zoek automatisch";
+"Open at Login" = "Open bij inloggen";
+"Open Log" = "Open log";
+"Start Daemon" = "Start daemon";
+"Restart Daemon" = "Herstart daemon";
+"Quit" = "Stop";
+"Devices (%lld)" = "Apparaten (%lld)";
+"No paired devices" = "Geen gekoppelde apparaten";
+"Connected now" = "Nu verbonden";
+"Offline" = "Offline";
+"Remove Device" = "Verwijder apparaat";
+"automatic" = "automatisch";
+"from the Claude app" = "uit de Claude-app";
