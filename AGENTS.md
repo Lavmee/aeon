@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Notes for agents working in this repository. What aeon is, how it is built and how to use it is in
-[README.md](README.md); here is what you need to change the code without breaking a working
-installation.
+[README.md](README.md); every request, endpoint and file format is in [llms.txt](llms.txt); here is
+what you need to change the code without breaking a working installation.
 
 ## Skills
 
@@ -186,8 +186,9 @@ new ones.
   files in memory and would overwrite someone else's change. The desktop doesn't show archived
   pinned sessions, and neither does the phone.
 - Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
-  input (`ioreg … HIDIdleTime`). Two minutes of that and a phone with a token (`set_push`) make the
-  Mac "nobody uses it": to the mod every session is "watched", permissions, questions and plans are
+  input (`ioreg … HIDIdleTime`). Two minutes of that and a phone that can get pushes (`set_push`
+  with a relay address, or a token and the key here: `Pusher::ready`) make the Mac "nobody uses
+  it": to the mod every session is "watched", permissions, questions and plans are
   held for the phone (up to an hour, if the mod waits that long: a new mod says `wait_ms`, an old one
   waits 3 minutes), and for each one whose session nobody watches the daemon sends a push to APNs.
   When someone works on the Mac again, what is held with no phone watching goes to the Mac's window.
@@ -225,7 +226,8 @@ new ones.
   where it always has. The extension (`ios/Aeon/Notifications`, the `Notifications` target) puts in
   the opened words, the thread and `session` in `userInfo`, so that a tap opens the session; what it
   can't open it shows as the relay sent it. An old daemon can't read an address without `token` and
-  closes the stream: the phone then says "Update Aeon on the Mac" (`expectDone` in `RemoteHost`).
+  closes the stream: the phone then says "Update Aeon on the Mac or aeond on the server"
+  (`RemoteError.outdated`).
 - Slash commands for the menu in the field are listed by Claude Code itself: the mod sends
   `$.command.list()` (`/v1/commands`) at the session's start and after a turn if the list changed,
   and the daemon's runs, in the answer to `initialize` and on `commands_changed`. The daemon keeps

@@ -1,0 +1,188 @@
+# Aeon
+
+> Aeon lets an iPhone drive its owner's own Claude Code sessions on a Mac or a Linux server. The phone app talks to `aeond`, a daemon on the computer, over iroh (QUIC with NAT traversal, n0's relays as the fallback, mDNS on the LAN), with pairing by public key and no open ports. `aeond` reads Claude Code's transcripts, starts headless `claude -p` runs for sessions open nowhere, and reaches sessions open in the Claude desktop app or a terminal through the `aeon` Claude Code mod and a Unix socket. It sends pushes to APNs itself with the developer's key, or through the push relay `aeon-push` for the App Store app. The menu bar app `Aeon` runs the daemon on a Mac; `aeon` is a terminal client for testing. Rust (protocol, daemon, iOS core, CLI, APNs, relay), Swift (iOS app, menu bar app), TypeScript (the mod). MIT OR Apache-2.0.
+
+Authoritative sources: [README.md](README.md) (for people: install, build, relay, privacy, how Aeon treats Claude), [AGENTS.md](AGENTS.md) (for agents: what is easy to break), [proto/src/lib.rs](proto/src/lib.rs) (the `aeon/0` protocol), [proto/src/push.rs](proto/src/push.rs) (the relay API), [daemon/src/desktop.rs](daemon/src/desktop.rs) (the mod's bridge), procedures in [.agents/skills/](.agents/skills/check/SKILL.md). The code is the authority.
+
+## Parts and how they talk
+
+- Phone ↔ `aeond`: one iroh connection, ALPN `aeon/0` (`ALPN`); the daemon also accepts `cc-remote/0` (`OLD_ALPN`) so the app of the old name keeps working. Endpoint ids are Ed25519 public keys; the daemon's is its address. Strangers' connections are closed unless a pairing token is open. [proto/src/lib.rs](proto/src/lib.rs), [daemon/src/server.rs](daemon/src/server.rs), [daemon/src/main.rs](daemon/src/main.rs).
+- `aeond` ↔ the `aeon` mod: HTTP/1.1 `POST` over `bridge.sock` in the daemon's home (0600 in a 0700 folder, peer uid checked). The mod lives in every interactive Claude Code session and long-polls for the phone's commands. [daemon/src/desktop.rs](daemon/src/desktop.rs), [plugin/hooks/register.tsx](plugin/hooks/register.tsx).
+- `aeond` ↔ `claude -p`: the daemon spawns Claude Code with `--input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`, `--resume <id>` or `--session-id <new uuid>`, `--add-dir=<home>/uploads`, and `AEON_DAEMON_RUN=1` (the mod stays out). [daemon/src/run.rs](daemon/src/run.rs).
+- `aeond` → APNs: straight, signed with `AuthKey_<key id>.p8` from the daemon's home ([apns/src/lib.rs](apns/src/lib.rs)); or `POST /v1/notify` to the relay, which holds the key ([push-relay/src/lib.rs](push-relay/src/lib.rs)). [daemon/src/push.rs](daemon/src/push.rs).
+- Phone → relay: `POST /v1/register` and `/v1/revoke` (`PushRelayClient` in [ios/AeonCore/Sources/AeonCore/PushRelayClient.swift](ios/AeonCore/Sources/AeonCore/PushRelayClient.swift)). Computers never talk to each other; Claude Sync goes through the phone.
+- Menu bar app ↔ `aeond`: runs `aeond serve --exit-with-stdin` as a child, reads `status.json` (every 2 s). [mac/Sources/AeonMenu/DaemonController.swift](mac/Sources/AeonMenu/DaemonController.swift), [daemon/src/status.rs](daemon/src/status.rs).
+
+## Workspace
+
+| Folder | What | Crate / target |
+| --- | --- | --- |
+| [proto/](proto/src/lib.rs) | `aeon/0` types, NDJSON framing, pairing URI, relay API | `aeon-proto` |
+| [daemon/](daemon/src/main.rs) | `aeond`: iroh server, transcripts, runs, bridge, pushes | `aeond` |
+| [mobile/](mobile/src/lib.rs) | iOS core over uniffi: iroh streams of raw JSON frames; the types live in Swift | `aeon-mobile` |
+| [cli/](cli/src/main.rs) | `aeon`: terminal stand-in for the phone | `aeon` |
+| [apns/](apns/src/lib.rs) | ES256 JWT (ring) and HTTP/2 sends to APNs | `aeon-apns` |
+| [push-relay/](push-relay/src/lib.rs) | `aeon-push`, the relay; Docker in [compose.yaml](push-relay/compose.yaml) | `aeon-push` |
+| [plugin/](plugin/hooks/register.tsx) | the `aeon` mod; marketplace in [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json) | `aeon@aeon` |
+| [ios/AeonCore/](ios/AeonCore/Package.swift) | Swift package: protocol mirror, `RemoteHost`, `RunChannel`; `AeonPush` for the extension | |
+| [ios/Aeon/](ios/Aeon/Aeon/App/AeonApp.swift) | the SwiftUI app (iOS 26) and the `Notifications` extension | `tech.annexflow.aeon` |
+| [ios/AeonChat/](ios/AeonChat/Package.swift) | the chat: open, or closed `ForeskoChatSDK` with `AEON_CHAT_SDK=1` | |
+| [mac/](mac/Sources/AeonMenu/AeonMenuApp.swift) | the menu bar app | `tech.annexflow.aeon.mac` |
+| [scripts/](scripts/fake-claude.py) | `build-ios-core.sh`, `build-app.sh`, `install-linux.sh`, `fake-claude.py`, `licenses.py` | |
+
+## `aeon/0`: transport and framing
+
+- Every request opens its own bidirectional stream. The client writes one `Request`; the daemon answers with `Response` frames, then finishes its side. NDJSON, one JSON object per line, tagged by `"type"` in `snake_case`.
+- `FrameReader` skips blank lines; a frame is at most `MAX_FRAME_BYTES` (64 MiB). `write_entry` wraps a raw transcript line as `{"type":"entry","line":N,"entry":<line>}` without reparsing it.
+- Errors are a final `error {message}` frame. Only `hello` and `pair` work for an unpaired device.
+- Pairing URI: `aeon://pair?id=<endpoint id>&token=<one-time token>&name=<host>&os=<std::env::consts::OS>` (`pair_uri`, `parse_pair_uri`). `aeond pair` makes a token valid 10 min, once (`PAIRING_TTL`).
+- The protocol is mirrored in three places. Change one, change all three: [proto/src/lib.rs](proto/src/lib.rs); Swift [Request.swift](ios/AeonCore/Sources/AeonCore/Request.swift), [Response.swift](ios/AeonCore/Sources/AeonCore/Response.swift), [RunRequest.swift](ios/AeonCore/Sources/AeonCore/RunRequest.swift), [Desktop.swift](ios/AeonCore/Sources/AeonCore/Desktop.swift); and [cli/src/main.rs](cli/src/main.rs). Shape tests: `proto` tests and [ProtocolTests.swift](ios/AeonCore/Tests/AeonCoreTests/ProtocolTests.swift).
+
+## `aeon/0`: requests and answers
+
+- `hello` → `hello {daemon_version, host_name, paired}`.
+- `pair {token, device_name}` → `paired {host_name}`; adds the phone to `devices.json`.
+- `list_sessions {limit?, before_ms?}` → `sessions {sessions, more}`. Newest first, default 50, at most 500. `SessionInfo`: `id`, `project`, `cwd`, `title`, `last_prompt`, `git_branch`, `entrypoint`, `updated_at_ms`, `size_bytes`, `running`, optional `desktop` (`DesktopPresence`), `busy_since_ms`, `last_error`, `pinned`.
+- `watch_sessions {limit?}` → `sessions`, `limits {windows, observed_at_ms}` if known, then `sessions_changed {sessions, removed}` and new `limits` until the client closes.
+- `subscribe {session_id, from_line? | tail?}` → `entry` × N, `caught_up {next_line, first_line}`, `desktop_state {open, busy, surface, compacts?, settings?}`, `context {tokens?, window, parts?}` if the mod measured it, `context_base {system, tools}` if the transcript has it, waiting `permission_request`s. Then live: `entry`, `desktop_state`, `permission_request`, `permission_resolved {request_id}`, `context`, `context_base`, `compacted {error?}`, `desktop_refused {error}`. While open, the phone counts as watching the session.
+- `history {session_id, before_line, limit}` → `entry` × N (limit 1–2000), `history_end {from_line}`.
+- `run {session_id? | cwd?, prompt, permission_mode?, model?, thinking?, effort?, fast?, rejoins?}` → run frames (next section). Modes: `PERMISSION_MODES` in [run.rs](daemon/src/run.rs); `bypassPermissions` needs `aeond serve --allow-bypass`. Effort: `low`…`max`.
+- `attach_run {session_id}` → `run_attached {started_at_ms, in_turn}` and the run's frames, or `run_finished` at once when nothing runs.
+- `desktop {session_id, action}` → `done` or `error`. Actions (`DesktopAction`): `message {text, id?}`, `interrupt`, `compact`, `decide {request_id, decision: allow|deny|ask, message, updated_input?, updated_permissions?}`, `set_mode {mode}`, `override {model?, effort?, title?}`.
+- `upload {name, data}` (base64, ≤ 20 MiB, `MAX_UPLOAD_BYTES`) → `uploaded {path}` under `<home>/uploads`, kept a week. A message names it as a line `[Attached: <path>]`. [daemon/src/uploads.rs](daemon/src/uploads.rs).
+- `list_commands {cwd}` → `commands {commands: [{name, description, argument_hint?}]}`. [daemon/src/commands.rs](daemon/src/commands.rs).
+- `list_models` → `models {models}` (`ModelOption`: `value`, `display_name`, `description`, `resolved_model?`, `effort_levels`, `default_effort?`, `fast_mode`). [daemon/src/models.rs](daemon/src/models.rs).
+- `set_push {target?}` → `done`; `test_push` → `done` or `error` with why. See Pushes.
+- `image {source: {kind: line, session_id, line, index} | {kind: upload, path}}` → `image {media_type, data}`. [daemon/src/images.rs](daemon/src/images.rs).
+- `withdraw_message {session_id, id}`, `edit_message {session_id, id, text}` → `done`, or `error` once Claude has the message.
+- `claude_inventory` → `claude_inventory {inventory}`; `claude_read {paths}` → `claude_files {files}`; `claude_write {files?, settings?, plugins?}` → `claude_written {written, plugins}`. [daemon/src/claude_files.rs](daemon/src/claude_files.rs).
+
+## Runs: lifecycle
+
+- A run is the daemon's own `claude -p`, for a session not open on the Mac. `run` in a session open there fails ("send the message there instead"); a second `run` in a running session fails with "Claude is already running in this session", and the phone then takes the run over with `attach_run`.
+- Run frames: `claude {event}` (stream-json, lightened; of `stream_event` only the main thread's thinking), `permission_request {request_id, tool_name, input, tool_use_id, description}`, `message_sent {id}`, `error`, `run_finished {session_id, exit_code}`.
+- On the same stream the client sends `RunInput`: `permission_decision {request_id, allow, message, updated_input, updated_permissions?}`, `message {text, id?}`, `interrupt`. The daemon turns them into `control_response` / `user` / `control_request {subtype: interrupt}` lines on Claude's stdin. It answers only `can_use_tool` control requests.
+- A run outlives its stream: Claude talks to `Bridge`, the stream to the run through channels (`run::client`, `run::follow`). When the stream is lost, Claude goes on.
+- `rejoins: true`: a lost client's permissions wait up to `UNATTENDED` (1 h) and push to the phone (`RunNews::Asks`). Without it they are denied at once ("The remote client disconnected.").
+- `attach_run` hands the run to the new stream: `run_attached`, the waiting permission requests again, the live background tasks again; the old stream ends. One client follows a run.
+- Closing the client's side (`finish`) means "I write no more": waiting permissions are denied, the turn and held messages finish, then stdin closes and Claude exits.
+- Held messages: a `message` during a turn waits in `Held` ([daemon/src/held.rs](daemon/src/held.rs)), one per turn. At `result` the daemon writes the next one to Claude and sends `message_sent {id}` before the turn's `result`; the phone then keeps its side open (`turnFollows` in [SessionModel.swift](ios/Aeon/Aeon/Session/SessionModel.swift)). Until then `withdraw_message` / `edit_message` reach it by id.
+- Background tasks: `system` `task_started` / `task_notification` are tracked (`Bridge::tasks`). Claude stays after `result` while tasks live and takes a turn itself when one ends; stdin stays open while a client may come back. `in_turn` in `run_attached` says whether a turn is under way.
+- Each `result` sends `RunNews::TurnEnded` (a "finished" push if nobody watches). `rate_limit_event` feeds the limits; the `initialize` answer and `commands_changed` feed commands and models.
+
+## Sessions open on the Mac: the mod's bridge
+
+- The mod activates in sessions with a surface and without `AEON_DAEMON_RUN=1`. It finds the socket at `$AEON_HOME/bridge.sock`, else by `$.session.info().platform`: `~/Library/Application Support/aeond` on macOS, `${XDG_CONFIG_HOME:-~/.config}/aeond` elsewhere. Every call fails quietly without the daemon.
+- `/v1/poll {session, cwd, surface, busy, watched?, wait_ms?, compacts?}` → `{commands, watched}`. Held up to `wait_ms` (mod 25 s, daemon cap 30 s) until a command is deliverable or `watched` differs from what the mod sent. A session counts as open while a poll is held or came within 5 s (`PRESENCE_TTL`). Commands: `{kind: message|interrupt|compact|mode|override, id, …}`.
+- `watched` means decisions go to a phone: a phone subscribes to the session, or the Mac is "away" (`State::reachable`).
+- Messages: while `busy`, a message waits on the daemon (`take_deliverable`), one per turn; the mod runs `/name args` with `$.command.run`, `/compact` with `$.session.compact()`, anything else with `$.prompt.submit`.
+- `/v1/event {session, kind, error?}` → `{}`. Kinds: `turn_start`, `turn_complete` (releases held permissions, wakes queued messages), `end`, `compacted`, `refused`.
+- `/v1/permission {session, tool_name, input, tool_use_id, wait_ms?}` → `{decision: allow|deny|ask, message, updated_input?, updated_permissions?}`. Held for a phone up to 3 min (`PERMISSION_WAIT`); while away, up to the mod's `wait_ms`, at most 1 h (`AWAY_WAIT`). Not reachable, timed out, or the last phone left: `ask`, and the Mac shows its own dialog.
+- The mod asks there from its `classic.PermissionRequest` hook. `AskUserQuestion` and `ExitPlanMode` go earlier, from `tool.call`: answers come back as the tool's result, a revised plan as a refusal; a plan can't be started from the phone.
+- `/v1/limits {windows: [{kind, used_percent, resets_at_ms}]}` → `{}`; from `$.session.usage()` and `session.measure`.
+- `/v1/context {session, tokens?, window, parts?: {system, tools, messages}}` → `{}`. Kept while the daemon runs; a mod that sends it also counts as `compacts`.
+- `/v1/commands {session, cwd, commands: [{name, description, builtin}]}` → `{}`; sent at start and after a turn when the list changed.
+- `/v1/settings {session, mode?, model?, effort?, override_model?, override_effort?, sets_mode?}` → `{known}`. `known: false` until the session's first poll; the mod repeats. Read from the desktop's `ccd_session_mgmt` `get_session` (terminal: `$.session.model()` only).
+- `set_mode` goes through `set_session_permission_mode`, which only lowers the mode (`plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`). `override` lives in the mod's `$.state` ([plugin/types/index.d.ts](plugin/types/index.d.ts)) and replaces model and effort in each main-loop `turn.step`.
+- The daemon refuses `override` to a session that never sent settings, `set_mode` without `sets_mode`, and `compact` while busy: an older mod takes any command it doesn't know for Stop.
+- Uploads: the mod allows `Read` of files under `<home>/uploads/` without asking.
+
+## Compatibility rules
+
+- New fields are optional on both sides: `#[serde(default, skip_serializing_if = "Option::is_none")]` (or `Vec::is_empty`, `std::ops::Not::not`, `String::is_empty`). An old daemon and an old app must read new frames.
+- An old daemon fails to parse an unknown request and closes the stream without an answer. The phone maps "closed with no frame" to `RemoteError.outdated` ("Update Aeon on the Mac or aeond on the server"): [RemoteError.swift](ios/AeonCore/Sources/AeonCore/RemoteError.swift), `ask`, `done`, `expectDone`, `attachRun` in [RemoteHost.swift](ios/AeonCore/Sources/AeonCore/RemoteHost.swift).
+- The phone decodes unknown frames as `.unknown(type:)` and goes on. The daemon logs and skips unknown `RunInput` lines; the run goes on.
+- Behaviour that depends on a peer's version is gated by what the peer said: `rejoins` in `run`, `compacts` and settings from the mod, `finished` and `language` in `PushTarget`.
+- A pairing URI without `os` is a Mac (`PairedHost.os`).
+
+## Pushes: straight to APNs
+
+- `set_push {target}` stores a `PushTarget` per device in `devices.json`: `token`, `topic` (bundle id), `team`, `sandbox`, `finished?`, `relay?`, `language?`. `check_target` wants a token, topic and team, or a relay (`https://`, or `http://` to localhost) with a handle ≤ 1024 chars and a 32-byte base64 key.
+- The key is `AuthKey_<key id>.p8` in the daemon's home, found by name (`Key::find`). It is the owner's secret: never read it, never commit it.
+- APNs: JWT `{"alg":"ES256","kid":…}.{"iss":team,"iat":…}` renewed every 45 min; `apns-push-type: alert`, `apns-priority: 10`; sandbox goes to `api.sandbox.push.apple.com`. A 410 or `BadDeviceToken` / `Unregistered` / `DeviceTokenNotForTopic` is `Gone`, and the daemon forgets the address (`Store::forget_push`).
+- Payload: `{"aps": {"alert": {title, body}, "sound": "default", "thread-id": session}, "host": <endpoint id>, "session": …}`, collapse id = session id. Words are English, or Russian when `language` starts with `ru`; "on the Mac" / "on the server" from `here()`.
+- When: every 10 s the daemon reads idle time (`ioreg … HIDIdleTime` on macOS, newest `/dev/pts/*` access on Linux). Idle ≥ 2 min and some phone can get pushes (a relay target, or the key is present) sets "away" (`Desktop::set_away`).
+- Kinds (`Kind`): `decision` for each held permission whose session no phone watches (mod sessions while away; daemon runs whose client is lost); `finished` for a turn end nobody watches, only to `finished: true` phones (mod: `busy` true → false while away; daemon run: every `result`); `test` from `test_push`.
+- A finished push reads the transcript's tail after 1.5 s ([daemon/src/ending.rs](daemon/src/ending.rs)): this turn's `wrap_up`, else Claude's last text, else the error; a stopped turn sends nothing.
+
+## Pushes: the relay `aeon-push`
+
+- API and formats: [proto/src/push.rs](proto/src/push.rs); server: [push-relay/src/lib.rs](push-relay/src/lib.rs), [handle.rs](push-relay/src/handle.rs), [limits.rs](push-relay/src/limits.rs), [main.rs](push-relay/src/main.rs). Plain HTTP on `127.0.0.1:8470`; TLS and `X-Real-IP` are a proxy's (`AEON_PUSH_CLIENT_IP_HEADER`). Env: `AEON_PUSH_LISTEN`, `AEON_PUSH_HOME`, `AEON_PUSH_TEAM`, `AEON_PUSH_TOPIC`.
+- `GET /health` → `{}`.
+- `POST /v1/register {token, sandbox?, hosts: [endpoint id hex]}` (1–16 hosts, `MAX_HOSTS`) → `{handles: [{host, handle}], expires}`. Clears the token's "gone" mark.
+- `POST /v1/notify {handle, kind, collapse?, sealed, at}` with header `x-aeon-signature`: base64 Ed25519 signature of the exact body by the Mac's endpoint key (`secret.key`). Checked against the host inside the handle; `at` (seconds) within 10 min of the relay's clock.
+- `POST /v1/revoke {handle}` → `{}`: stops this handle and every earlier one for the same token and Mac. Kept in `revoked.json` as hashes, at most 100 000.
+- Handle: `version (1) | nonce (12) | ChaCha20-Poly1305(issued_ms (8) | sandbox (1) | host (32) | token) | tag (16)`, version as AAD, unpadded base64url, the relay's `handle.key`. Lasts 180 days (`HANDLE_DAYS`); a new `handle.key` voids all.
+- Sealed words: ChaCha20-Poly1305 with the phone's 32-byte key, empty AAD, `nonce (12) | ciphertext | tag (16)` in standard base64, which is CryptoKit's `ChaChaPoly.SealedBox.combined`. Opened: `{"title", "body", "session"}`; at most 3000 chars (`MAX_SEALED`). Test vector `seals_as_cryptokit_opens` in [daemon/src/push.rs](daemon/src/push.rs); the phone opens it in [PushRelayTests.swift](ios/AeonCore/Tests/AeonCoreTests/PushRelayTests.swift) via `PushSeal` ([PushSeal.swift](ios/AeonCore/Sources/AeonPush/PushSeal.swift)).
+- `collapse`: ≤ 64 visible ASCII; the daemon sends the first 16 bytes of SHA-256(key ‖ session) in hex, or `test`.
+- The relay builds `{"aps": {"alert": {"title": "Aeon", "loc-key": "push.decision" | "push.finished" | "push.test"}, "sound": "default", "mutable-content": 1}, "host": …, "sealed": …}`. The keys are in [Localizable.xcstrings](ios/Aeon/Aeon/Localizable.xcstrings); the extension ([NotificationService.swift](ios/Aeon/Notifications/NotificationService.swift)) swaps in the opened words.
+- Limits (token buckets, burst / per second): register+revoke per IP 60 / 0.1, notify per IP 120 / 2, per phone 30 / 0.1, per Mac 60 / 0.2, whole relay 500 / 50. IPv6 counts by /64. Body ≤ 8 KiB, read within 10 s, ≤ 1024 connections.
+- Statuses: 400 bad request, 401 bad signature or time, 404, 408 slow body, 410 handle unknown / expired / revoked or token gone (kept 7 days), 413 body too large, 429 too many, 500 revocation not saved, 502 APNs refused, 503 no room for revocations. On 410 the daemon forgets the address.
+- The phone gets the relay host from `AEON_PUSH_RELAY_HOST` in [Signing.xcconfig](ios/Aeon/Signing.xcconfig) → `AeonPushRelayHost` in [Info.plist](ios/Aeon/Info.plist). Handles are kept in `UserDefaults` `push.relayHandles` ([PushNotifications.swift](ios/Aeon/Aeon/App/PushNotifications.swift)); keys are `PushKeys` in a shared Keychain group ([PushKeys.swift](ios/AeonCore/Sources/AeonPush/PushKeys.swift)).
+
+## The daemon's home
+
+- `Store::open`: `--home` / `AEON_HOME`, else `dirs::config_dir()/aeond`: `~/Library/Application Support/aeond` on macOS, `$XDG_CONFIG_HOME/aeond` or `~/.config/aeond` on Linux. Mode 0700; files are written atomically, 0600. It also takes over a sibling `cc-remoted` folder (`move_old_home`). [daemon/src/store.rs](daemon/src/store.rs).
+- `secret.key`: the endpoint's Ed25519 key in hex; its public half is the id phones know the machine by. Losing it unpairs every phone.
+- `devices.json`: paired phones (`id`, `name`, `paired_at_ms`, `push`). `pairing.json`: the one pending token. `aeond devices`, `aeond revoke <name|id prefix>`, `aeond id`.
+- `daemon.lock`: one daemon per home; a second exits with code 75.
+- `bridge.sock`: the mod's socket, removed on exit. `status.json`: the menu bar app's snapshot.
+- `uploads/`: phones' files, one folder each, pruned after 7 days; the only folder `image {kind: upload}` reads.
+- `commands.json`: each folder's last slash-command list (64 folders). `models.json`: the last model list, with `FORMAT` (an older format is asked again) and a 6 h freshness.
+- `claude-remotes.json`: each Claude project's last known git remote, for disks not mounted.
+- `name`: the display name, written by `install-linux.sh --name`; else `scutil --get ComputerName` on a Mac, else the host name.
+- `AuthKey_<key id>.p8`: the optional APNs key. Never read it.
+- Logs: `~/Library/Logs/aeond.log` (menu bar app); `journalctl -u aeond` on Linux.
+
+## What the daemon reads from Claude Code
+
+- Transcripts: `~/.claude/projects/<folder>/<session>.jsonl` (or `$CLAUDE_CONFIG_DIR/projects`, or `serve --projects-dir`). Session ids are hex and `-` only, ≤ 64 chars (`is_valid_session_id`). [daemon/src/sessions.rs](daemon/src/sessions.rs), [daemon/src/index.rs](daemon/src/index.rs) (summaries, line offsets, `last_error`, last `api-request-shape`), [daemon/src/changes.rs](daemon/src/changes.rs) (file events).
+- Lines go out "light" ([daemon/src/light.rs](daemon/src/light.rs)): image bytes dropped (`omitted_bytes`, `width`, `height` kept), thinking signatures dropped, edit results as hunks, texts cut at 24 KiB, undrawn records as their type alone; line numbers keep counting.
+- `context_base`: `api-request-shape` characters / 2.8 ([daemon/src/shape.rs](daemon/src/shape.rs)).
+- Pins: the desktop app's `claude-code-sessions/<account>/<org>/local_<id>.json` (`isStarred`, `cliSessionId`) and `pinnedOrder` in `claude_desktop_config.json`, read only ([daemon/src/sidebar.rs](daemon/src/sidebar.rs)).
+- Limits: `rate_limit_event` (`rate_limit_info.unifiedWindows`) from runs and `/v1/limits` from the mod ([daemon/src/limits.rs](daemon/src/limits.rs)).
+- Models: the `initialize` answer of a probe Claude (no message, `--no-session-persistence`, `disableAllHooks`), then `set_model` / `get_settings` per model for `applied.effort`. Commands: the mod's `$.command.list()` and runs' `initialize` / `commands_changed`, minus `MAC_ONLY`.
+- Claude Sync: only `projects/<key>/memory/<file>`, `skills/<name>/…` (not `synced`) and top-level `settings.json` keys (without `enabledPlugins`, `extraKnownMarketplaces`); mods through `claude plugin marketplace add` / `install`. Linux also looks for clones in `~`, `/srv`, `/opt`, `/home`; a Mac doesn't.
+
+## Invariants before changing code
+
+- Toward Claude: never call Anthropic's API; never touch sign-in data (Keychain, `~/.claude/.credentials.json`, tokens); never bundle `claude`; no turn starts without a person. No "Claude" or Anthropic mark in names, icons or bundle ids. See "How Aeon treats Claude" in [README.md](README.md).
+- Subscription limits come only from Claude Code's own events (`rate_limit_event`, the mod's usage), never from token counts or unofficial APIs.
+- `total_cost_usd` in `result` is the whole session's price at API rates, not a turn's. A turn's footprint is `limitShare` in [TurnSummary.swift](ios/Aeon/Aeon/Session/TurnSummary.swift); dollars only for accounts without limits.
+- Never run the real `claude` to test: use [scripts/fake-claude.py](scripts/fake-claude.py). Don't press Stop or write into others' sessions in the simulator: it is connected to a real Mac.
+- Image numbering is shared: `nth` in [daemon/src/images.rs](daemon/src/images.rs) and [TranscriptParser.swift](ios/Aeon/Aeon/Session/TranscriptParser.swift) count images in the message's blocks in order (or `attachment.prompt`), a `tool_result`'s own blocks in its place. Change one, change both.
+- If the daemon starts giving lines differently, raise `linesFormat` in [LocalStore.swift](ios/Aeon/Aeon/Shared/LocalStore.swift): the phone's SQLite cache is dropped once. `sessionsFormat` in [AppModel.swift](ios/Aeon/Aeon/App/AppModel.swift) makes the app refetch its kept session list from each Mac once.
+- Don't change `DEVELOPMENT_TEAM`, `AEON_BUNDLE_ID`, `PRODUCT_BUNDLE_IDENTIFIER`, `CODE_SIGN_ENTITLEMENTS` in [Signing.xcconfig](ios/Aeon/Signing.xcconfig); own signing goes in `Signing.local.xcconfig` ([sample](ios/Aeon/Signing.local.example.xcconfig)).
+- Every interface text needs its Russian (the `style` skill). After a `Cargo.lock` change run `scripts/licenses.py` ([Licenses.json](ios/Aeon/Aeon/Settings/Licenses.json)). New crates: `license = "MIT OR Apache-2.0"`; no GPL dependencies.
+- A new `ForeskoChatSDK` call needs its twin in the open chat ([ios/AeonChat/Sources/AeonChat/Open](ios/AeonChat/Sources/AeonChat/Open/ChatView.swift)).
+- Chat rows: stable ids (`line.number`); everything that changes a row's height goes into its `Hashable` value.
+
+## Quick start
+
+```sh
+cargo test --workspace                   # all Rust; runs and models are tested against scripts/fake-claude.py
+cargo clippy --workspace --all-targets   # no warnings; cargo fmt is not used
+cargo test -p aeon-proto                 # protocol shapes
+cargo test -p aeon-push                  # the relay
+tsc -p plugin                            # the mod's types
+scripts/licenses.py --check              # Licenses.json against Cargo.lock
+
+# A daemon with the stand-in, in a home of its own (not the real one):
+cargo build --release
+mkdir -p /tmp/aeon-dev/projects
+AEON_HOME=/tmp/aeon-dev FAKE_PROJECTS_DIR=/tmp/aeon-dev/projects \
+  ./target/release/aeond serve --no-mdns --claude-bin scripts/fake-claude.py --projects-dir /tmp/aeon-dev/projects
+AEON_HOME=/tmp/aeon-dev ./target/release/aeond pair --uri-only
+./target/release/aeon --home /tmp/aeon-cli pair 'aeon://pair?id=…&token=…'
+./target/release/aeon --home /tmp/aeon-cli run "hello" --cwd /tmp --auto allow
+./target/release/aeon --home /tmp/aeon-cli run "background 5" --cwd /tmp   # leaves work in the background
+```
+
+- `fake-claude.py` asks to run a Bash command on every message and reports the answer. `FAKE_PROJECTS_DIR` makes it write a transcript; `FAKE_CLAUDE_LOG` and `FAKE_CLAUDE_DELAY` log and slow it.
+- Swift needs a Mac: `scripts/build-ios-core.sh`, then the `AeonCore-Package` tests with `-testLanguage en`, then the `Aeon` scheme. Without a Mac: `gh workflow run iOS --ref <branch>` ([.github/workflows/ios.yml](.github/workflows/ios.yml)).
+- The menu bar app: `scripts/build-app.sh` → `dist/Aeon.app`. A Linux server: `scripts/install-linux.sh --name <name> [--with-mod]` → systemd `aeond` with `--no-mdns`.
+- The mod: `claude plugin marketplace add <repo>`, `claude plugin install aeon@aeon`; it loads from `plugin/` in sessions started after.
+
+## Procedures
+
+- [check](.agents/skills/check/SKILL.md): what to run before saying "done". [commit](.agents/skills/commit/SKILL.md): Conventional Commits and scopes. [pr](.agents/skills/pr/SKILL.md). [style](.agents/skills/style/SKILL.md): code, comments, where Russian goes. [prose](.agents/skills/prose/SKILL.md): docs. [release](.agents/skills/release/SKILL.md): the owner's Mac, the server, the relay, TestFlight.

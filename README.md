@@ -276,7 +276,8 @@ How it differs from a Mac:
 - "Nobody uses it" means the terminals: nobody typed in any of them (`/dev/pts`, as `w` reads it)
   for two minutes, or there are none. Then, as on a Mac, decisions are held for the phone and go
   as pushes.
-- Pushes need the same APNs key: put `AuthKey_<key id>.p8` in `~/.config/aeond/`.
+- Pushes go as from a Mac: through the push relay for the App Store app, or straight to APNs for
+  a build of your own, with its key `AuthKey_<key id>.p8` in `~/.config/aeond/`.
 - Sessions open in a terminal on the server (tmux, SSH) are driven through the mod, as on a Mac:
   `scripts/install-linux.sh --with-mod` installs it into the server's Claude Code.
 - There are no pinned sessions and no desktop window: those are part of the Claude desktop app.
@@ -318,8 +319,8 @@ own phone (the API and formats are in `proto/src/push.rs`):
   the phone opens the ciphertext and puts the real words in their place. So nobody can send
   arbitrary words through the relay.
 - Limits: per phone (30 pushes in a row, then one every 10 s), per Mac, per address and for the
-  whole relay. A token APNs called unknown isn't pushed to again until the phone registers it
-  anew.
+  whole relay. A token APNs called unknown isn't pushed to again for a week, or until the phone
+  registers it anew.
 - A phone that unpairs a Mac revokes its handle, and every handle made before it for that Mac and
   that phone stops working. Unrevoked, a handle lasts 180 days.
 
@@ -369,7 +370,8 @@ its bundle id.
 
 One iroh connection, a bidirectional stream of its own for every request, NDJSON on the stream.
 The client writes a `Request`, the daemon answers with `Response` frames. The types are in
-[proto/src/lib.rs](proto/src/lib.rs).
+[proto/src/lib.rs](proto/src/lib.rs). The main requests are below; every request, field and frame
+is in [llms.txt](llms.txt).
 
 | Request | Response |
 |---|---|
@@ -394,11 +396,12 @@ fields such as `toolUseResult` are dropped; line numbers are kept. The files on 
 change. The daemon remembers each transcript's summary and line offsets and reads only what was
 appended, so the list and opening a session don't depend on the files' size.
 
-For a session open on the Mac, `subscribe` also sends `desktop_state {open, busy, surface,
-compacts?, settings?}` (`settings`: `mode`, `model`, `effort`, `override_model`, `override_effort`,
-`sets_mode`, as the mod read them), `desktop_refused {error}` (the mod couldn't change the mode or
-model), `permission_request` and `permission_resolved {request_id}`, and `list_sessions` the field
-`desktop {surface, busy, …}`. The daemon refuses `run` in such a session.
+`subscribe` also sends `desktop_state {open, busy, surface, compacts?, settings?}`: `open` is false
+for a session open nowhere, and `settings` (`mode`, `model`, `effort`, `override_model`,
+`override_effort`, `sets_mode`) are as the mod read them. It also sends `desktop_refused {error}`
+(the mod couldn't change the mode or model), `permission_request` and
+`permission_resolved {request_id}`, and `list_sessions` gives the field
+`desktop {surface, busy, …}`. The daemon refuses `run` in a session open on the Mac.
 
 During a `run` the client sends `permission_decision`, `message` (the next message) or `interrupt`
 on the same stream. When the client closes its side of the stream, Claude finishes the turn under
@@ -469,8 +472,9 @@ without a person) are not taken into the project, even if they work. Forks answe
 
 ## Contributing
 
-Pull requests are welcome. Before sending one: `cargo test --workspace` and
-`cargo clippy --workspace --all-targets`; how it all works and what is easy to break is in
+Pull requests are welcome. Before sending one: `cargo fmt --all`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (CI runs them
+on the pull request); how it all works and what is easy to break is in
 [AGENTS.md](AGENTS.md), and what to check for each part is in
 [`.agents/skills/check`](.agents/skills/check/SKILL.md). Commit messages and pull request titles
 follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(daemon): ...`, with the

@@ -6,7 +6,8 @@ instead of starting a second Claude in the same session.
 
 What it does in each interactive session:
 
-- tells the daemon, about once a second, that the session is open and whether a turn is running;
+- keeps a request open to the daemon (each held up to 25 s), telling it that the session is open
+  and whether a turn is running, and takes the phone's commands from the answers;
 - submits messages sent from the phone, as if typed in the session, and stops a turn on request;
 - while the phone has the session open, sends permission prompts to the phone and applies its
   answer; the phone can also hand a prompt back, and then the session shows its usual dialog.
