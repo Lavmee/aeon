@@ -33,5 +33,7 @@ Short, with no template:
 
 ## CI
 
-Pull requests don't start the iOS workflow: it runs on the owner's Mac, and the owner starts it
-after reading the change. Run the Rust and mod checks yourself, and give their results in Testing.
+A pull request starts the `CI` workflow (Rust, dependencies, the push relay's image) when it
+touches the Rust build, and the `Docs` workflow always: both run on GitHub's runners. It doesn't
+start the iOS workflow: that runs on the owner's Mac, and the owner starts it after reading the
+change. Run the mod's checks yourself and give their results in Testing.

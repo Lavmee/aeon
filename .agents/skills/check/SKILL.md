@@ -11,12 +11,19 @@ couldn't run.
 ## Rust: proto, daemon, cli, apns, push-relay, mobile
 
 ```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo clippy --workspace --all-targets
+RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps
+cargo deny --locked check          # after a change to Cargo.toml, Cargo.lock or deny.toml
+scripts/check-linux.sh             # on a Mac, after a change to code under cfg(target_os = "linux")
 ```
 
-- Clippy has no warnings; keep it that way. `cargo fmt` isn't used: the code isn't in its format,
-  and a run would rewrite every file.
+- The Rust version is the one `rust-toolchain.toml` pins; rustup fetches it by itself. cargo-deny
+  is the version CI takes: `cargo install --locked cargo-deny@0.20.2`.
+- The workspace denies `unsafe` and `foo/mod.rs` (`[workspace.lints]` in `Cargo.toml`), and broken
+  links in doc comments.
+- `scripts/check-linux.sh` runs `cargo check` in the push relay's build image, in Docker.
 - The daemon and the protocol are tested against `scripts/fake-claude.py`, never the real Claude:
   it would spend the owner's limits and write into their sessions. The message
   "background [seconds]" makes the stand-in leave work in the background.
@@ -24,9 +31,14 @@ cargo clippy --workspace --all-targets
   fields are optional: check that the other side, at its old version, still reads the new frames.
 - After a change to `Cargo.lock`, run `scripts/licenses.py`: it writes the app's Licenses screen
   (`ios/Aeon/Aeon/Settings/Licenses.json`) again; CI runs `scripts/licenses.py --check`. A new
-  dependency must be under a license compatible with both MIT and Apache-2.0.
+  dependency must be under a license compatible with both MIT and Apache-2.0: `deny.toml` lists
+  them, and a weak copyleft (MPL-2.0) goes in its exceptions crate by crate, after a look.
 - The push relay: `cargo test -p aeon-push`. After a change to its `Dockerfile`, run
   `docker build -f push-relay/Dockerfile .` from the repository's root.
+
+Without a Mac, the `CI` workflow (`.github/workflows/ci.yml`) runs all of the above but
+`check-linux.sh` on GitHub's Linux runners, on a pull request and on a push to `main` that touches
+the Rust build. It also builds the push relay's image, and checks the advisories every day.
 
 ## The mod: plugin/
 
@@ -89,5 +101,13 @@ Pull requests don't start it: the runner is the owner's Mac.
 
 ## Docs
 
-After a change to README, AGENTS or a skill, check that the paths, commands and names it gives
-still exist. `git grep` the ones you renamed or removed.
+```sh
+scripts/check-links.py
+```
+
+- It checks the relative links and anchors in every tracked `*.md` and `llms.txt`; the `Docs`
+  workflow runs it on every pull request and push to `main`.
+- Paths, commands and names in backticks aren't links: after renaming or removing one, `git grep`
+  the docs for it.
+- A change to the protocol, the mod's bridge, the push relay's API or the daemon's files changes
+  `llms.txt` too.

@@ -86,6 +86,16 @@ starting.
   `Signing.local.xcconfig` before archiving. It also checks that ForeskoChatSDK went into the
   build.
 
+## Rust and dependencies
+
+- The Rust version is `rust-toolchain.toml`, and the push relay's build image names the same one
+  (`FROM rust:<version>-slim-trixie` in `push-relay/Dockerfile`). Raise both in one change, with
+  clippy and the tests passing on the new version; `scripts/build-ios-core.sh` adds the iOS
+  targets to it by itself.
+- Dependabot opens weekly pull requests for crates, actions and the relay's base image. A crate
+  update that reaches the iOS core needs `scripts/licenses.py` run on its branch, or CI and the iOS
+  workflow fail on `Licenses.json`; a new license fails `cargo deny` until `deny.toml` takes it.
+
 ## The Mac runner
 
 - `scripts/setup-mac-runner.sh` installs the GitHub Actions runner on the owner's Mac as a login

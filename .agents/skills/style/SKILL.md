@@ -19,14 +19,19 @@ description: Always use this skill before writing or editing code (Rust, Swift, 
 
 ## Rust
 
-- A module with submodules is `foo.rs` next to `foo/`, never `foo/mod.rs`.
-- No `unsafe`.
+- rustfmt formats it (`rustfmt.toml`: 120 columns, short items on one line). It doesn't wrap
+  comments: wrap them at 100.
+- Clippy has no warnings: CI denies them.
+- A module with submodules is `foo.rs` next to `foo/`, never `foo/mod.rs`, and there is no
+  `unsafe`: `[workspace.lints]` in `Cargo.toml` denies both. A new crate takes them with
+  `[lints] workspace = true`.
 - Logs (`tracing`) are for the owner reading `aeond.log`. What reaches the phone is said plainly,
   as the interface would say it.
 
 ## The protocol
 
 - It lives in three places, and new fields are optional (AGENTS.md, "What it is made of").
+  `llms.txt` lists every request and frame: a change to them changes it too.
 - An old daemon closes the stream on a request it doesn't know. The phone takes that as
   `RemoteError.outdated` ("Update Aeon on the Mac or aeond on the server"): send a new request
   through the helpers in `RemoteHost` that already do so.

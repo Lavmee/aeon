@@ -14,6 +14,9 @@ description: Always use this skill before writing or editing Markdown docs (READ
   do, and what is easy to break: how Claude, the desktop app and the phone behave, and why the
   code is as it is. It is loaded into every session, so it keeps only what an agent needs before
   touching the code.
+- `llms.txt` is the dense reference for a model's context: the parts and how they talk, every
+  request and frame of `aeon/0`, the mod's bridge, the push relay's API and formats, the daemon's
+  files, the invariants. It changes with any of them.
 - `.agents/skills/` holds procedures an agent follows at a given moment, loaded only then. A
   procedure that grows in AGENTS.md moves into a skill, and AGENTS.md lists the skills.
 - Comments in code say why the code is as it is (the `style` skill).
@@ -28,7 +31,7 @@ description: Always use this skill before writing or editing Markdown docs (READ
 - The current state, not its history: no "now X, before Y". The one piece of history AGENTS.md
   keeps is the rename from cc-remote, because the code still handles the old names.
 - Don't repeat what another file says: give the gist and link to it.
-- Every path, command and name in a doc exists. After renaming or removing one, `git grep` the
-  docs for it.
+- Every path, command and name in a doc exists. Links are checked by `scripts/check-links.py`;
+  after renaming or removing a name in backticks, `git grep` the docs for it.
 - No secrets: no keys or tokens, and nothing read from them. The owner's hosts and paths are fine;
   AGENTS.md and the `release` skill already name them.
