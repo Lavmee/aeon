@@ -417,6 +417,8 @@ way and exits.
 - Only ciphertext goes through the push relay, and the relay takes requests only from the Mac a
   handle was made for (see "Push relay").
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Limitations
 
 - Without the mod (or in a session Claude on the Mac doesn't hold open now) the phone continues it

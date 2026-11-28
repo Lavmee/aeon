@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Corner radii of the Arcue design.
+/// Corner radii of the design: cards, grouped lists, message bubbles, tiles.
 enum Radius {
     /// Large cards and bottom panels.
     static let card: CGFloat = 28

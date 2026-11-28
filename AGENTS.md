@@ -323,8 +323,8 @@ looked for: walking the home folder would ask for access to Documents.
   One's own message is `.custom(...)` with a `Hashable` value, and its height is measured once per
   value. Everything that changes a row's height must be in that value. The SDK has no room under the
   last row: Claude's live state is the last message (`LiveStatus`).
-- The mockups are in the Claude Design artifact "CC Remote" (it is still called that), page
-  "Редизайн" (https://claude.ai/code/artifact/867bf919-ed13-42c0-b548-19c7ee8de14b). The colors are
+- The mockups are in the owner's Claude Design artifact "CC Remote" (it is still called that; it
+  isn't public), page "Редизайн" (https://claude.ai/code/artifact/867bf919-ed13-42c0-b548-19c7ee8de14b). The colors are
   in `Design/Palette.swift`, their names those of the mockup's CSS variables (`--ink2` →
   `inkSecondary`, `--surfaceHi` → `surfaceRaised`).
 - iOS 26 pitfalls:
