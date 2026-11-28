@@ -93,6 +93,49 @@ fn thought(msg: &Value) -> Option<Value> {
     Some(json!({ "type": "stream_event", "event": event }))
 }
 
+/// The kinds of Claude's messages since its last `result`, for the log line of the next one: a
+/// `result` with no `assistant` before it ended no turn of Claude's.
+#[derive(Default)]
+struct Trail(Vec<(String, usize)>);
+
+impl Trail {
+    fn note(&mut self, msg: &Value) {
+        let kind = match msg.get("type").and_then(Value::as_str) {
+            // Thousands in a long turn, and they only repeat the messages.
+            Some("stream_event") => return,
+            Some(kind) => match msg.get("subtype").and_then(Value::as_str) {
+                Some(subtype) => format!("{kind}:{subtype}"),
+                None => kind.to_string(),
+            },
+            None => "?".to_string(),
+        };
+        match self.0.last_mut() {
+            Some((last, count)) if *last == kind => *count += 1,
+            _ => self.0.push((kind, 1)),
+        }
+    }
+
+    /// `system:init user assistant×3 user`, and a fresh trail for the next turn.
+    fn take(&mut self) -> String {
+        let kinds = std::mem::take(&mut self.0).into_iter().map(|(kind, count)| match count {
+            1 => kind,
+            count => format!("{kind}×{count}"),
+        });
+        kinds.collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// A `result` as the log keeps it: without Claude's last words and the token counts.
+fn turn_end(result: &Value) -> String {
+    let mut result = result.clone();
+    if let Some(fields) = result.as_object_mut() {
+        for noise in ["type", "result", "usage", "modelUsage", "session_id", "uuid"] {
+            fields.remove(noise);
+        }
+    }
+    result.to_string()
+}
+
 pub fn validate_model(model: &str) -> Result<()> {
     if model.is_empty() || model.len() > 80 || !model.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]:".contains(c))
     {
@@ -272,6 +315,7 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
         json!({"type":"control_request","request_id": bridge.req_id(),"request":{"subtype":"initialize","hooks":null}});
     bridge.write(&initialize).await;
     bridge.write(&user_message(&spec.prompt)).await;
+    let mut trail = Trail::default();
 
     loop {
         // Without a client, what waits for one stops waiting in time: Claude's requests, and its
@@ -286,6 +330,11 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
                     Err(e) => { tracing::warn!("unreadable CLI output: {e:#}"); continue; }
                 };
                 let ends_turn = msg.get("type").and_then(Value::as_str) == Some("result");
+                if ends_turn {
+                    tracing::info!(session = %spec.session_id, before = %trail.take(), result = %turn_end(&msg), "turn ended");
+                } else {
+                    trail.note(&msg);
+                }
                 if !bridge.in_turn && matches!(msg.get("type").and_then(Value::as_str), Some("assistant" | "user" | "stream_event")) {
                     // A turn of Claude's own: its work in the background has ended.
                     bridge.in_turn = true;
@@ -937,5 +986,29 @@ mod tests {
         for other in [text, signature, stop, agent] {
             assert_eq!(thought(&other), None, "{other}");
         }
+    }
+
+    /// The log shows what came before each `result` and its fields, never Claude's words: a turn
+    /// that is no turn tells itself there.
+    #[test]
+    fn a_turns_end_is_logged_with_what_came_before_it() {
+        let mut trail = Trail::default();
+        let messages = [
+            json!({"type":"system","subtype":"init"}),
+            json!({"type":"user","message":{"content":"<task-notification>"}}),
+            json!({"type":"stream_event","event":{"type":"message_start"}}),
+            json!({"type":"assistant","message":{"content":[]}}),
+            json!({"type":"assistant","message":{"content":[]}}),
+        ];
+        for message in &messages {
+            trail.note(message);
+        }
+        assert_eq!(trail.take(), "system:init user assistant×2");
+        assert_eq!(trail.take(), "");
+
+        let result = json!({"type":"result","subtype":"success","is_error":false,"num_turns":0,"duration_ms":4,
+            "result":"Сборка прошла","usage":{"input_tokens":3},"session_id":"s","uuid":"u"});
+        let logged: Value = serde_json::from_str(&turn_end(&result)).unwrap();
+        assert_eq!(logged, json!({"subtype":"success","is_error":false,"num_turns":0,"duration_ms":4}));
     }
 }
