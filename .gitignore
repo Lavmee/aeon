@@ -13,3 +13,6 @@ xcuserdata/
 /plugin/.claude-plugin/types/
 # Node tooling, if any
 node_modules/
+
+# A build of your own: its signing (see ios/Aeon/Signing.local.example.xcconfig)
+/ios/Aeon/Signing.local.xcconfig

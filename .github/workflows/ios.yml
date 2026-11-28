@@ -58,6 +58,34 @@ jobs:
           xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
           -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" test
 
+      # Signing comes from Signing.xcconfig (the owner's team, bundle id and push entitlement, as the
+      # TestFlight archive takes them), and a Signing.local.xcconfig of one's own overrides it. The
+      # simulator build below signs nothing, so this is where both are seen to hold.
+      - name: Signing settings
+        working-directory: ios/Aeon
+        run: |
+          settings() {
+            xcodebuild -project Aeon.xcodeproj -scheme Aeon -configuration Release -derivedDataPath "$DERIVED/app" \
+              -showBuildSettings 2>/dev/null > "$RUNNER_TEMP/settings.txt"
+          }
+          value() { sed -nE "s/^ *$1 = ?(.*)$/\1/p" "$RUNNER_TEMP/settings.txt" | head -1; }
+          expect() {
+            [ "$(value "$1")" = "$2" ] || { echo "::error::$3: $1 is '$(value "$1")', not '$2'"; exit 1; }
+          }
+          settings
+          expect DEVELOPMENT_TEAM 3LDR4J8L74 owner
+          expect PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon owner
+          expect CODE_SIGN_ENTITLEMENTS Aeon.entitlements owner
+          # The runner keeps its checkout between runs, and TestFlight archives from it: the copy goes
+          # whatever happens.
+          trap 'rm -f Signing.local.xcconfig' EXIT
+          printf '%s\n' 'DEVELOPMENT_TEAM = ABCDE12345' 'PRODUCT_BUNDLE_IDENTIFIER = com.example.aeon' 'CODE_SIGN_ENTITLEMENTS =' > Signing.local.xcconfig
+          settings
+          expect DEVELOPMENT_TEAM ABCDE12345 local
+          expect PRODUCT_BUNDLE_IDENTIFIER com.example.aeon local
+          expect CODE_SIGN_ENTITLEMENTS '' local
+          echo "Signing.xcconfig and its local override both hold"
+
       - name: App
         working-directory: ios/Aeon
         run: >-

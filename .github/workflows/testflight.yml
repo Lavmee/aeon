@@ -46,6 +46,9 @@ jobs:
 
       - name: Archive
         run: |
+          # The owner's signing only: a Signing.local.xcconfig left in the runner's checkout would
+          # sign for someone else.
+          rm -f ios/Aeon/Signing.local.xcconfig
           rm -rf "$ARCHIVE"
           xcodebuild -quiet -project ios/Aeon/Aeon.xcodeproj -scheme Aeon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \

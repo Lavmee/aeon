@@ -78,8 +78,12 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
 
 ## Чего не делать
 
-- Не меняйте `DEVELOPMENT_TEAM` и `PRODUCT_BUNDLE_IDENTIFIER` в `project.pbxproj`: это
-  подпись владельца, а bundle id — ещё и сопряжения, кэш и пуши на телефоне.
+- Не меняйте `DEVELOPMENT_TEAM`, `PRODUCT_BUNDLE_IDENTIFIER` и `CODE_SIGN_ENTITLEMENTS` в
+  `ios/Aeon/Signing.xcconfig` и не возвращайте их в `project.pbxproj` (настройки цели перекрыли бы
+  xcconfig): это подпись владельца, а bundle id — ещё и сопряжения, кэш и пуши на телефоне. Своя
+  подпись — в `Signing.local.xcconfig` (в `.gitignore`, образец — `Signing.local.example.xcconfig`).
+  Шаг «Signing settings» в workflow iOS проверяет и то и другое; раннер не чистит папку между
+  запусками, поэтому TestFlight перед архивом удаляет `Signing.local.xcconfig`.
 - Не запускайте настоящий Claude ради проверки: это тратит лимиты владельца и пишет в его
   сессии. Для протокола и демона есть `scripts/fake-claude.py`.
 - Не нажимайте «Стоп» и не пишите в чужие сессии в симуляторе: приложение там подключено к

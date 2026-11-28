@@ -1,0 +1,10 @@
+// How the app is signed: the owner's team and bundle id, with push notifications. The bundle id
+// is also what the phone's pairings, cache and push token belong to: don't change it here.
+//
+// To build the app for yourself, copy Signing.local.example.xcconfig to Signing.local.xcconfig
+// (git ignores it) and put your own team and bundle id there: it overrides these.
+DEVELOPMENT_TEAM = 3LDR4J8L74
+PRODUCT_BUNDLE_IDENTIFIER = tech.annexflow.aeon
+CODE_SIGN_ENTITLEMENTS = Aeon.entitlements
+
+#include? "Signing.local.xcconfig"

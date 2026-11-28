@@ -1,0 +1,11 @@
+// Your own signing, for a build of your own: copy this file to Signing.local.xcconfig next to it.
+// Git ignores that copy, and its settings override Signing.xcconfig.
+
+// Your team's id: Xcode › Settings › Accounts, or developer.apple.com › Membership.
+DEVELOPMENT_TEAM = YOURTEAMID
+// Any bundle id of yours; the app's Keychain, pairings and pushes are its own.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.aeon
+
+// A free Apple account (Personal Team) can't sign an app that takes push notifications: sign it
+// without them. With a paid membership leave this out, and the Mac pushes with your APNs key.
+// CODE_SIGN_ENTITLEMENTS =
