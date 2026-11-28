@@ -1,0 +1,109 @@
+# The Rust workspace on Linux: format, clippy, tests, docs, the dependencies' licenses and
+# advisories, and the push relay's image. GitHub's own runners, so it may run on pull requests;
+# Swift is checked by the iOS workflow on the owner's Mac.
+#
+# - The compiler and its components come from rust-toolchain.toml; cargo runs with `--locked`.
+# - Actions are pinned by commit, the version in a comment; Dependabot (.github/dependabot.yml)
+#   raises them.
+# - Only changes that can affect the Rust build start it; the docs' links are docs.yml's.
+name: CI
+
+on:
+  # Branches are checked through their pull request: one run per change, not two.
+  push:
+    branches: [main]
+    paths:
+      - "**.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "deny.toml"
+      - "push-relay/Dockerfile"
+      - ".dockerignore"
+      - "scripts/fake-claude.py"
+      - "scripts/licenses.py"
+      - "scripts/license-texts/**"
+      - "ios/Aeon/Aeon/Settings/Licenses.json"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "**.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "deny.toml"
+      - "push-relay/Dockerfile"
+      - ".dockerignore"
+      - "scripts/fake-claude.py"
+      - "scripts/licenses.py"
+      - "scripts/license-texts/**"
+      - "ios/Aeon/Aeon/Settings/Licenses.json"
+      - ".github/workflows/ci.yml"
+  schedule:
+    # Only the advisories: new ones appear without any change here.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The daemon's tests run scripts/fake-claude.py in place of Claude: python3 is on the runner.
+      - run: cargo test --workspace --locked
+      - run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+
+  dependencies:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny@0.20.2
+          fallback: none
+      - name: Advisories
+        run: cargo deny --locked check advisories
+      # Licenses, bans and sources by deny.toml; the app's Licenses screen against Cargo.lock.
+      - name: Licenses, bans, sources
+        if: github.event_name != 'schedule'
+        run: |
+          cargo deny --locked check licenses bans sources
+          python3 scripts/licenses.py --check
+
+  relay-image:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f push-relay/Dockerfile --tag aeon-push:ci .
