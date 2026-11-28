@@ -137,8 +137,8 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
 - The service is niced, with low CPU and I/O weights and `MemoryMax=2200M` (a drop-in,
   `limits.conf`), so that a build yields to the push relay and `aeond` on the same small server.
 - The runner is in the docker group for the relay's image, which is as much as root on the server:
-  the workflows skip pull requests from forks. Before the repository goes public, keep it so, and
-  require approval for outside contributors' runs (Settings › Actions › General).
+  the workflows skip pull requests from forks. Keep it so; once the repository is public, its runs
+  for outside contributors also wait for approval (see "Going public").
 
 ### The Mac runner
 
@@ -150,3 +150,32 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
   (`/Volumes/LVM/Xcode`) that the login agent can't write to. The workflows give `xcodebuild`
   places of their own: `-derivedDataPath`, `-IDECustomCompilationCacheLocation=…` and
   `-archivePath`.
+
+## Going public
+
+GitHub takes these settings only for a public repository (a private one answers 403 or 422), so
+they come right after the switch, in this order:
+
+```sh
+R=repos/Lavmee/aeon
+# Workflows of any outside contributor's pull request wait for the owner's approval.
+gh api -X PUT $R/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+# Vulnerabilities are reported privately (SECURITY.md sends people there).
+gh api -X PUT $R/private-vulnerability-reporting
+# Pushed secrets are found, and a push with one is stopped.
+gh api -X PATCH $R --input - <<'JSON'
+{"security_and_analysis": {"secret_scanning": {"status": "enabled"},
+ "secret_scanning_push_protection": {"status": "enabled"}}}
+JSON
+# main is never force-pushed or deleted; the owner still pushes to it directly.
+gh api -X PUT $R/branches/main/protection --input - <<'JSON'
+{"required_status_checks": null, "enforce_admins": false, "required_pull_request_reviews": null,
+ "restrictions": null, "allow_force_pushes": false, "allow_deletions": false}
+JSON
+gh repo edit Lavmee/aeon --homepage https://aeon.annexflow.tech \
+  --description "Your Claude Code sessions on your iPhone: the Mac or Linux server runs them, the phone drives them" \
+  --add-topic claude-code --add-topic ios --add-topic iroh --add-topic rust --add-topic swiftui
+```
+
+The logs of Actions runs become public too: they show paths on the owner's Mac. Delete old runs
+first if that matters (`gh api -X DELETE $R/actions/runs/<id>`).
