@@ -392,8 +392,9 @@ Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
     texts), keys being the English literals with `%@`/`%lld` for what is interpolated; a `String`
     value goes through `String(localized:)`, and counts are plural variations, not glued words. The
     keys `push.decision`, `push.finished`, `push.test` are the push relay's placeholder words (its
-    `loc-key`), used by name. The "Translations" step of the iOS workflow exports the app's strings
-    with Xcode and fails on any without Russian (`scripts/check-translations.py`);
+    `loc-key`), used by name. The "Translations" step of the iOS workflow reads the strings the
+    compiler extracted in both builds (`.stringsdata` in DerivedData) and fails on any without
+    Russian in its catalog (`scripts/check-translations.py`);
   - `AeonCore` and `AeonChat`: their own catalogs in `Sources/*/Resources`, with
     `String(localized:bundle: .module)`;
   - the menu bar app: `mac/Resources/ru.lproj/Localizable.strings` (SwiftPM builds it, and
