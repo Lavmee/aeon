@@ -138,9 +138,9 @@ jobs:
             echo "::error::the open build links ForeskoChatSDK"; exit 1
           fi
 
-      # Every text of the app has its Russian: the compiler wrote the strings each file looks up into
-      # the two builds' DerivedData, and each must be in its String Catalog (the app's, AeonCore's,
-      # AeonChat's) with Russian.
+      # Every text of the app is in every language of the project's knownRegions: the compiler wrote
+      # the strings each file looks up into the two builds' DerivedData, and each must be in its
+      # String Catalog (the app's, AeonCore's, AeonChat's) in all of them.
       - name: Translations
         run: python3 scripts/check-translations.py "$DERIVED/app" "$DERIVED/app-open"
 

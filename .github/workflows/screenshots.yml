@@ -1,0 +1,82 @@
+# Screenshots of the app in the languages it speaks, for looking at the translations' layout
+# (right to left in Arabic, the length of German) without a Mac at hand. On the owner's Mac, in a
+# simulator made for the run and deleted after it, so that nobody's pairing or sessions show: the
+# app opens on its first screen. Started by hand: `gh workflow run Screenshots`, then
+# `gh run download <id>` for the pictures, kept three days.
+name: Screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      languages:
+        description: The languages, as the app names them, separated by spaces
+        default: "en ar de fr ja ru zh-Hans"
+
+concurrency:
+  group: screenshots
+  cancel-in-progress: true
+
+jobs:
+  shoot:
+    runs-on: [self-hosted, macOS, aeon-ios]
+    timeout-minutes: 45
+    env:
+      DERIVED: ${{ github.workspace }}/../DerivedData
+      LANGUAGES: ${{ inputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
+
+      - name: Simulator
+        run: |
+          runtime=$(xcrun simctl list runtimes available -j | python3 -c '
+          import json, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
+          print(max(runtimes, key=lambda r: [int(n) for n in r["version"].split(".")])["identifier"] if runtimes else "")
+          ')
+          [ -n "$runtime" ] || { echo "::error::no iOS runtime on this Mac"; exit 1; }
+          id=$(xcrun simctl create "Aeon Screenshots" "iPhone 17 Pro" "$runtime")
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" >/dev/null
+          xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularBars 4
+
+      - name: Rust core for iOS
+        run: scripts/build-ios-core.sh
+
+      # The open chat: the screens shot come before any chat, and the build needs no private package.
+      - name: App
+        working-directory: ios/Aeon
+        run: |
+          trap 'git checkout -- Aeon.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved' EXIT
+          xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "platform=iOS Simulator,id=$SIMULATOR" \
+            -derivedDataPath "$DERIVED/screenshots" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            CODE_SIGNING_ALLOWED=NO build
+          xcrun simctl install "$SIMULATOR" "$DERIVED/screenshots/Build/Products/Debug-iphonesimulator/Aeon.app"
+
+      - name: Shoot
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+            "$DERIVED/screenshots/Build/Products/Debug-iphonesimulator/Aeon.app/Info.plist")
+          for language in $LANGUAGES; do
+            locale=$(printf '%s' "$language" | tr '-' '_')
+            xcrun simctl launch --terminate-running-process "$SIMULATOR" "$bundle" \
+              -AppleLanguages "($language)" -AppleLocale "$locale" >/dev/null
+            sleep 8
+            xcrun simctl io "$SIMULATOR" screenshot "$RUNNER_TEMP/screenshots/$language.png" >/dev/null
+          done
+          ls "$RUNNER_TEMP/screenshots"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 3
+
+      - name: Delete the simulator
+        if: always()
+        run: |
+          [ -z "${SIMULATOR:-}" ] || { xcrun simctl shutdown "$SIMULATOR" || true; xcrun simctl delete "$SIMULATOR"; }
