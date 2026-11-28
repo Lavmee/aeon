@@ -51,10 +51,11 @@ scripts/build-app.sh                       # dist/Aeon.app (демон + при�
 ```
 
 Swift-ядро тестируется только на симуляторе: у xcframework нет среза для macOS, и
-`swift test` не соберётся.
+`swift test` не соберётся. В пакете две библиотеки (`AeonCore` и `AeonPush` для расширения
+уведомлений), поэтому тесты — в общей схеме `AeonCore-Package`, а не в схеме `AeonCore`.
 
 ```bash
-cd ios/AeonCore && xcodebuild -scheme AeonCore -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 

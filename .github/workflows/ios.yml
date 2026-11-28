@@ -63,7 +63,7 @@ jobs:
       - name: AeonCore tests
         working-directory: ios/AeonCore
         run: >-
-          xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
+          xcodebuild -quiet -scheme AeonCore-Package -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
           -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" test
 
       # Signing comes from Signing.xcconfig (the owner's team, bundle ids and entitlements, as the
