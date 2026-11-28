@@ -32,7 +32,7 @@ jobs:
       # its build folders on an external disk the runner can't write to.
       DERIVED: ${{ github.workspace }}/../DerivedData
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The Rust build in target/ stays: the next run builds only what changed.
           clean: false
