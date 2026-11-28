@@ -37,10 +37,10 @@ public enum ChatKeyboard {
     @MainActor public static func prewarm() {}
 }
 
-/// What the chat shows while it has no rows.
-struct ChatEmptyState {
-    let title: String
-    let message: String?
+/// What the chat shows while it has no rows: a title with a line under it, or a view of the app's.
+enum ChatEmptyState {
+    case text(title: String, message: String?)
+    case view(() -> AnyView)
 }
 
 /// The app's own rows, drawn from their values.
@@ -82,7 +82,11 @@ public extension View {
     }
 
     func chatEmptyState(title: String, message: String? = nil) -> some View {
-        environment(\.chatEmpty, ChatEmptyState(title: title, message: message))
+        environment(\.chatEmpty, .text(title: title, message: message))
+    }
+
+    func chatEmptyState<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        environment(\.chatEmpty, .view { AnyView(content()) })
     }
 
     /// Called when someone taps «Повторить» under a message that didn't go.

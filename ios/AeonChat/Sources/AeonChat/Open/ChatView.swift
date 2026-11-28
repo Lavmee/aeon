@@ -48,17 +48,22 @@ public struct ChatView<Composer: View>: View {
         }
         .overlay {
             if messages.isEmpty, let empty {
-                VStack(spacing: 6) {
-                    Text(empty.title)
-                        .font(.headline)
-                    if let message = empty.message {
-                        Text(message)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                switch empty {
+                case .text(let title, let message):
+                    VStack(spacing: 6) {
+                        Text(title)
+                            .font(.headline)
+                        if let message {
+                            Text(message)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .multilineTextAlignment(.center)
+                    .padding(32)
+                case .view(let content):
+                    content()
                 }
-                .multilineTextAlignment(.center)
-                .padding(32)
             }
         }
     }
