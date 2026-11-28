@@ -12,6 +12,9 @@ on:
       - "proto/**"
       - "Cargo.lock"
       - "scripts/build-ios-core.sh"
+      - "scripts/licenses.py"
+      - "scripts/license-texts/**"
+      - "LICENSE-*"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -51,6 +54,11 @@ jobs:
 
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
+
+      # The app's licenses screen lists the crates of the core: a Cargo.lock change needs the list
+      # written again (scripts/licenses.py), with the sources the core was just built from.
+      - name: Licenses
+        run: python3 scripts/licenses.py --check
 
       - name: AeonCore tests
         working-directory: ios/AeonCore

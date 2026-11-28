@@ -2,7 +2,7 @@ import AeonCore
 import SwiftUI
 
 /// The app's settings, as iOS shows its own: the Macs this iPhone is paired with, notifications,
-/// the subscription's limits, this iPhone, and the version.
+/// the subscription's limits, this iPhone, the licenses and the version.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -85,6 +85,7 @@ struct SettingsView: View {
                     Text("Ключ устройства не покидает телефон. Сессии и их история хранятся на телефоне, чтобы открываться сразу и читаться без связи.")
                 }
                 Section {
+                    NavigationLink("Лицензии") { LicensesScreen() }
                 } footer: {
                     Text("Aeon \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .frame(maxWidth: .infinity)

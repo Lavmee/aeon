@@ -45,6 +45,7 @@ cargo clippy --workspace --all-targets
 scripts/build-ios-core.sh                  # xcframework для AeonCore (в .gitignore, собрать до iOS)
 tsc -p plugin                              # мод: типы
 claude plugin validate plugin              # мод: проверка движком
+scripts/licenses.py                        # экран «Лицензии» в приложении: после правок Cargo.lock
 scripts/build-app.sh                       # dist/Aeon.app (демон + приложение в строке меню)
 ```
 
@@ -96,6 +97,10 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
   с Claude» в README). «Claude» и знаков Anthropic нет в названиях, иконках и bundle id.
 - Код — под MIT или Apache-2.0 на выбор (`LICENSE-MIT`, `LICENSE-APACHE`): новому крейту —
   `license = "MIT OR Apache-2.0"`, новой зависимости — лицензия, совместимая с обеими (не GPL).
+  Крейты ядра iOS с их лицензиями — в `ios/Aeon/Aeon/Settings/Licenses.json` (экран
+  Настройки → «Лицензии»): его пишет `scripts/licenses.py` из `Cargo.lock` и текстов, которые
+  крейты везут с собой (лицензию без текста он берёт из `scripts/license-texts/`), а шаг
+  «Licenses» в workflow iOS падает, пока файл отстаёт от `Cargo.lock`.
 - Не выдавайте `total_cost_usd` из `result` за цену хода: это цена всей сессии с её начала по
   ценам API (при `--resume` Claude Code продолжает счётчик из записи `cost-state` в транскрипте).
   Подписка за ход не платит: в итоге хода телефон показывает, насколько ход сдвинул пятичасовой
