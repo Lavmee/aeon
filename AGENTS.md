@@ -55,10 +55,11 @@ scripts/build-app.sh                       # dist/Aeon.app (the daemon and the m
 The Swift core is tested on the simulator only: the xcframework has no macOS slice, and `swift
 test` won't build. The package has two libraries (`AeonCore`, and `AeonPush` for the notification
 service extension), so its tests are in the shared `AeonCore-Package` scheme, not the `AeonCore`
-scheme.
+scheme. The tests expect the English texts whatever language the simulator speaks: hence
+`-testLanguage en`.
 
 ```bash
-cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -testLanguage en -testRegion US test
 cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
