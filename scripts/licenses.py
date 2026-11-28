@@ -56,25 +56,17 @@ def metadata():
 
 
 def linked(meta):
-    """The packages the core links: its normal dependencies, all the way down, past no proc macro."""
-    packages = {p["id"]: p for p in meta["packages"]}
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    core = next(p["id"] for p in meta["packages"] if p["name"] == CORE)
-    seen, todo = set(), [core]
-    while todo:
-        pid = todo.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        for dep in nodes[pid]["deps"]:
-            if not any(k["kind"] is None for k in dep["dep_kinds"]):
-                continue
-            target_kinds = {k for t in packages[dep["pkg"]]["targets"] for k in t["kind"]}
-            if "proc-macro" in target_kinds:
-                continue
-            todo.append(dep["pkg"])
+    """The packages the core links: its normal dependencies for the target, with the features a
+    build of the core turns on, past no proc macro. cargo tree resolves exactly that; the graph of
+    cargo metadata also holds what only optional features bring in, such as uniffi's bindgen
+    behind the core's own `bindgen` feature, which only generates the Swift bindings."""
+    out = subprocess.run(
+        ["cargo", "tree", "-p", CORE, "--target", TARGET, "-e", "normal,no-proc-macro", "--prefix", "none",
+         "--format", "{p}", "--locked", "--manifest-path", os.path.join(ROOT, "Cargo.toml")],
+        check=True, capture_output=True, text=True).stdout
+    wanted = {(m.group(1), m.group(2)) for m in re.finditer(r"^(\S+) v(\S+)", out, re.M)}
     members = set(meta["workspace_members"])
-    return [packages[pid] for pid in seen if pid not in members]
+    return [p for p in meta["packages"] if (p["name"], p["version"]) in wanted and p["id"] not in members]
 
 
 def tokens(expression):
