@@ -208,6 +208,20 @@ struct ProtocolTests {
         #expect(off["target"] == nil)
         let test = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.testPush)) as? [String: Any])
         #expect(test["type"] as? String == "test_push")
+        #expect(sent["relay"] == nil)
+    }
+
+    @Test func setsPushThroughARelay() throws {
+        let target = PushTarget(relay: PushRelay(url: "https://push.example", handle: "hd", key: "k"), finished: true)
+        let on = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.setPush(target))) as? [String: Any])
+        let sent = try #require(on["target"] as? [String: Any])
+        // The Mac learns no token, app or team.
+        #expect(sent["token"] == nil && sent["topic"] == nil && sent["team"] == nil)
+        #expect(sent["finished"] as? Bool == true)
+        let relay = try #require(sent["relay"] as? [String: Any])
+        #expect(relay["url"] as? String == "https://push.example")
+        #expect(relay["handle"] as? String == "hd")
+        #expect(relay["key"] as? String == "k")
     }
 
     @Test func asksForPictures() throws {

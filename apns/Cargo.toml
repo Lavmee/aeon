@@ -1,0 +1,12 @@
+[package]
+name = "aeon-apns"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+data-encoding = "2.11.1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde_json = "1.0.154"

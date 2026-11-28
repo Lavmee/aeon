@@ -16,7 +16,9 @@
 //! gives the models Claude on the Mac offers, as its own model picker lists them.
 //!
 //! `SetPush` gives the daemon where to send this phone's push notifications: a session
-//! on the Mac that waits for a decision while nobody uses the Mac.
+//! on the Mac that waits for a decision while nobody uses the Mac. An app the developer built
+//! for themselves gives its device token, and the Mac signs pushes with the developer's key; an
+//! app from the App Store gives a push relay's handle instead (`PushRelay`, see [`push`]).
 //!
 //! Transcript lines reach a phone without their pictures' bytes; `Image` gives one picture
 //! when the phone shows it: of a line, by its place there, or a file a phone sent.
@@ -33,6 +35,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
+
+pub mod push;
 
 pub const ALPN: &[u8] = b"aeon/0";
 /// What the app spoke when it was cc-remote (bundle id `tech.annexflow.ccremote`): the daemon takes
@@ -268,14 +272,19 @@ pub enum ImageSource {
     Upload { path: String },
 }
 
-/// A phone's address at Apple's push service (APNs), as its app registered it.
+/// A phone's address at Apple's push service (APNs), as its app registered it: its own token,
+/// for the Mac to push with the developer's key, or a push relay's handle (`relay`), and then
+/// no token, team or topic.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PushTarget {
     /// The device token, in hex.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub token: String,
     /// The app's bundle id, which pushes are sent to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub topic: String,
     /// The Apple developer team the app is signed by: the key that signs pushes is that team's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub team: String,
     /// A build from Xcode, served by APNs' development environment.
     #[serde(default)]
@@ -284,6 +293,21 @@ pub struct PushTarget {
     /// An app that doesn't say takes decisions only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished: Option<bool>,
+    /// Pushes go through this relay rather than straight to APNs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<PushRelay>,
+}
+
+/// A push relay (the API in [`push`]) for this phone and this Mac.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PushRelay {
+    /// The relay's address, `https://…`.
+    pub url: String,
+    /// What the relay made of the phone's token for this Mac (`push::Registered`).
+    pub handle: String,
+    /// 32 bytes in base64, the phone's for this Mac: what a push says is sealed with it, for the
+    /// phone to open and the relay not.
+    pub key: String,
 }
 
 /// What a phone can do to a session open on the Mac (`Request::Desktop`).
@@ -1022,6 +1046,7 @@ mod tests {
                 team: "TEAM".into(),
                 sandbox: true,
                 finished: Some(true),
+                relay: None,
             }),
         };
         assert_eq!(
@@ -1033,6 +1058,18 @@ mod tests {
         assert!(matches!(old, Request::SetPush { target: Some(PushTarget { finished: None, sandbox: false, .. }) }));
         let off: Request = serde_json::from_str(r#"{"type":"set_push"}"#).unwrap();
         assert!(matches!(off, Request::SetPush { target: None }));
+        // Through a relay: no token, team or topic.
+        let relayed: Request = serde_json::from_str(
+            r#"{"type":"set_push","target":{"finished":true,"relay":{"url":"https://push.example","handle":"hd","key":"k"}}}"#,
+        )
+        .unwrap();
+        let Request::SetPush { target: Some(target) } = relayed else { panic!("not set_push") };
+        assert!(target.token.is_empty() && target.team.is_empty() && target.topic.is_empty());
+        assert_eq!(target.relay, Some(PushRelay { url: "https://push.example".into(), handle: "hd".into(), key: "k".into() }));
+        assert_eq!(
+            serde_json::to_value(&target).unwrap(),
+            serde_json::json!({"sandbox": false, "finished": true, "relay": {"url": "https://push.example", "handle": "hd", "key": "k"}})
+        );
     }
 
     #[test]

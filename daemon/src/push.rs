@@ -1,26 +1,34 @@
-//! Push notifications to paired phones, sent to Apple's push service (APNs) straight from this Mac,
-//! with no server of ours between. They tell of a session that waits for a decision (a permission,
-//! Claude's question, a plan) while nobody uses the Mac: then the daemon holds the decision for a
-//! phone, as it does while a phone has the session open, and the push brings the phone to it.
-//! A phone that asks for them also hears when Claude finishes a turn nobody sees: in a session
-//! open on the Mac while nobody uses it, or in one this daemon runs for a phone, which the Mac
-//! doesn't show at all.
+//! Push notifications to paired phones, through Apple's push service (APNs). They tell of a
+//! session that waits for a decision (a permission, Claude's question, a plan) while nobody uses
+//! the Mac: then the daemon holds the decision for a phone, as it does while a phone has the
+//! session open, and the push brings the phone to it. A phone that asks for them also hears when
+//! Claude finishes a turn nobody sees: in a session open on the Mac while nobody uses it, or in
+//! one this daemon runs for a phone, which the Mac doesn't show at all.
 //!
-//! The pushes are signed with the developer's own key, `AuthKey_<key id>.p8` from their Apple
-//! developer account, put in the daemon's home. The phone tells its app, team and token
-//! (`Request::SetPush`). Without the key, or without a phone that asked, there are no pushes and
-//! the Mac shows its dialogs as before.
+//! A push goes one of two ways, as the phone said (`Request::SetPush`):
+//! - Straight to APNs, for an app the developer built for themselves: signed with their own key,
+//!   `AuthKey_<key id>.p8` from their Apple developer account, put in the daemon's home, for the
+//!   phone's token, app and team. Without the key these phones get no pushes.
+//! - Through a push relay (`aeon_proto::push`), for the app from the App Store, whose key only
+//!   its developer has: the phone gives a handle the relay made for this machine, and a key. What
+//!   the push says is sealed with that key for the phone alone, and the request signed with this
+//!   machine's endpoint key, for the relay to know it comes from the machine the handle is for.
+//!
+//! Without a phone that asked, there are no pushes and the Mac shows its dialogs as before.
 //!
 //! On a Linux server the same holds, with the terminals in place of the keyboard: nobody typing
 //! in one for two minutes, or none open, and the server is left alone.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
-use aeon_proto::PushTarget;
+use aeon_apns::{Apns, Key, Push};
+use aeon_proto::push::{Failure, Notify, SIGNATURE_HEADER};
+use aeon_proto::{PushRelay, PushTarget};
+use anyhow::{Context, Result, anyhow, bail};
+use iroh::SecretKey;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -31,32 +39,32 @@ use crate::run::RunNews;
 use crate::server::Daemon;
 use crate::sessions;
 
+/// What a push is about: every phone that takes pushes hears of decisions, only those that asked
+/// of finished turns. A relay learns this much, for words to show when the phone can't open the
+/// sealed ones.
+pub use aeon_proto::push::Kind;
+
 /// Nobody touched the keyboard or the mouse (on a server: typed in a terminal) for this long:
 /// the Mac is left alone.
 const IDLE_AFTER: Duration = Duration::from_secs(120);
 /// How often the Mac is looked at.
 const CHECK_EVERY: Duration = Duration::from_secs(10);
-/// APNs takes a token for up to an hour; a new one is made well before.
-const TOKEN_LIFE: Duration = Duration::from_secs(45 * 60);
 /// A push's words, at most.
 const MAX_BODY_CHARS: usize = 180;
 /// A finished turn's push, with the recap or Claude's last words, at most.
 const MAX_FINISHED_CHARS: usize = 280;
 /// A turn's last records reach the transcript a moment after it ends.
 const SETTLE: Duration = Duration::from_millis(1500);
+/// A relay's handle is a few hundred characters; anything much longer is none.
+const MAX_HANDLE_CHARS: usize = 1024;
 
 pub struct Pusher {
     home: PathBuf,
     client: reqwest::Client,
-    /// The signed token, with what it was made for: the team and the key.
-    bearer: Mutex<Option<Bearer>>,
-}
-
-struct Bearer {
-    team: String,
-    key_id: String,
-    token: String,
-    made: Instant,
+    apns: Apns,
+    /// This machine's endpoint key: it signs what the machine asks of a push relay, which knows the
+    /// machine by its endpoint id.
+    secret: SecretKey,
 }
 
 /// What a push says, and the session it opens.
@@ -68,120 +76,150 @@ pub struct Alert {
     pub kind: Kind,
 }
 
-/// What a push is about: every phone that takes pushes hears of decisions, only those that asked
-/// of finished turns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Decision,
-    Finished,
+/// Why a push didn't go.
+#[derive(Debug)]
+enum Unsent {
+    /// The phone's address no longer takes pushes: forgotten until the phone gives a new one.
+    Gone(String),
+    Failed(anyhow::Error),
+}
+
+impl From<aeon_apns::Error> for Unsent {
+    fn from(e: aeon_apns::Error) -> Self {
+        match e {
+            aeon_apns::Error::Gone(reason) => Unsent::Gone(reason),
+            other => Unsent::Failed(anyhow!(other)),
+        }
+    }
 }
 
 impl Pusher {
-    pub fn new(home: &Path) -> Result<Self> {
-        // Claude Code's pushes go to Apple over HTTP/2, with the system's own trusted roots.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().context("building the push client")?;
-        Ok(Self { home: home.to_path_buf(), client, bearer: Mutex::new(None) })
+    pub fn new(home: &Path, secret: SecretKey) -> Result<Self> {
+        let client = aeon_apns::client()?;
+        Ok(Self { home: home.to_path_buf(), apns: Apns::new(client.clone()), client, secret })
     }
 
-    /// The signing key in the home, `AuthKey_<key id>.p8`, with its id.
-    fn key(&self) -> Option<(String, PathBuf)> {
-        std::fs::read_dir(&self.home).ok()?.flatten().find_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let id = name.strip_prefix("AuthKey_")?.strip_suffix(".p8")?;
-            (!id.is_empty()).then(|| (id.to_string(), entry.path()))
-        })
-    }
-
-    /// Pushes can go: there is a key to sign them, and a phone to take them.
+    /// Pushes can go: a phone takes them through a relay, or straight from here with the key here.
     pub fn ready(&self, daemon: &Daemon) -> bool {
-        self.key().is_some() && !daemon.store.push_targets().is_empty()
+        let key = Key::find(&self.home).is_some();
+        daemon.store.push_targets().iter().any(|(_, target)| target.relay.is_some() || key)
     }
 
-    /// Sends the alert to every phone that takes pushes of its kind; forgets a token APNs no
-    /// longer knows.
+    /// Sends the alert to every phone that takes pushes of its kind; forgets an address that no
+    /// longer takes them.
     pub async fn send(&self, daemon: &Daemon, host: &str, alert: &Alert) {
-        let Some((key_id, key_path)) = self.key() else { return };
+        let key = Key::find(&self.home);
         for (device, target) in wanting(daemon.store.push_targets(), alert.kind) {
-            match self.send_one(&key_id, &key_path, &target, host, alert).await {
+            if target.relay.is_none() && key.is_none() {
+                continue;
+            }
+            match self.send_one(key.as_ref(), &target, host, alert).await {
                 Ok(()) => tracing::info!(device = %short(&device), session = %alert.session, "push sent"),
-                Err(e) if e.to_string().contains("token is gone") => {
-                    tracing::info!(device = %short(&device), "push token gone; forgotten");
-                    let _ = daemon.store.forget_push_token(&target.token);
+                Err(Unsent::Gone(why)) => {
+                    tracing::info!(device = %short(&device), "push address gone ({why}); forgotten");
+                    let _ = daemon.store.forget_push(&device, &target);
                 }
-                Err(e) => tracing::warn!(device = %short(&device), "push not sent: {e:#}"),
+                Err(Unsent::Failed(e)) => tracing::warn!(device = %short(&device), "push not sent: {e:#}"),
             }
         }
     }
 
     /// A push to one phone to show that pushes reach it, or why they don't.
     pub async fn test(&self, daemon: &Daemon, device: &str) -> Result<()> {
-        let Some((key_id, key_path)) = self.key() else {
-            bail!("no APNs key on the Mac: put AuthKey_<key id>.p8 in {}", self.home.display())
-        };
         let Some((_, target)) = daemon.store.push_targets().into_iter().find(|(id, _)| id == device) else {
             bail!("this phone has not given the Mac its push token")
         };
+        let key = Key::find(&self.home);
+        if target.relay.is_none() && key.is_none() {
+            bail!("no APNs key on the Mac: put AuthKey_<key id>.p8 in {}", self.home.display())
+        }
         let alert = Alert {
             title: "Aeon".into(),
             body: if cfg!(target_os = "macos") { "Уведомления с этого Mac доходят" } else { "Уведомления с этого сервера доходят" }.into(),
             session: String::new(),
-            kind: Kind::Decision,
+            kind: Kind::Test,
         };
-        let sent = self.send_one(&key_id, &key_path, &target, &daemon.endpoint_id, &alert).await;
-        if let Err(e) = &sent
-            && e.to_string().contains("token is gone")
-        {
-            let _ = daemon.store.forget_push_token(&target.token);
+        match self.send_one(key.as_ref(), &target, &daemon.endpoint_id, &alert).await {
+            Ok(()) => Ok(()),
+            Err(Unsent::Gone(why)) => {
+                let _ = daemon.store.forget_push(device, &target);
+                bail!("the phone's push address is gone ({why}); the app gives a new one when it starts")
+            }
+            Err(Unsent::Failed(e)) => Err(e),
         }
-        sent
     }
 
-    async fn send_one(&self, key_id: &str, key_path: &Path, target: &PushTarget, host: &str, alert: &Alert) -> Result<()> {
-        let bearer = self.bearer(&target.team, key_id, key_path)?;
-        let server = if target.sandbox { "api.sandbox.push.apple.com" } else { "api.push.apple.com" };
+    async fn send_one(&self, key: Option<&Key>, target: &PushTarget, host: &str, alert: &Alert) -> Result<(), Unsent> {
+        if let Some(relay) = &target.relay {
+            return self.send_relayed(relay, alert).await;
+        }
+        let key = key.ok_or_else(|| Unsent::Failed(anyhow!("no APNs key on the Mac")))?;
+        let payload = payload(host, alert);
+        // A newer push of the session takes the place of the older.
+        let collapse = collapse_id(if alert.session.is_empty() { "test" } else { &alert.session });
+        let push = Push {
+            token: &target.token,
+            topic: &target.topic,
+            team: &target.team,
+            sandbox: target.sandbox,
+            collapse: Some(&collapse),
+            payload: &payload,
+        };
+        Ok(self.apns.send(key, &push).await?)
+    }
+
+    /// Through the relay: the words sealed for the phone, the request signed by this machine.
+    async fn send_relayed(&self, relay: &PushRelay, alert: &Alert) -> Result<(), Unsent> {
+        let key = phone_key(&relay.key).map_err(Unsent::Failed)?;
+        let words = json!({ "title": alert.title, "body": alert.body, "session": alert.session });
+        let request = Notify {
+            handle: relay.handle.clone(),
+            kind: alert.kind,
+            collapse: Some(if alert.session.is_empty() { "test".into() } else { hidden_collapse_id(&key, &alert.session) }),
+            sealed: seal(&key, words.to_string().as_bytes(), random_nonce()),
+            at: crate::store::now_ms() / 1000,
+        };
+        let body = serde_json::to_vec(&request).expect("plain JSON");
+        let signature = data_encoding::BASE64.encode(&self.secret.sign(&body).to_bytes());
         let response = self
             .client
-            .post(format!("https://{server}/3/device/{}", target.token))
-            .header("authorization", format!("bearer {bearer}"))
-            .header("apns-topic", &target.topic)
-            .header("apns-push-type", "alert")
-            .header("apns-priority", "10")
-            // A newer push of the session takes the place of the older.
-            .header("apns-collapse-id", collapse_id(if alert.session.is_empty() { "test" } else { &alert.session }))
-            .body(payload(host, alert).to_string())
+            .post(format!("{}/v1/notify", relay.url.trim_end_matches('/')))
+            .header(SIGNATURE_HEADER, signature)
+            .header("content-type", "application/json")
+            .body(body)
             .send()
             .await
-            .context("reaching APNs")?;
+            .map_err(|e| Unsent::Failed(anyhow!(e).context("reaching the push relay")))?;
         let status = response.status();
         if status.is_success() {
             return Ok(());
         }
-        let reason = response.json_reason().await;
-        if status.as_u16() == 410 || matches!(reason.as_str(), "BadDeviceToken" | "Unregistered" | "DeviceTokenNotForTopic") {
-            bail!("token is gone ({status} {reason})");
+        let error = response.bytes().await.ok().and_then(|b| serde_json::from_slice::<Failure>(&b).ok()).map(|f| f.error).unwrap_or_default();
+        if status.as_u16() == 410 {
+            return Err(Unsent::Gone(error));
         }
-        if matches!(reason.as_str(), "ExpiredProviderToken" | "InvalidProviderToken") {
-            *self.bearer.lock().unwrap() = None;
-        }
-        bail!("APNs answered {status} {reason}")
+        Err(Unsent::Failed(anyhow!("the push relay answered {status}: {error}")))
     }
+}
 
-    /// The signed token APNs takes (ES256, the key's id and the team), made again before it ages.
-    fn bearer(&self, team: &str, key_id: &str, key_path: &Path) -> Result<String> {
-        let mut kept = self.bearer.lock().unwrap();
-        if let Some(b) = kept.as_ref()
-            && b.team == team
-            && b.key_id == key_id
-            && b.made.elapsed() < TOKEN_LIFE
-        {
-            return Ok(b.token.clone());
+/// Whether pushes can go where the phone says, checked when it says so: a token with its app and
+/// team, or a relay over HTTPS (plain HTTP only on this machine, for a relay under development)
+/// with a handle and a 32-byte key.
+pub fn check_target(target: &PushTarget) -> Result<()> {
+    let Some(relay) = &target.relay else {
+        if target.token.is_empty() || target.topic.is_empty() || target.team.is_empty() {
+            bail!("a push target needs a token, an app and a team, or a relay");
         }
-        let pem = std::fs::read_to_string(key_path).with_context(|| format!("reading {}", key_path.display()))?;
-        let token = sign_token(&pem, team, key_id, crate::store::now_ms() / 1000)?;
-        *kept = Some(Bearer { team: team.into(), key_id: key_id.into(), token: token.clone(), made: Instant::now() });
-        Ok(token)
+        return Ok(());
+    };
+    let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"].iter().any(|p| relay.url.starts_with(p));
+    if !relay.url.starts_with("https://") && !local {
+        bail!("the push relay must be reached over https://");
     }
+    if relay.handle.is_empty() || relay.handle.len() > MAX_HANDLE_CHARS {
+        bail!("not a push relay handle");
+    }
+    phone_key(&relay.key).map(|_| ())
 }
 
 /// Watches the Mac and the sessions: while nobody uses the Mac and a phone takes pushes, the
@@ -293,7 +331,7 @@ where
 
 /// The phones that take pushes of this kind.
 fn wanting(targets: Vec<(String, PushTarget)>, kind: Kind) -> Vec<(String, PushTarget)> {
-    targets.into_iter().filter(|(_, target)| kind == Kind::Decision || target.finished == Some(true)).collect()
+    targets.into_iter().filter(|(_, target)| kind != Kind::Finished || target.finished == Some(true)).collect()
 }
 
 /// How long since the keyboard or the mouse was last used; `None` when that can't be read.
@@ -423,39 +461,40 @@ fn collapse_id(session: &str) -> String {
     session.chars().take(64).collect()
 }
 
-/// A JSON Web Token for APNs, signed with the team's key: `{"alg":"ES256","kid":…}.{"iss":team,"iat":…}`.
-fn sign_token(pem: &str, team: &str, key_id: &str, now_secs: u64) -> Result<String> {
-    use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
-    let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).map(str::trim).collect();
-    let der = data_encoding::BASE64.decode(b64.as_bytes()).context("the key is not base64 PEM")?;
-    let rng = ring::rand::SystemRandom::new();
-    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &rng).map_err(|e| anyhow::anyhow!("not a P-256 key: {e}"))?;
-    let url = |bytes: &[u8]| data_encoding::BASE64URL_NOPAD.encode(bytes);
-    let header = url(json!({ "alg": "ES256", "kid": key_id }).to_string().as_bytes());
-    let claims = url(json!({ "iss": team, "iat": now_secs }).to_string().as_bytes());
-    let message = format!("{header}.{claims}");
-    let signature = key.sign(&rng, message.as_bytes()).map_err(|_| anyhow::anyhow!("signing failed"))?;
-    Ok(format!("{message}.{}", url(signature.as_ref())))
+/// The phone's key for this machine, from its base64.
+fn phone_key(text: &str) -> Result<[u8; 32]> {
+    let bytes = data_encoding::BASE64.decode(text.as_bytes()).context("the push key is not base64")?;
+    bytes.try_into().map_err(|_| anyhow!("the push key is not 32 bytes"))
+}
+
+/// What a push says, sealed for the phone: ChaCha20-Poly1305, `nonce | ciphertext | tag` in
+/// base64, which CryptoKit opens as `ChaChaPoly.SealedBox(combined:)`.
+fn seal(key: &[u8; 32], words: &[u8], nonce: [u8; 12]) -> String {
+    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+    let key = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).expect("a 32-byte key"));
+    let mut sealed = words.to_vec();
+    key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut sealed).expect("sealing");
+    let mut out = nonce.to_vec();
+    out.extend_from_slice(&sealed);
+    data_encoding::BASE64.encode(&out)
+}
+
+fn random_nonce() -> [u8; 12] {
+    let mut nonce = [0u8; 12];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce).expect("the system's random numbers");
+    nonce
+}
+
+/// The same for every push of a session, and nothing a relay could tell the session by.
+fn hidden_collapse_id(key: &[u8; 32], session: &str) -> String {
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    context.update(key);
+    context.update(session.as_bytes());
+    data_encoding::HEXLOWER.encode(&context.finish().as_ref()[..16])
 }
 
 fn short(id: &str) -> &str {
     &id[..id.len().min(10)]
-}
-
-trait ReasonExt {
-    /// APNs says why it refused in `{"reason": "BadDeviceToken"}`.
-    async fn json_reason(self) -> String;
-}
-
-impl ReasonExt for reqwest::Response {
-    async fn json_reason(self) -> String {
-        self.bytes()
-            .await
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .and_then(|v| v.get("reason").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_default()
-    }
 }
 
 #[cfg(test)]
@@ -504,10 +543,12 @@ mod tests {
             team: "T".into(),
             sandbox: true,
             finished,
+            relay: None,
         };
         let targets = vec![("a".into(), target("1", Some(true))), ("b".into(), target("2", Some(false))), ("c".into(), target("3", None))];
         let names = |kind| wanting(targets.clone(), kind).into_iter().map(|(id, _)| id).collect::<Vec<String>>();
         assert_eq!(names(Kind::Decision), ["a", "b", "c"]);
+        assert_eq!(names(Kind::Test), ["a", "b", "c"]);
         assert_eq!(names(Kind::Finished), ["a"]);
     }
 
@@ -519,26 +560,6 @@ mod tests {
     }
 
     #[test]
-    fn signs_a_token_apns_reads() {
-        use ring::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, UnparsedPublicKey};
-        let rng = ring::rand::SystemRandom::new();
-        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
-        let body = data_encoding::BASE64.encode(pkcs8.as_ref());
-        let pem = format!("-----BEGIN PRIVATE KEY-----\n{}\n{}\n-----END PRIVATE KEY-----\n", &body[..64], &body[64..]);
-        let token = sign_token(&pem, "TEAM123456", "KEY1234567", 1_800_000_000).unwrap();
-        let parts: Vec<&str> = token.split('.').collect();
-        assert_eq!(parts.len(), 3);
-        let decode = |s: &str| data_encoding::BASE64URL_NOPAD.decode(s.as_bytes()).unwrap();
-        let header: Value = serde_json::from_slice(&decode(parts[0])).unwrap();
-        let claims: Value = serde_json::from_slice(&decode(parts[1])).unwrap();
-        assert_eq!(header, json!({"alg": "ES256", "kid": "KEY1234567"}));
-        assert_eq!(claims, json!({"iss": "TEAM123456", "iat": 1_800_000_000u64}));
-        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
-        let public = UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key.public_key().as_ref().to_vec());
-        public.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &decode(parts[2])).unwrap();
-    }
-
-    #[test]
     fn the_payload_opens_the_session() {
         let alert = Alert { title: "aeon".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
         let p = payload("host1", &alert);
@@ -546,5 +567,109 @@ mod tests {
         assert_eq!(p["aps"]["thread-id"], "abc");
         assert_eq!(p["host"], "host1");
         assert_eq!(p["session"], "abc");
+    }
+
+    /// What the phone does with a sealed push: CryptoKit's `ChaChaPoly.open`.
+    fn open(key: &[u8; 32], sealed: &str) -> Value {
+        use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+        let bytes = data_encoding::BASE64.decode(sealed.as_bytes()).unwrap();
+        let (nonce, rest) = bytes.split_at(12);
+        let mut rest = rest.to_vec();
+        let key = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).unwrap());
+        let words = key.open_in_place(Nonce::try_assume_unique_for_key(nonce).unwrap(), Aad::empty(), &mut rest).unwrap();
+        serde_json::from_slice(words).unwrap()
+    }
+
+    #[test]
+    fn seals_as_cryptokit_opens() {
+        // Sealed by Python's `cryptography` (ChaCha20Poly1305), for the phone's tests to open too.
+        let words = r#"{"body":"Готово","session":"s1","title":"aeon"}"#;
+        let expected = "JCQkJCQkJCQkJCQknyXnYY+nepKnuxtbWsafSEEZ+2EYAXgVpV/7WR4H3PNozhGUgQugNoKH7IR4hmnuum/7DVDSmmivQaPW8zqPgaOKH52K";
+        assert_eq!(seal(&[0x42; 32], words.as_bytes(), [0x24; 12]), expected);
+        assert_eq!(open(&[0x42; 32], expected)["body"], "Готово");
+    }
+
+    #[test]
+    fn a_session_collapses_the_same_and_unreadably() {
+        let (key, other) = ([1u8; 32], [2u8; 32]);
+        let id = hidden_collapse_id(&key, "6f1c2a9e-session");
+        assert_eq!(id, hidden_collapse_id(&key, "6f1c2a9e-session"));
+        assert_ne!(id, hidden_collapse_id(&key, "another"));
+        assert_ne!(id, hidden_collapse_id(&other, "6f1c2a9e-session"));
+        assert_eq!(id.len(), 32);
+    }
+
+    #[test]
+    fn checks_where_the_phone_says_to_push() {
+        let direct = PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: false, finished: None, relay: None };
+        check_target(&direct).unwrap();
+        assert!(check_target(&PushTarget { token: String::new(), ..direct.clone() }).is_err());
+        let key = data_encoding::BASE64.encode(&[7u8; 32]);
+        let relayed = |url: &str, handle: &str, key: &str| PushTarget {
+            relay: Some(PushRelay { url: url.into(), handle: handle.into(), key: key.into() }),
+            ..PushTarget { token: String::new(), topic: String::new(), team: String::new(), ..direct.clone() }
+        };
+        check_target(&relayed("https://push.example", "hd", &key)).unwrap();
+        check_target(&relayed("http://127.0.0.1:8470", "hd", &key)).unwrap();
+        assert!(check_target(&relayed("http://push.example", "hd", &key)).is_err(), "plain HTTP");
+        assert!(check_target(&relayed("http://127.0.0.1.example:80", "hd", &key)).is_err());
+        assert!(check_target(&relayed("https://push.example", "", &key)).is_err());
+        assert!(check_target(&relayed("https://push.example", "hd", "c2hvcnQ=")).is_err(), "not 32 bytes");
+    }
+
+    #[tokio::test]
+    async fn pushes_through_the_relay_with_words_only_the_phone_reads() {
+        use aeon_push::testing;
+        let apns = testing::FakeApns::start().await;
+        let relay = testing::serve(testing::relay(&apns)).await;
+        let secret = SecretKey::generate();
+        let host = secret.public().to_string();
+        let token = "ab".repeat(32);
+        // The phone registers its token with the relay for this machine.
+        let client = aeon_apns::client().unwrap();
+        let register = async || {
+            let response = client.post(format!("{relay}/v1/register")).body(json!({"token": token, "hosts": [host]}).to_string()).send().await.unwrap();
+            let registered: aeon_proto::push::Registered = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+            registered.handles[0].handle.clone()
+        };
+        let key = [7u8; 32];
+        let target = |handle: String| PushTarget {
+            token: String::new(),
+            topic: String::new(),
+            team: String::new(),
+            sandbox: false,
+            finished: Some(true),
+            relay: Some(PushRelay { url: relay.clone(), handle, key: data_encoding::BASE64.encode(&key) }),
+        };
+        let home = std::env::temp_dir().join(format!("aeond-push-{}", std::process::id()));
+        let pusher = Pusher::new(&home, secret).unwrap();
+        let alert = Alert { title: "Почини падение".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
+
+        let target = target(register().await);
+        check_target(&target).unwrap();
+        pusher.send_one(None, &target, &host, &alert).await.unwrap();
+        let received = apns.received();
+        let got = &received[0];
+        assert_eq!(got.path, format!("/3/device/{token}"));
+        assert_eq!(got.headers["apns-collapse-id"], hidden_collapse_id(&key, "abc"));
+        assert_eq!(got.body["host"], host);
+        assert_eq!(got.body["aps"]["alert"]["body"], "Claude ждёт ответа");
+        assert!(!got.body.to_string().contains("Разрешить") && !got.body.to_string().contains("Почини"));
+        assert_eq!(
+            open(&key, got.body["sealed"].as_str().unwrap()),
+            json!({"title": "Почини падение", "body": "Разрешить команду: ls", "session": "abc"})
+        );
+
+        // APNs says the phone's token is gone: so does the relay, and the Mac forgets it.
+        apns.answer(410, "Unregistered");
+        assert!(matches!(pusher.send_one(None, &target, &host, &alert).await, Err(Unsent::Gone(_))));
+        apns.answer(200, "");
+
+        // Another machine with this machine's handle gets nowhere.
+        let target = PushTarget { relay: Some(PushRelay { handle: register().await, ..target.relay.clone().unwrap() }), ..target };
+        let thief = Pusher::new(&home, SecretKey::generate()).unwrap();
+        let Err(Unsent::Failed(e)) = thief.send_one(None, &target, &host, &alert).await else { panic!("the relay took another machine's push") };
+        assert!(e.to_string().contains("401"), "{e:#}");
+        pusher.send_one(None, &target, &host, &alert).await.unwrap();
     }
 }

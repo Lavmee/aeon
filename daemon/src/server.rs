@@ -300,9 +300,16 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::SetPush { target } => {
-            let on = target.is_some();
+            if let Some(target) = &target {
+                crate::push::check_target(target)?;
+            }
+            let via = match &target {
+                None => "off",
+                Some(t) if t.relay.is_some() => "relay",
+                Some(_) => "apns",
+            };
             daemon.store.set_push(&peer, target)?;
-            tracing::info!(peer = %peer.fmt_short(), on, "push notifications set");
+            tracing::info!(peer = %peer.fmt_short(), via, "push notifications set");
             write_frame(send, &Response::Done).await
         }
         Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins } => {

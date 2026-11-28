@@ -46,6 +46,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aeon-apns"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "data-encoding",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde_json",
+]
+
+[[package]]
 name = "aeon-mobile"
 version = "0.1.0"
 dependencies = [
@@ -72,10 +84,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "aeon-push"
+version = "0.1.0"
+dependencies = [
+ "aeon-apns",
+ "aeon-proto",
+ "anyhow",
+ "bytes",
+ "clap",
+ "data-encoding",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "aeond"
 version = "0.1.0"
 dependencies = [
+ "aeon-apns",
  "aeon-proto",
+ "aeon-push",
  "anyhow",
  "bytes",
  "clap",
@@ -94,7 +129,6 @@ dependencies = [
  "qrcode",
  "reqwest",
  "ring",
- "rustls",
  "serde",
  "serde_json",
  "tokio",

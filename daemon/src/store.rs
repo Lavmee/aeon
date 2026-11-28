@@ -174,19 +174,13 @@ impl Store {
         self.devices().unwrap_or_default().into_iter().filter_map(|d| Some((d.id, d.push?))).collect()
     }
 
-    /// Stops pushes to a token APNs no longer takes.
-    pub fn forget_push_token(&self, token: &str) -> Result<()> {
+    /// Stops pushes to the device's address that no longer takes them, unless it has given a new
+    /// one meanwhile.
+    pub fn forget_push(&self, id: &str, target: &PushTarget) -> Result<()> {
         let mut devices = self.devices()?;
-        let before = devices.iter().filter(|d| d.push.is_some()).count();
-        for device in &mut devices {
-            if device.push.as_ref().is_some_and(|p| p.token == token) {
-                device.push = None;
-            }
-        }
-        if devices.iter().filter(|d| d.push.is_some()).count() != before {
-            self.save_devices(&devices)?;
-        }
-        Ok(())
+        let Some(device) = devices.iter_mut().find(|d| d.id == id && d.push.as_ref() == Some(target)) else { return Ok(()) };
+        device.push = None;
+        self.save_devices(&devices)
     }
 }
 
@@ -267,6 +261,30 @@ mod tests {
         assert_eq!(store.secret_key().unwrap().public(), store.secret_key().unwrap().public());
         assert_eq!(store.revoke("iPhone").unwrap(), 1);
         assert!(!store.is_paired(&phone).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgets_a_gone_push_address_but_not_a_newer_one() {
+        let dir = std::env::temp_dir().join(format!("aeon-store-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(Some(dir.clone())).unwrap();
+        let phone = SecretKey::generate().public();
+        store.complete_pairing(&store.begin_pairing().unwrap(), &phone, "iPhone").unwrap();
+        let target = |token: &str| PushTarget {
+            token: token.into(),
+            topic: "tech.app".into(),
+            team: "TEAM".into(),
+            sandbox: false,
+            finished: None,
+            relay: None,
+        };
+        store.set_push(&phone, Some(target("new"))).unwrap();
+        // A push to the old address failed after the phone gave a new one.
+        store.forget_push(&phone.to_string(), &target("old")).unwrap();
+        assert_eq!(store.push_targets().len(), 1);
+        store.forget_push(&phone.to_string(), &target("new")).unwrap();
+        assert!(store.push_targets().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

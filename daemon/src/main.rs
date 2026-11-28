@@ -152,7 +152,12 @@ async fn main() -> Result<()> {
             let commands = Arc::new(commands::Commands::load(Some(store.home().join("commands.json"))));
             let models = Arc::new(models::Models::load(Some(store.home().join("models.json"))));
             let host_name = name.unwrap_or_else(|| host_name(store.home()));
-            let pusher = push::Pusher::new(store.home()).map(Arc::new).inspect_err(|e| tracing::warn!("push notifications off: {e:#}")).ok();
+            let pusher = store
+                .secret_key()
+                .and_then(|secret| push::Pusher::new(store.home(), secret))
+                .map(Arc::new)
+                .inspect_err(|e| tracing::warn!("push notifications off: {e:#}"))
+                .ok();
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -181,7 +186,7 @@ async fn main() -> Result<()> {
             // Where phones' files go; Claude is let read there before the first one comes.
             std::fs::create_dir_all(uploads::dir(daemon.store.home()))?;
             uploads::prune(daemon.store.home());
-            // Pushes for decisions waiting while nobody uses the Mac; without a key, none.
+            // Pushes for decisions waiting while nobody uses the Mac, once a phone asks for them.
             if let Some(pusher) = daemon.pusher.clone() {
                 tokio::spawn(push::run(daemon.clone(), pusher));
             }
