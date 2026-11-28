@@ -93,10 +93,9 @@ jobs:
           persist-credentials: false
       - name: Rust from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-deny@0.20.2
-          fallback: none
+      # Built once into the runner user's cargo and kept: the version is the one the check skill names.
+      - name: cargo-deny 0.20.2
+        run: cargo deny --version 2>/dev/null | grep -qx 'cargo-deny 0.20.2' || cargo install --locked cargo-deny@0.20.2
       - name: Advisories
         run: cargo deny --locked check advisories
       # Licenses, bans and sources by deny.toml; the app's Licenses screen against Cargo.lock.
