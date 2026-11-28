@@ -52,15 +52,15 @@ final class ModelCatalog {
 /// How the composer and the card name the Mac's models.
 enum ModelChoice {
     /// The chip's word for the model: its name; for the default, the name of what it is now
-    /// (`Opus 5.5`), or "Модель" while the Mac hasn't said.
+    /// (`Opus 5.5`), or "Model" while the Mac hasn't said.
     static func shortTitle(_ value: String?, in models: [ModelOption]) -> String {
-        guard let value else { return defaultName(in: models) ?? "Модель" }
+        guard let value else { return defaultName(in: models) ?? String(localized: "Model") }
         return name(value, in: models)
     }
 
-    /// Under the card's title: "По умолчанию · Opus 5.5", or the model's name.
+    /// Under the card's title: "Default · Opus 5.5", or the model's name.
     static func title(_ value: String?, in models: [ModelOption]) -> String {
-        guard let value else { return defaultName(in: models).map { "По умолчанию · \($0)" } ?? "По умолчанию" }
+        guard let value else { return defaultName(in: models).map { String(localized: "Default · \($0)") } ?? String(localized: "Default") }
         return name(value, in: models)
     }
 
@@ -72,7 +72,7 @@ enum ModelChoice {
 
     /// The ones Claude Code's picker shows first, by their aliases (`opus`), and the rest, by
     /// their full ids (`claude-opus-4-6`), which it keeps under "More models". The default is in
-    /// neither: the list has it as "По умолчанию".
+    /// neither: the list has it as "Default".
     static func split(_ models: [ModelOption]) -> (main: [ModelOption], others: [ModelOption]) {
         let picked = models.filter { !$0.isDefault }
         return (picked.filter { !$0.value.hasPrefix("claude-") }, picked.filter { $0.value.hasPrefix("claude-") })

@@ -10,7 +10,7 @@ enum TranscriptParser {
         guard let type = entry["type"]?.string,
               entry["isSidechain"]?.bool != true,
               entry["isMeta"]?.bool != true,
-              // The summary a compaction leaves for Claude: "Контекст сжат" says it.
+              // The summary a compaction leaves for Claude: "Context compacted" says it.
               entry["isCompactSummary"]?.bool != true
         else { return [] }
 
@@ -28,7 +28,7 @@ enum TranscriptParser {
         case "assistant":
             return assistantPieces(entry["message"]?["content"])
         case "system" where entry["subtype"]?.string == "compact_boundary":
-            return [.notice("Контекст сжат")]
+            return [.notice(String(localized: "Context compacted"))]
         case "attachment" where entry["attachment"]?["type"]?.string == "queued_command":
             return queuedPieces(entry["attachment"])
         default:
@@ -49,7 +49,7 @@ enum TranscriptParser {
     private static func userPieces(_ content: JSONValue?, result: JSONValue?) -> [TranscriptPiece] {
         switch content {
         case .string(let text):
-            if text.hasPrefix("[Request interrupted") { return [.notice("Прервано")] }
+            if text.hasPrefix("[Request interrupted") { return [.notice(String(localized: "Interrupted"))] }
             // Older transcripts don't say where a turn came from.
             if isTaskNotification(text) { return taskPieces(text) }
             if isCommandOutput(text) { return commandOutput(text).map { [.notice($0)] } ?? [] }
@@ -67,7 +67,7 @@ enum TranscriptParser {
                 switch block["type"]?.string {
                 case "text":
                     if block["text"]?.string?.hasPrefix("[Request interrupted") == true {
-                        pieces.append(.notice("Прервано"))
+                        pieces.append(.notice(String(localized: "Interrupted")))
                     } else if let text = block["text"]?.string, isTaskNotification(text) {
                         pieces += taskPieces(text)
                     } else if let text = block["text"]?.string, isCommandOutput(text) {
@@ -163,9 +163,9 @@ enum TranscriptParser {
         return userPieces(prompt, result: nil)
     }
 
-    /// `Отчёт агента «general-purpose»`, or another session's message.
+    /// `Report from agent “general-purpose”`, or another session's message.
     private static func peerNotice(_ origin: JSONValue?) -> String {
-        origin?["name"]?.string.map { "Отчёт агента «\($0)»" } ?? "Сообщение от другой сессии"
+        origin?["name"]?.string.map { String(localized: "Report from agent “\($0)”") } ?? String(localized: "Message from another session")
     }
 
     /// A slash command as it was typed, `/review 12`, from what Claude Code records of it:
@@ -219,18 +219,20 @@ enum TranscriptParser {
         return String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// `Фоновая задача «Собрать InAppStore» завершилась`, from the notification's summary and status.
+    /// `Background task “Build InAppStore” finished`, from the notification's summary and status.
     static func taskNotice(_ text: String) -> String {
         func tag(_ name: String) -> String? { Self.tag(name, in: text) }
         // `Background command "Wait for the build" completed (exit code 0)`: what is quoted is its name.
         let summary = tag("summary") ?? ""
         let parts = summary.split(separator: "\"", omittingEmptySubsequences: false)
         let name = parts.count >= 3 ? String(parts[1]) : nil
-        let task = name.map { "Фоновая задача «\($0)»" } ?? "Фоновая задача"
         switch tag("status")?.lowercased() {
-        case "failed", "error": return "\(task) завершилась с ошибкой"
-        case "killed", "stopped", "cancelled", "canceled": return "\(task) остановлена"
-        default: return "\(task) завершилась"
+        case "failed", "error":
+            return name.map { String(localized: "Background task “\($0)” failed") } ?? String(localized: "Background task failed")
+        case "killed", "stopped", "cancelled", "canceled":
+            return name.map { String(localized: "Background task “\($0)” stopped") } ?? String(localized: "Background task stopped")
+        default:
+            return name.map { String(localized: "Background task “\($0)” finished") } ?? String(localized: "Background task finished")
         }
     }
 

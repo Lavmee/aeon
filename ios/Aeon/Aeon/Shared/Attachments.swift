@@ -82,7 +82,7 @@ final class ComposerAttachments {
     /// 2048 pixels on its long side.
     func addPhoto(_ image: UIImage, name: String = "photo.jpg", host: RemoteHost?) async {
         guard let (jpeg, preview) = await Self.prepare(image) else {
-            items.append(ComposerAttachment(name: name, preview: nil, state: .failed("Не удалось прочитать фото")))
+            items.append(ComposerAttachment(name: name, preview: nil, state: .failed(String(localized: "Couldn't read the photo"))))
             return
         }
         add(name: name, data: jpeg, preview: preview, host: host)
@@ -97,7 +97,7 @@ final class ComposerAttachments {
             return try? Data(contentsOf: url)
         }.value
         guard let data else {
-            items.append(ComposerAttachment(name: name, preview: nil, state: .failed("Не удалось открыть файл")))
+            items.append(ComposerAttachment(name: name, preview: nil, state: .failed(String(localized: "Couldn't open the file"))))
             return
         }
         let ext = url.pathExtension.lowercased()
@@ -128,11 +128,11 @@ final class ComposerAttachments {
 
     private func add(name: String, data: Data, preview: UIImage?, host: RemoteHost?) {
         guard data.count <= Self.maxBytes else {
-            items.append(ComposerAttachment(name: name, preview: preview, state: .failed("Больше 20 МБ")))
+            items.append(ComposerAttachment(name: name, preview: preview, state: .failed(String(localized: "Over 20 MB"))))
             return
         }
         guard let host else {
-            items.append(ComposerAttachment(name: name, preview: preview, state: .failed("Нет подключения")))
+            items.append(ComposerAttachment(name: name, preview: preview, state: .failed(String(localized: "Not connected"))))
             return
         }
         let item = ComposerAttachment(name: name, preview: preview, state: .uploading)

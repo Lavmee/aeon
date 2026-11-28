@@ -98,7 +98,7 @@ public struct ChatView<Composer: View>: View {
                 ProgressView()
                     .controlSize(.mini)
             case .failed:
-                Button("Не отправлено · Повторить") { retry?.action(message) }
+                Button(String(localized: "Not sent · Retry", bundle: .module)) { retry?.action(message) }
                     .font(.caption)
                     .foregroundStyle(.red)
             case .sent:

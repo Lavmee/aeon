@@ -14,7 +14,7 @@ struct ErrorBanner: View {
                 .foregroundStyle(.errorInk)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Скрыть", systemImage: "xmark", action: onDismiss)
+            Button("Hide", systemImage: "xmark", action: onDismiss)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
                 .foregroundStyle(.inkMuted)

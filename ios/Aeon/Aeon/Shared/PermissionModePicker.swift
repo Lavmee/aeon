@@ -36,19 +36,19 @@ extension PermissionMode {
 
     var title: String {
         switch self {
-        case .standard: "Спрашивать"
-        case .acceptEdits: "Принимать правки"
-        case .auto: "Авто"
-        case .plan: "План"
+        case .standard: String(localized: "Ask")
+        case .acceptEdits: String(localized: "Accept Edits")
+        case .auto: String(localized: "Auto")
+        case .plan: String(localized: "Plan")
         }
     }
 
     var meaning: String {
         switch self {
-        case .standard: "Перед правками и командами"
-        case .acceptEdits: "Спросит только про команды"
-        case .plan: "Только изучает и предлагает план"
-        case .auto: "Спросит только о рискованном"
+        case .standard: String(localized: "Before edits and commands")
+        case .acceptEdits: String(localized: "Asks only about commands")
+        case .plan: String(localized: "Only explores and proposes a plan")
+        case .auto: String(localized: "Asks only about risky actions")
         }
     }
 

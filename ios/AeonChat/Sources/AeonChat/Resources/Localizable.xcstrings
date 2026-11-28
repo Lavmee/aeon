@@ -1,0 +1,16 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Not sent · Retry": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не отправлено · Повторить"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

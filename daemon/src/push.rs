@@ -70,10 +70,39 @@ pub struct Pusher {
 /// What a push says, and the session it opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
+    /// The session's name, as written: the same in every language.
     pub title: String,
-    pub body: String,
+    pub body: Words,
     pub session: String,
     pub kind: Kind,
+}
+
+/// What a push says, in each language a phone may ask for: its `PushTarget.language` picks one,
+/// English for a phone that names none (an app from before the field).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Words {
+    pub en: String,
+    pub ru: String,
+}
+
+impl Words {
+    fn new(en: impl Into<String>, ru: impl Into<String>) -> Self {
+        Self { en: en.into(), ru: ru.into() }
+    }
+
+    /// The words for this phone.
+    fn for_target(&self, target: &PushTarget) -> &str {
+        if target.language.as_deref().is_some_and(|l| l.starts_with("ru")) { &self.ru } else { &self.en }
+    }
+
+    fn map(self, f: impl Fn(&str) -> String) -> Self {
+        Self { en: f(&self.en), ru: f(&self.ru) }
+    }
+}
+
+/// Where Claude runs, as a push says it: on this Mac, or on this server.
+fn here() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") { ("on the Mac", "на Mac") } else { ("on the server", "на сервере") }
 }
 
 /// Why a push didn't go.
@@ -135,7 +164,11 @@ impl Pusher {
         }
         let alert = Alert {
             title: "Aeon".into(),
-            body: if cfg!(target_os = "macos") { "Уведомления с этого Mac доходят" } else { "Уведомления с этого сервера доходят" }.into(),
+            body: if cfg!(target_os = "macos") {
+                Words::new("Notifications from this Mac work", "Уведомления с этого Mac доходят")
+            } else {
+                Words::new("Notifications from this server work", "Уведомления с этого сервера доходят")
+            },
             session: String::new(),
             kind: Kind::Test,
         };
@@ -151,10 +184,10 @@ impl Pusher {
 
     async fn send_one(&self, key: Option<&Key>, target: &PushTarget, host: &str, alert: &Alert) -> Result<(), Unsent> {
         if let Some(relay) = &target.relay {
-            return self.send_relayed(relay, alert).await;
+            return self.send_relayed(relay, target, alert).await;
         }
         let key = key.ok_or_else(|| Unsent::Failed(anyhow!("no APNs key on the Mac")))?;
-        let payload = payload(host, alert);
+        let payload = payload(host, alert, target);
         // A newer push of the session takes the place of the older.
         let collapse = collapse_id(if alert.session.is_empty() { "test" } else { &alert.session });
         let push = Push {
@@ -169,9 +202,9 @@ impl Pusher {
     }
 
     /// Through the relay: the words sealed for the phone, the request signed by this machine.
-    async fn send_relayed(&self, relay: &PushRelay, alert: &Alert) -> Result<(), Unsent> {
+    async fn send_relayed(&self, relay: &PushRelay, target: &PushTarget, alert: &Alert) -> Result<(), Unsent> {
         let key = phone_key(&relay.key).map_err(Unsent::Failed)?;
-        let words = json!({ "title": alert.title, "body": alert.body, "session": alert.session });
+        let words = json!({ "title": alert.title, "body": alert.body.for_target(target), "session": alert.session });
         let request = Notify {
             handle: relay.handle.clone(),
             kind: alert.kind,
@@ -314,7 +347,7 @@ fn finished(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: &st
 /// runtime: it may read the transcript); none when it finds none.
 fn alert<F>(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: String, kind: Kind, body: F)
 where
-    F: FnOnce(&str) -> Option<String> + Send + 'static,
+    F: FnOnce(&str) -> Option<Words> + Send + 'static,
 {
     let (daemon, pusher, host) = (daemon.clone(), pusher.clone(), host.to_string());
     tokio::spawn(async move {
@@ -374,7 +407,7 @@ fn session_title(daemon: &Daemon, session: &str) -> Option<String> {
 }
 
 /// What the session waits for, in the phone's words: the question, the command, the file.
-fn waiting_text(ask: &PermissionAsk) -> String {
+fn waiting_text(ask: &PermissionAsk) -> Words {
     let input = &ask.input;
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(|s| one_line(s, MAX_BODY_CHARS));
     let file = || {
@@ -383,38 +416,52 @@ fn waiting_text(ask: &PermissionAsk) -> String {
         })
     };
     let said = match ask.tool_name.as_str() {
-        "AskUserQuestion" => input
-            .pointer("/questions/0/question")
-            .and_then(Value::as_str)
-            .map(|q| format!("Спрашивает: {}", one_line(q, MAX_BODY_CHARS))),
-        "ExitPlanMode" => Some("План ждёт утверждения".into()),
-        "Bash" => text("command").map(|c| format!("Разрешить команду: {c}")),
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => file().map(|f| format!("Разрешить правку {f}")),
-        "WebFetch" => text("url").map(|u| format!("Разрешить открыть {u}")),
+        "AskUserQuestion" => input.pointer("/questions/0/question").and_then(Value::as_str).map(|q| {
+            let q = one_line(q, MAX_BODY_CHARS);
+            Words::new(format!("Asks: {q}"), format!("Спрашивает: {q}"))
+        }),
+        "ExitPlanMode" => Some(Words::new("A plan waits for approval", "План ждёт утверждения")),
+        "Bash" => text("command").map(|c| Words::new(format!("Allow the command: {c}"), format!("Разрешить команду: {c}"))),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
+            file().map(|f| Words::new(format!("Allow the edit to {f}"), format!("Разрешить правку {f}")))
+        }
+        "WebFetch" => text("url").map(|u| Words::new(format!("Allow opening {u}"), format!("Разрешить открыть {u}"))),
         _ => None,
     };
-    let said = said.unwrap_or_else(|| format!("Разрешить {}", tool_name(&ask.tool_name)));
-    one_line(&said, MAX_BODY_CHARS)
+    let said = said.unwrap_or_else(|| {
+        let tool = tool_name(&ask.tool_name);
+        Words::new(format!("Allow {tool}"), format!("Разрешить {tool}"))
+    });
+    said.map(|s| one_line(s, MAX_BODY_CHARS))
 }
 
-/// How the turn ended, in the phone's words: `Готово.` with Claude's question and recap, or its
-/// last words; `Остановлено…` with why. None for a turn someone stopped: they know.
-fn finished_text(ending: &Ending) -> Option<String> {
-    let text = match ending {
+/// How the turn ended, in the phone's words: "Done." with Claude's question and recap, or its last
+/// words; "Stopped…" with why. None for a turn someone stopped: they know.
+fn finished_text(ending: &Ending) -> Option<Words> {
+    let words = match ending {
         Ending::Interrupted => return None,
-        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => format!("Готово. {ask}"),
-        Ending::NextStep { recap, ask: Some(ask) } => format!("Готово. {ask}\n{recap}"),
-        Ending::NextStep { recap, ask: None } => format!("Готово. {recap}"),
-        Ending::Said(text) if text.is_empty() => "Готово".into(),
-        Ending::Said(text) => format!("Готово. {}", ending::plain(text)),
+        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => Words::new(format!("Done. {ask}"), format!("Готово. {ask}")),
+        Ending::NextStep { recap, ask: Some(ask) } => Words::new(format!("Done. {ask}\n{recap}"), format!("Готово. {ask}\n{recap}")),
+        Ending::NextStep { recap, ask: None } => Words::new(format!("Done. {recap}"), format!("Готово. {recap}")),
+        Ending::Said(text) if text.is_empty() => Words::new("Done", "Готово"),
+        Ending::Said(text) => {
+            let said = ending::plain(text);
+            Words::new(format!("Done. {said}"), format!("Готово. {said}"))
+        }
         Ending::Failed { kind, text } => match kind.as_str() {
-            "rate_limit" => "Остановлено: кончился лимит".into(),
-            "authentication_failed" => format!("Остановлено: Claude {} не вошёл в аккаунт", crate::HERE),
-            _ if text.is_empty() => "Остановлено с ошибкой".into(),
-            _ => format!("Остановлено с ошибкой: {}", one_line(text, MAX_BODY_CHARS)),
+            "rate_limit" => Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит"),
+            "authentication_failed" => {
+                let (en, ru) = here();
+                Words::new(format!("Stopped: Claude {en} isn't signed in"), format!("Остановлено: Claude {ru} не вошёл в аккаунт"))
+            }
+            _ if text.is_empty() => Words::new("Stopped by an error", "Остановлено с ошибкой"),
+            _ => {
+                let line = one_line(text, MAX_BODY_CHARS);
+                Words::new(format!("Stopped by an error: {line}"), format!("Остановлено с ошибкой: {line}"))
+            }
         },
     };
-    Some(cut(&text, MAX_FINISHED_CHARS))
+    Some(words.map(|s| cut(s, MAX_FINISHED_CHARS)))
 }
 
 /// At most `max` characters, with an ellipsis when cut; lines kept.
@@ -443,11 +490,12 @@ fn one_line(text: &str, max: usize) -> String {
     format!("{}…", line.chars().take(max - 1).collect::<String>().trim_end())
 }
 
-/// The push as APNs takes it: what it says, grouped by session, and which Mac and session it opens.
-fn payload(host: &str, alert: &Alert) -> Value {
+/// The push as APNs takes it: what it says, in the phone's language, grouped by session, and which
+/// Mac and session it opens.
+fn payload(host: &str, alert: &Alert, target: &PushTarget) -> Value {
     json!({
         "aps": {
-            "alert": { "title": alert.title, "body": alert.body },
+            "alert": { "title": alert.title, "body": alert.body.for_target(target) },
             "sound": "default",
             "thread-id": alert.session,
         },
@@ -507,32 +555,58 @@ mod tests {
 
     #[test]
     fn says_what_the_session_waits_for() {
-        assert_eq!(waiting_text(&ask("Bash", json!({"command": "npm test\nnpm run lint"}))), "Разрешить команду: npm test");
-        assert_eq!(waiting_text(&ask("Edit", json!({"file_path": "/a/b/LocalStore.swift"}))), "Разрешить правку LocalStore.swift");
+        let words = |tool: &str, input: Value| waiting_text(&ask(tool, input));
+        assert_eq!(words("Bash", json!({"command": "npm test\nnpm run lint"})), Words::new("Allow the command: npm test", "Разрешить команду: npm test"));
+        assert_eq!(words("Edit", json!({"file_path": "/a/b/LocalStore.swift"})), Words::new("Allow the edit to LocalStore.swift", "Разрешить правку LocalStore.swift"));
         assert_eq!(
-            waiting_text(&ask("AskUserQuestion", json!({"questions": [{"question": "Какую модель ставить?", "options": []}]}))),
-            "Спрашивает: Какую модель ставить?"
+            words("AskUserQuestion", json!({"questions": [{"question": "Which model?", "options": []}]})),
+            Words::new("Asks: Which model?", "Спрашивает: Which model?")
         );
-        assert_eq!(waiting_text(&ask("ExitPlanMode", json!({"plan": "…"}))), "План ждёт утверждения");
-        assert_eq!(waiting_text(&ask("mcp__github__create_issue", json!({}))), "Разрешить github · create_issue");
-        let long = waiting_text(&ask("Bash", json!({"command": "x".repeat(500)})));
-        assert!(long.ends_with('…') && long.chars().count() <= MAX_BODY_CHARS, "{long}");
+        assert_eq!(words("ExitPlanMode", json!({"plan": "…"})), Words::new("A plan waits for approval", "План ждёт утверждения"));
+        assert_eq!(words("mcp__github__create_issue", json!({})), Words::new("Allow github · create_issue", "Разрешить github · create_issue"));
+        let long = words("Bash", json!({"command": "x".repeat(500)}));
+        for text in [&long.en, &long.ru] {
+            assert!(text.ends_with('…') && text.chars().count() <= MAX_BODY_CHARS, "{text}");
+        }
     }
 
     #[test]
     fn says_how_the_turn_ended() {
         let step = |recap: &str, ask: Option<&str>| Ending::NextStep { recap: recap.into(), ask: ask.map(Into::into) };
-        assert_eq!(finished_text(&step("Fixed the crash.", Some("Commit?"))).unwrap(), "Готово. Commit?\nFixed the crash.");
-        assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap(), "Готово. Fixed the crash.");
-        assert_eq!(finished_text(&step("", Some("Commit?"))).unwrap(), "Готово. Commit?");
-        assert_eq!(finished_text(&Ending::Said("**Готово**, см. `a.rs`".into())).unwrap(), "Готово. Готово, см. a.rs");
-        assert_eq!(finished_text(&Ending::Said(String::new())).unwrap(), "Готово");
+        let en = |ending: &Ending| finished_text(ending).unwrap().en;
+        assert_eq!(en(&step("Fixed the crash.", Some("Commit?"))), "Done. Commit?\nFixed the crash.");
+        assert_eq!(en(&step("Fixed the crash.", None)), "Done. Fixed the crash.");
+        assert_eq!(en(&step("", Some("Commit?"))), "Done. Commit?");
+        assert_eq!(en(&Ending::Said("**Done**, see `a.rs`".into())), "Done. Done, see a.rs");
+        assert_eq!(en(&Ending::Said(String::new())), "Done");
+        assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap().ru, "Готово. Fixed the crash.");
         let failed = |kind: &str, text: &str| Ending::Failed { kind: kind.into(), text: text.into() };
-        assert_eq!(finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(), "Остановлено: кончился лимит");
-        assert_eq!(finished_text(&failed("server_error", "API Error: 529\nOverloaded")).unwrap(), "Остановлено с ошибкой: API Error: 529");
+        assert_eq!(finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(), Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит"));
+        assert_eq!(en(&failed("server_error", "API Error: 529\nOverloaded")), "Stopped by an error: API Error: 529");
         assert_eq!(finished_text(&Ending::Interrupted), None);
-        let long = finished_text(&Ending::Said("слово ".repeat(100))).unwrap();
-        assert!(long.ends_with('…') && long.chars().count() <= MAX_FINISHED_CHARS, "{long}");
+        let long = finished_text(&Ending::Said("word ".repeat(100))).unwrap();
+        for text in [&long.en, &long.ru] {
+            assert!(text.ends_with('…') && text.chars().count() <= MAX_FINISHED_CHARS, "{text}");
+        }
+    }
+
+    #[test]
+    fn speaks_the_phones_language() {
+        let target = |language: Option<&str>| PushTarget {
+            token: "1".into(),
+            topic: "t".into(),
+            team: "T".into(),
+            sandbox: false,
+            finished: None,
+            relay: None,
+            language: language.map(Into::into),
+        };
+        let words = Words::new("Done", "Готово");
+        assert_eq!(words.for_target(&target(Some("ru"))), "Готово");
+        assert_eq!(words.for_target(&target(Some("ru-RU"))), "Готово");
+        assert_eq!(words.for_target(&target(Some("en-GB"))), "Done");
+        assert_eq!(words.for_target(&target(Some("de"))), "Done", "a language without words of its own");
+        assert_eq!(words.for_target(&target(None)), "Done", "an app from before the field");
     }
 
     #[test]
@@ -544,6 +618,7 @@ mod tests {
             sandbox: true,
             finished,
             relay: None,
+            language: None,
         };
         let targets = vec![("a".into(), target("1", Some(true))), ("b".into(), target("2", Some(false))), ("c".into(), target("3", None))];
         let names = |kind| wanting(targets.clone(), kind).into_iter().map(|(id, _)| id).collect::<Vec<String>>();
@@ -561,8 +636,10 @@ mod tests {
 
     #[test]
     fn the_payload_opens_the_session() {
-        let alert = Alert { title: "aeon".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
-        let p = payload("host1", &alert);
+        let alert = Alert { title: "aeon".into(), body: Words::new("Allow the command: ls", "Разрешить команду: ls"), session: "abc".into(), kind: Kind::Decision };
+        let russian = PushTarget { token: "1".into(), topic: "t".into(), team: "T".into(), sandbox: false, finished: None, relay: None, language: Some("ru".into()) };
+        let p = payload("host1", &alert, &russian);
+        assert_eq!(p["aps"]["alert"]["body"], "Разрешить команду: ls");
         assert_eq!(p["aps"]["alert"]["title"], "aeon");
         assert_eq!(p["aps"]["thread-id"], "abc");
         assert_eq!(p["host"], "host1");
@@ -601,7 +678,7 @@ mod tests {
 
     #[test]
     fn checks_where_the_phone_says_to_push() {
-        let direct = PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: false, finished: None, relay: None };
+        let direct = PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: false, finished: None, relay: None, language: None };
         check_target(&direct).unwrap();
         assert!(check_target(&PushTarget { token: String::new(), ..direct.clone() }).is_err());
         let key = data_encoding::BASE64.encode(&[7u8; 32]);
@@ -640,10 +717,11 @@ mod tests {
             sandbox: false,
             finished: Some(true),
             relay: Some(PushRelay { url: relay.clone(), handle, key: data_encoding::BASE64.encode(&key) }),
+            language: Some("ru".into()),
         };
         let home = std::env::temp_dir().join(format!("aeond-push-{}", std::process::id()));
         let pusher = Pusher::new(&home, secret).unwrap();
-        let alert = Alert { title: "Почини падение".into(), body: "Разрешить команду: ls".into(), session: "abc".into(), kind: Kind::Decision };
+        let alert = Alert { title: "Почини падение".into(), body: Words::new("Allow the command: ls", "Разрешить команду: ls"), session: "abc".into(), kind: Kind::Decision };
 
         let target = target(register().await);
         check_target(&target).unwrap();
@@ -653,7 +731,8 @@ mod tests {
         assert_eq!(got.path, format!("/3/device/{token}"));
         assert_eq!(got.headers["apns-collapse-id"], hidden_collapse_id(&key, "abc"));
         assert_eq!(got.body["host"], host);
-        assert_eq!(got.body["aps"]["alert"]["body"], "Claude ждёт ответа");
+        // The relay's own words, which the phone finds in its app by their key, in its language.
+        assert_eq!(got.body["aps"]["alert"]["loc-key"], "push.decision");
         assert!(!got.body.to_string().contains("Разрешить") && !got.body.to_string().contains("Почини"));
         assert_eq!(
             open(&key, got.body["sealed"].as_str().unwrap()),

@@ -86,7 +86,7 @@ struct RunSettingsCard: View {
         .shadow(color: .black.opacity(0.14), radius: 20, y: 12)
         .shadow(color: .black.opacity(0.06), radius: 5, y: 2)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Модель и усилие")
+        .accessibilityLabel("Model & Effort")
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
     }
@@ -121,15 +121,15 @@ struct RunSettingsCard: View {
 
     private var title: String {
         if let level { return Effort.title(level) }
-        if isMacSession { return "Без усилия" }
-        return choice.thinking ? "С размышлениями" : "Без размышлений"
+        if isMacSession { return String(localized: "No Effort Levels") }
+        return choice.thinking ? String(localized: "Thinking On") : String(localized: "Thinking Off")
     }
 
     private var mainPage: some View {
         VStack(spacing: 0) {
             header
             if isFast {
-                Text("Быстрый режим: быстрее, но дороже")
+                Text("Fast mode: quicker, but costs more")
                     .font(.system(size: 13))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
@@ -142,7 +142,7 @@ struct RunSettingsCard: View {
                     count: levels.isEmpty ? 2 : levels.count,
                     index: level.flatMap { levels.firstIndex(of: $0) } ?? (choice.thinking ? 1 : 0),
                     isMax: level == "max",
-                    label: levels.isEmpty ? "Размышления" : "Усилие",
+                    label: levels.isEmpty ? String(localized: "Thinking") : String(localized: "Effort"),
                     value: title
                 ) { index in
                     if levels.isEmpty {
@@ -179,8 +179,8 @@ struct RunSettingsCard: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Модель: \(ModelChoice.title(choice.model, in: models))")
-                .accessibilityHint("Сменить")
+                .accessibilityLabel("Model: \(ModelChoice.title(choice.model, in: models))")
+                .accessibilityHint("Changes the model")
             }
             .padding(.horizontal, 44)
             HStack {
@@ -210,8 +210,8 @@ struct RunSettingsCard: View {
         .scaleEffect(hasFast ? 1 : 0.5)
         .disabled(!hasFast)
         .accessibilityHidden(!hasFast)
-        .accessibilityLabel("Быстрый режим")
-        .accessibilityValue(isFast ? "Включён" : "Выключен")
+        .accessibilityLabel("Fast Mode")
+        .accessibilityValue(isFast ? Text("On") : Text("Off"))
     }
 
     private var resetButton: some View {
@@ -229,7 +229,7 @@ struct RunSettingsCard: View {
         .buttonStyle(.plain)
         .opacity(isBaseline ? 0.3 : 1)
         .disabled(isBaseline)
-        .accessibilityLabel(isMacSession ? "Вернуть как в меню на Mac" : "Вернуть по умолчанию")
+        .accessibilityLabel(isMacSession ? Text("Reset to the Menu on Mac") : Text("Reset to Default"))
     }
 
     // MARK: Models
@@ -239,7 +239,7 @@ struct RunSettingsCard: View {
         let pickedOther = others.first { $0.value == choice.model }
         return VStack(spacing: 0) {
             ZStack {
-                Text("Модель")
+                Text("Model")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -257,7 +257,7 @@ struct RunSettingsCard: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Назад")
+                    .accessibilityLabel("Back")
                     Spacer()
                 }
                 .padding(.leading, 6)
@@ -268,7 +268,7 @@ struct RunSettingsCard: View {
             }
             ScrollView {
                 VStack(spacing: 0) {
-                    ModelRow(name: "По умолчанию", trailing: ModelChoice.defaultName(in: models), isOn: choice.model == nil) {
+                    ModelRow(name: String(localized: "Default"), trailing: ModelChoice.defaultName(in: models), isOn: choice.model == nil) {
                         pick(nil)
                     }
                     ForEach(main) { option in
@@ -280,7 +280,7 @@ struct RunSettingsCard: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Color.clear.frame(width: 22)
-                                Text("Другие модели")
+                                Text("Other Models")
                                     .font(.system(size: 17))
                                     .foregroundStyle(.ink)
                                 Spacer(minLength: 8)
@@ -300,7 +300,7 @@ struct RunSettingsCard: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(RowPress())
-                        .accessibilityValue(showsOthers ? "Раскрыто" : (pickedOther?.displayName ?? ""))
+                        .accessibilityValue(showsOthers ? String(localized: "Expanded") : (pickedOther?.displayName ?? ""))
                         if showsOthers {
                             VStack(spacing: 0) {
                                 ForEach(others) { option in
@@ -364,7 +364,7 @@ struct RunSettingsCard: View {
 }
 
 /// The level's name, rolling up as it rises and down as it falls, the one leaving blurred; at
-/// "Максимальное" a sheen runs over it.
+/// "Max" a sheen runs over it.
 private struct RollingTitle: View {
     let text: String
     let rises: Bool

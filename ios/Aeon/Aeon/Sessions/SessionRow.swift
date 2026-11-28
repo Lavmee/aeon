@@ -92,12 +92,12 @@ struct SessionRow: View {
             Circle()
                 .fill(.danger)
                 .frame(width: 8, height: 8)
-                .accessibilityLabel("Сообщение не отправлено")
+                .accessibilityLabel("Message not sent")
         } else if failed {
             Circle()
                 .fill(.danger)
                 .frame(width: 8, height: 8)
-                .accessibilityLabel("Остановилась с ошибкой")
+                .accessibilityLabel("Ended with an error")
         } else {
             mark
         }
@@ -110,9 +110,9 @@ struct SessionRow: View {
             Circle()
                 .fill(.waiting)
                 .frame(width: 8, height: 8)
-                .accessibilityLabel("Ждёт решения")
+                .accessibilityLabel("Needs you")
         case .running:
-            WorkingDot(size: 8, column: 8, isActive: animates, label: "Claude работает")
+            WorkingDot(size: 8, column: 8, isActive: animates, label: String(localized: "Claude is working"))
                 .frame(height: 8)
         case .none:
             Color.clear.frame(width: 8, height: 8)
@@ -128,7 +128,7 @@ struct SessionRow: View {
             if isLive, session.desktop?.surface == "terminal" {
                 Image(systemName: "apple.terminal")
                     .font(.system(size: 12))
-                    .accessibilityLabel("Открыта в терминале")
+                    .accessibilityLabel("Open in Terminal")
             }
             if attention == .running, let since = activity?.since {
                 // How long Claude has been at it, ticking each second where it can be seen.
@@ -146,16 +146,16 @@ struct SessionRow: View {
         }
     }
 
-    /// `2 мин`, `3 ч`, `вчера`, `5 дн`, `12 нояб.`.
+    /// `2 min`, `3 h`, `yesterday`, `5 d`, `Nov 12`.
     static func ago(_ date: Date, now: Date = .now) -> String {
         let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "сейчас" }
-        if seconds < 3600 { return "\(Int(seconds / 60)) мин" }
+        if seconds < 60 { return String(localized: "now") }
+        if seconds < 3600 { return String(localized: "\(Int(seconds / 60)) min") }
         let calendar = Calendar.current
-        if calendar.isDate(date, inSameDayAs: now) || seconds < 6 * 3600 { return "\(Int(seconds / 3600)) ч" }
-        if calendar.isDateInYesterday(date) { return "вчера" }
+        if calendar.isDate(date, inSameDayAs: now) || seconds < 6 * 3600 { return String(localized: "\(Int(seconds / 3600)) h") }
+        if calendar.isDateInYesterday(date) { return String(localized: "yesterday") }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-        if days < 7 { return "\(days) дн" }
+        if days < 7 { return String(localized: "\(days) d") }
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
 
@@ -167,28 +167,28 @@ struct SessionRow: View {
 
     // MARK: The second line
 
-    /// `Ждёт решения · aeon`, `Правит LocalStore.swift · на Mac`, or what was last asked.
+    /// `Needs you · aeon`, `Editing LocalStore.swift · on Mac`, or what was last asked.
     private var detail: Text? {
-        let place: String? = isLive ? session.desktop.map { $0.surface == "terminal" ? "в терминале" : "на Mac" } : nil
+        let place: String? = isLive ? session.desktop.map { $0.surface == "terminal" ? String(localized: "in Terminal") : String(localized: "on Mac") } : nil
         switch attention {
         case .waiting:
             let rest = [showsFolder ? session.folderName : nil, place].compactMap { $0 }
-            return rest.reduce(Text("Ждёт решения").foregroundStyle(.waitingInk)) { Text("\($0) · \($1)") }
+            return rest.reduce(Text("Needs you").foregroundStyle(.waitingInk)) { Text("\($0) · \($1)") }
         case .running:
-            let doing = activity?.tool ?? "Работает"
+            let doing = activity?.tool ?? String(localized: "Running")
             let rest = [place ?? (showsFolder ? session.folderName : nil)].compactMap { $0 }
             return rest.reduce(Text(doing)) { Text("\($0) · \($1)") }
         case .none:
             if let unsent {
-                let line = Text("Не отправлено").foregroundStyle(.dangerInk)
+                let line = Text("Not sent").foregroundStyle(.dangerInk)
                 return Text("\(line) · \(Self.oneLine(unsent))")
             }
             if ranWhenLost {
-                return Text("Работала, когда пропала связь")
+                return Text("Was running when the connection was lost")
             }
             if failed {
                 let rest = [showsFolder ? session.folderName : nil, place].compactMap { $0 }
-                return rest.reduce(Text("Остановилась с ошибкой").foregroundStyle(.dangerInk)) { Text("\($0) · \($1)") }
+                return rest.reduce(Text("Ended with an error").foregroundStyle(.dangerInk)) { Text("\($0) · \($1)") }
             }
             var parts: [String] = []
             if let prompt = session.lastPrompt, prompt != session.displayTitle {

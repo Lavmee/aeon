@@ -15,6 +15,7 @@ on:
       - "scripts/licenses.py"
       - "scripts/license-texts/**"
       - "LICENSE-*"
+      - "mac/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -125,6 +126,19 @@ jobs:
           grep -rqa ForeskoChatSDK "$DERIVED/app/Build/Products/Debug-iphonesimulator/Aeon.app" \
             || { echo "::error::the official build has the open chat, not ForeskoChatSDK"; exit 1; }
 
+      # Every text of the app has its Russian: Xcode exports what it finds in the code and the String
+      # Catalogs (the app's, AeonCore's, AeonChat's), and a string without Russian fails.
+      - name: Translations
+        working-directory: ios/Aeon
+        env:
+          AEON_CHAT_SDK: "1"
+        run: |
+          out="$RUNNER_TEMP/localizations"
+          rm -rf "$out"
+          xcodebuild -exportLocalizations -project Aeon.xcodeproj -localizationPath "$out" -exportLanguage ru \
+            -derivedDataPath "$DERIVED/app" > "$RUNNER_TEMP/export.log" 2>&1 || { tail -40 "$RUNNER_TEMP/export.log"; exit 1; }
+          python3 ../../scripts/check-translations.py "$out"
+
       - name: App (open chat)
         working-directory: ios/Aeon
         run: |
@@ -136,3 +150,8 @@ jobs:
           if grep -rqa ForeskoChatSDK "$DERIVED/app-open/Build/Products/Debug-iphonesimulator/Aeon.app"; then
             echo "::error::the open build links ForeskoChatSDK"; exit 1
           fi
+
+      # The menu bar app, which only the owner's Mac builds otherwise (scripts/build-app.sh): that its
+      # Swift compiles.
+      - name: Menu bar app
+        run: swift build --package-path mac

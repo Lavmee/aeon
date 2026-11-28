@@ -59,7 +59,7 @@ struct NextStepCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                .accessibilityAction(named: isRecapOpen ? "Свернуть" : "Показать целиком") { isRecapOpen.toggle() }
+                .accessibilityAction(named: isRecapOpen ? Text("Collapse") : Text("Show in Full")) { isRecapOpen.toggle() }
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
@@ -70,7 +70,7 @@ struct NextStepCard: View {
                 .buttonStyle(.plain)
                 .padding(.top, -8)
                 .padding(.trailing, -8)
-                .accessibilityLabel("Скрыть")
+                .accessibilityLabel("Hide")
             }
             if !step.replies.isEmpty {
                 // Side by side while they fit, one under another when they don't.
@@ -105,7 +105,7 @@ struct NextStepCard: View {
             .buttonStyle(.plain)
             .disabled(!canAnswer)
             .opacity(canAnswer ? 1 : 0.5)
-            .accessibilityHint("Отправить ответ")
+            .accessibilityHint("Send the answer")
         }
     }
 }

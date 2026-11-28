@@ -140,7 +140,7 @@ final class AppModel {
 
     /// Pairs with a Mac, adding it to the others, and shows it.
     func pair(_ link: PairingLink, deviceName: String) async throws {
-        guard let node else { throw RemoteError(startupError ?? "Нет ключа устройства") }
+        guard let node else { throw RemoteError(startupError ?? String(localized: "No device key")) }
         let name = try await node.pair(link, deviceName: deviceName)
         let host = PairedHost(id: link.hostId, name: name, os: link.os)
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
@@ -356,16 +356,16 @@ final class AppModel {
     }
 
     private var unreachable: String {
-        guard let host, !host.isMac else { return "Mac не отвечает: он спит, офлайн, или Aeon на нём не запущен." }
-        return "\(host.word) не отвечает: он офлайн, или aeond на нём не запущен."
+        guard let host, !host.isMac else { return String(localized: "The Mac isn't answering: it's asleep, offline, or Aeon isn't running on it.") }
+        return String(localized: "\(host.word) isn't answering: it's offline, or aeond isn't running on it.")
     }
 
     /// What a failed connection means for the person, instead of the transport's words.
     private func explain(_ error: any Error) -> String {
         let text = error.localizedDescription
         if text.localizedCaseInsensitiveContains("not paired") {
-            guard let host, !host.isMac else { return "Mac забыл этот iPhone. Отсканируйте новый QR-код в меню Aeon на Mac." }
-            return "\(host.word) забыл этот iPhone. Новый QR-код покажет aeond pair на сервере."
+            guard let host, !host.isMac else { return String(localized: "The Mac has forgotten this iPhone. Scan a new QR code from the Aeon menu on the Mac.") }
+            return String(localized: "\(host.word) has forgotten this iPhone. Run aeond pair on the server for a new QR code.")
         }
         if RemoteError.isOffline(error) {
             return unreachable
@@ -459,7 +459,7 @@ final class AppModel {
 
     /// Starts Claude in `folder` on the Mac shown and returns once it reports the new session's id.
     func startSession(in folder: String, prompt: String, mode: PermissionMode, choice: RunChoice) async throws -> SessionRoute {
-        guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError("\(host?.word ?? "Mac") не подключён") }
+        guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError(String(localized: "\(host?.word ?? "Mac") isn't connected")) }
         let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
         let run = try await remote.run(RunRequest(cwd: folder, prompt: prompt, permissionMode: mode, model: asked.model,
                                                   thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
@@ -486,7 +486,7 @@ final class AppModel {
                     }
                     relay.finish()
                     if waiting {
-                        continuation.resume(throwing: RemoteError("Claude не запустился"))
+                        continuation.resume(throwing: RemoteError(String(localized: "Claude didn't start")))
                     }
                 } catch {
                     relay.finish(throwing: error)

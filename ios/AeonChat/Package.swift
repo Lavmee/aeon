@@ -11,6 +11,7 @@ let usesSDK = Context.environment["AEON_CHAT_SDK"] == "1"
 
 let package = Package(
     name: "AeonChat",
+    defaultLocalization: "en",
     platforms: [.iOS(.v18)],
     products: [
         .library(name: "AeonChat", targets: ["AeonChat"])
@@ -22,6 +23,8 @@ let package = Package(
         .target(
             name: "AeonChat",
             dependencies: usesSDK ? [.product(name: "ForeskoChatSDK", package: "ForeskoChatSDK")] : [],
+            // The open chat's few words, in English with their Russian.
+            resources: [.process("Resources")],
             swiftSettings: usesSDK ? [.define("AEON_CHAT_SDK")] : []
         )
     ]

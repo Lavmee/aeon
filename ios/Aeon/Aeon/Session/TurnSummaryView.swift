@@ -33,7 +33,7 @@ struct TurnSummaryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(Russian.plural(count, "Изменён \(count) файл", "Изменено \(count) файла", "Изменено \(count) файлов"))
+                    Text("\(count) files changed")
                         .foregroundStyle(.ink)
                     Spacer(minLength: 8)
                     DiffLabel.text(changes.diff)
@@ -48,7 +48,7 @@ struct TurnSummaryView: View {
                 Divider()
                     .padding(.top, 6)
                 HStack {
-                    Text("Посмотреть изменения")
+                    Text("View Changes")
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))

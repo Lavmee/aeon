@@ -86,8 +86,8 @@ extension SessionModel {
         pendingMacMode = nil
         pendingMacChoice = nil
         runError = error.contains("not open")
-            ? "Сессия уже не открыта на \(hostWord)"
-            : "\(hostWord) не принял: \(error)"
+            ? String(localized: "The session is no longer open on \(hostWord)")
+            : String(localized: "\(hostWord) didn't accept it: \(error)")
     }
 }
 
@@ -104,8 +104,8 @@ enum MacMode {
     static func title(_ mode: String) -> String {
         if let known = PermissionMode(rawValue: mode) { return known.title }
         return switch mode {
-        case "bypassPermissions": "Без разрешений"
-        case "dontAsk": "Не спрашивать"
+        case "bypassPermissions": String(localized: "Bypass Permissions")
+        case "dontAsk": String(localized: "Don't Ask")
         default: mode
         }
     }

@@ -17,7 +17,7 @@ struct AeonApp: App {
             }
         }
 
-        Window("Подключить телефон", id: PairingView.windowID) {
+        Window("Pair a Phone", id: PairingView.windowID) {
             PairingView(controller: controller)
         }
         .windowResizability(.contentSize)
@@ -72,13 +72,13 @@ extension DaemonController {
 
     var statusLine: String {
         switch phase {
-        case .starting: return "Запуск…"
-        case .stopped: return "Остановлен"
-        case .failed(let reason): return "Ошибка: \(reason)"
+        case .starting: return String(localized: "Starting…")
+        case .stopped: return String(localized: "Stopped")
+        case .failed(let reason): return String(localized: "Error: \(reason)")
         case .external, .running:
-            guard let status else { return phase == .external ? "Запущен вне приложения" : "Запуск…" }
-            let reach = status.online ? "В сети" : "Только локальная сеть"
-            let suffix = phase == .external ? " · вне приложения" : ""
+            guard let status else { return phase == .external ? String(localized: "Running outside the app") : String(localized: "Starting…") }
+            let reach = status.online ? String(localized: "Online") : String(localized: "Local network only")
+            let suffix = phase == .external ? String(localized: " · outside the app") : ""
             return "\(reach) · \(status.hostName)\(suffix)"
         }
     }
@@ -96,7 +96,7 @@ struct MenuContent: View {
 
         Divider()
 
-        Button("Подключить телефон…") {
+        Button("Pair a Phone…") {
             Task {
                 await controller.beginPairing()
                 openWindow(id: PairingView.windowID)
@@ -107,7 +107,7 @@ struct MenuContent: View {
 
         devicesMenu
         if let running = controller.status?.running, !running.isEmpty {
-            Menu("Сейчас работает (\(running.count))") {
+            Menu("Running Now (\(running.count))") {
                 ForEach(running) { run in
                     Text("▶ \(URL(fileURLWithPath: run.cwd).lastPathComponent) — \(run.device)")
                 }
@@ -116,31 +116,35 @@ struct MenuContent: View {
         if let desktop = controller.status?.desktop, !desktop.isEmpty {
             // Sessions the phone reaches through the aeon mod, not a second Claude.
             let working = desktop.filter(\.busy).count
-            Text("Сессий Claude на связи: \(desktop.count)" + (working > 0 ? ", работают: \(working)" : ""))
+            if working > 0 {
+                Text("Claude sessions reached: \(desktop.count), working: \(working)")
+            } else {
+                Text("Claude sessions reached: \(desktop.count)")
+            }
         }
 
         Divider()
 
         Menu("Claude: \(claudeLabel)") {
-            Button("Выбрать файл…") { controller.chooseClaude() }
-            Button("Искать автоматически") { controller.resetClaude() }
+            Button("Choose File…") { controller.chooseClaude() }
+            Button("Find Automatically") { controller.resetClaude() }
                 .disabled(controller.claudeOverride == nil)
         }
-        Toggle("Запускать при входе", isOn: Binding(
+        Toggle("Open at Login", isOn: Binding(
             get: { controller.launchAtLogin },
             set: { controller.setLaunchAtLogin($0) }
         ))
-        Button("Открыть лог") { controller.revealLog() }
+        Button("Open Log") { controller.revealLog() }
         if controller.phase == .stopped {
-            Button("Запустить демон") { controller.start() }
+            Button("Start Daemon") { controller.start() }
         } else {
-            Button("Перезапустить демон") { controller.restart() }
+            Button("Restart Daemon") { controller.restart() }
                 .disabled(controller.phase == .external)
         }
 
         Divider()
 
-        Button("Выйти") {
+        Button("Quit") {
             controller.stop()
             NSApp.terminate(nil)
         }
@@ -150,16 +154,16 @@ struct MenuContent: View {
     @ViewBuilder
     private var devicesMenu: some View {
         let devices = controller.status?.devices ?? []
-        Menu("Устройства (\(devices.count))") {
+        Menu("Devices (\(devices.count))") {
             if devices.isEmpty {
-                Text("Нет подключённых устройств")
+                Text("No paired devices")
             }
             ForEach(devices) { device in
                 Menu("\(device.connected ? "●" : "○") \(device.name)") {
-                    Text(device.connected ? "Подключено сейчас" : "Не в сети")
+                    Text(device.connected ? "Connected now" : "Offline")
                     Text("ID \(device.id.prefix(12))…")
                     Divider()
-                    Button("Удалить устройство") {
+                    Button("Remove Device") {
                         Task { await controller.revoke(device) }
                     }
                 }
@@ -169,8 +173,8 @@ struct MenuContent: View {
 
     private var claudeLabel: String {
         let path = controller.status?.claudeBin ?? controller.claudeOverride
-        guard let path else { return "автопоиск" }
-        if path.contains("/Claude/claude-code/") { return "из приложения Claude" }
+        guard let path else { return String(localized: "automatic") }
+        if path.contains("/Claude/claude-code/") { return String(localized: "from the Claude app") }
         return path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
 }

@@ -66,9 +66,9 @@ struct ClaudeSyncPlanTests {
         let (ia, ib) = await inventories(a, b)
         let plan = ClaudeSyncPlan(a: ia, b: ib, nameA: "Mac", nameB: "Annex", direction: .twoWay)
         let app = try #require(plan.items.first { $0.id == "memory:github.com/o/app" })
-        #expect(app.canSync && app.detail == "→ 1 · ← 2 · индекс сольётся")
+        #expect(app.canSync && app.detail == "→ 1 · ← 2 · the index will merge")
         let solo = try #require(plan.items.first { $0.id == "memory:github.com/o/solo" })
-        #expect(!solo.canSync && solo.detail == "Нет клона на Annex")
+        #expect(!solo.canSync && solo.detail == "No clone on Annex")
 
         let outcome = try await plan.run(Set(plan.items.map(\.id)), a: a, b: b)
         #expect(outcome.filesToB == 3 && outcome.filesToA == 3) // a.md, the skill, the index; b.md, s.md, the index
@@ -94,7 +94,7 @@ struct ClaudeSyncPlanTests {
         let (ia, ib) = await inventories(a, b)
         let plan = ClaudeSyncPlan(a: ia, b: ib, nameA: "Mac", nameB: "Annex", direction: .oneWay)
         let app = try #require(plan.items.first { $0.id == "memory:github.com/o/app" })
-        #expect(app.detail == "→ 1 · на Annex новее: 1")
+        #expect(app.detail == "→ 1 · newer on Annex: 1")
         // Not picked: nothing moves.
         #expect(try await plan.run([], a: a, b: b) == ClaudeSyncPlan.Outcome())
         _ = try await plan.run([app.id], a: a, b: b)

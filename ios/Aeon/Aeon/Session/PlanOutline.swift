@@ -16,16 +16,18 @@ struct PlanOutline: Hashable, Sendable {
         files = Self.files(in: markdown)
     }
 
-    /// `Затронет ComposerView.swift, Info.plist и SpeechInput.swift`.
+    /// `Will touch ComposerView.swift, Info.plist and SpeechInput.swift`. The files past three
+    /// are counted on their own, as a plural, and take the last one's place in the sentence.
     var filesLine: String? {
         guard !files.isEmpty else { return nil }
         let shown = Array(files.prefix(3))
         if files.count > shown.count {
             let more = files.count - shown.count
-            return "Затронет \(shown.joined(separator: ", ")) и ещё \(more) \(Russian.plural(more, "файл", "файла", "файлов"))"
+            let rest = String(localized: "\(more) more files")
+            return String(localized: "Will touch \(shown.joined(separator: ", ")) and \(rest)")
         }
-        guard shown.count > 1, let last = shown.last else { return "Затронет \(shown[0])" }
-        return "Затронет \(shown.dropLast().joined(separator: ", ")) и \(last)"
+        guard shown.count > 1, let last = shown.last else { return String(localized: "Will touch \(shown[0])") }
+        return String(localized: "Will touch \(shown.dropLast().joined(separator: ", ")) and \(last)")
     }
 
     // MARK: Reading the Markdown
@@ -82,7 +84,7 @@ struct PlanOutline: Hashable, Sendable {
         return found.map(Self.short)
     }
 
-    /// `1. Общая логика` or `A. What's new` without its number; `nil` for a heading without one.
+    /// `1. Shared logic` or `A. What's new` without its number; `nil` for a heading without one.
     private static func unnumbered(_ heading: String) -> String? {
         let mark = heading.prefix { $0.isNumber || ($0.isUppercase && $0.isLetter && $0.isASCII) }
         guard !mark.isEmpty, mark.count <= 2, mark.allSatisfy(\.isNumber) || mark.count == 1 else { return nil }

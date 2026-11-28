@@ -65,7 +65,7 @@ struct ComposerCard<Leading: View>: View {
                         .foregroundStyle(.accent)
                         .frame(height: 22)
                         .transition(.scale(scale: 0.3).combined(with: .opacity))
-                        .accessibilityLabel("Быстрый режим")
+                        .accessibilityLabel("Fast Mode")
                 }
             }
             .animation(.spring(duration: 0.4, bounce: 0.4), value: isFast)
@@ -117,7 +117,7 @@ struct ComposerCard<Leading: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .accessibilityLabel(action == .stop ? "Остановить" : "Отправить")
+        .accessibilityLabel(action == .stop ? Text("Stop") : Text("Send"))
         .sensoryFeedback(.impact(weight: .light), trigger: action == .stop)
     }
 
@@ -158,7 +158,7 @@ struct ComposerTool: View {
     }
 }
 
-/// A menu in the composer's lower row, by its choice's name: `Спрашивать ⌄`, `Модель ⌄`.
+/// A menu in the composer's lower row, by its choice's name: `Ask ⌄`, `Model ⌄`.
 struct ComposerMenuLabel: View {
     let title: String
     /// A blue bulb before the title: Claude thinks before it answers.
@@ -171,7 +171,7 @@ struct ComposerMenuLabel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.accent)
             }
-            // A model's name beside the mode's fills the row: `Спрашивать` and `Opus 4.8` fit a
+            // A model's name beside the mode's fills the row: `Accept Edits` and `Opus 4.8` fit a
             // little smaller rather than cut.
             Text(title)
                 .lineLimit(1)
@@ -197,7 +197,7 @@ struct RunSettingsButtons: View {
     /// edge down, in the window.
     @Binding var card: CGRect?
     /// Under the modes: when they apply.
-    var note = "Для следующего запуска"
+    var note = String(localized: "For the next run")
     @State private var chip = WindowFrame()
     @Environment(\.composerFrame) private var composer
 
@@ -209,7 +209,7 @@ struct RunSettingsButtons: View {
             ComposerMenuLabel(title: mode.title)
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("Режим разрешений: \(mode.title)")
+        .accessibilityLabel("Permission Mode: \(mode.title)")
         Button {
             // The card grows out of the chip and stands above the whole composer, whatever is
             // written in it: the chip's place across, the composer's top edge down.
@@ -223,19 +223,19 @@ struct RunSettingsButtons: View {
         }
         .buttonStyle(.plain)
         .background(WindowFrameProbe(frame: chip))
-        .accessibilityLabel("Модель: \(ModelChoice.shortTitle(choice.model, in: models))")
+        .accessibilityLabel("Model: \(ModelChoice.shortTitle(choice.model, in: models))")
         .accessibilityValue(chipValue)
-        .accessibilityHint("Модель, усилие и быстрый режим")
+        .accessibilityHint("Model, effort, and fast mode")
     }
 
     private var chipValue: String {
         var parts: [String] = []
         if let level = choice.level(in: models) {
-            parts.append("усилие: \(Effort.title(level).lowercased())")
+            parts.append(String(localized: "effort: \(Effort.title(level).lowercased())"))
         } else {
-            parts.append(choice.thinking ? "с размышлениями" : "без размышлений")
+            parts.append(choice.thinking ? String(localized: "thinking on") : String(localized: "thinking off"))
         }
-        if choice.isFast(in: models) { parts.append("быстрый режим") }
+        if choice.isFast(in: models) { parts.append(String(localized: "fast mode")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -257,16 +257,16 @@ struct MacSettingsButtons: View {
                     let lowers = settings.setsMode && MacMode.canLower(from: mode, to: option.rawValue)
                     Toggle(isOn: Binding(get: { isOn }, set: { if $0 { model.setMacMode(option) } })) {
                         Text(option.title)
-                        Text(isOn || lowers ? option.meaning : "Только на \(model.hostWord)")
+                        Text(isOn || lowers ? option.meaning : String(localized: "Only on \(model.hostWord)"))
                     }
                     .disabled(!isOn && !lowers)
                 }
-                Text(settings.setsMode ? "Понизить можно отсюда, повысить — на \(model.hostWord)" : "Режим меняется на \(model.hostWord)")
+                settings.setsMode ? Text("Lower it here, raise it on \(model.hostWord)") : Text("Change the mode on \(model.hostWord)")
             } label: {
                 ComposerMenuLabel(title: MacMode.title(mode))
             }
             .menuOrder(.fixed)
-            .accessibilityLabel("Режим разрешений на \(model.hostWord): \(MacMode.title(mode))")
+            .accessibilityLabel("Permission Mode on \(model.hostWord): \(MacMode.title(mode))")
         }
         let choice = model.macChoice
         let title = ModelChoice.shortTitle(choice.model, in: models)
@@ -280,9 +280,9 @@ struct MacSettingsButtons: View {
         }
         .buttonStyle(.plain)
         .background(WindowFrameProbe(frame: chip))
-        .accessibilityLabel("Модель: \(title)")
-        .accessibilityValue(choice.level(in: models).map { "усилие: \(Effort.title($0).lowercased())" } ?? "")
-        .accessibilityHint(settings.isOverridden ? "Выбрана с телефона, поверх меню на \(model.hostWord)" : "Модель и усилие")
+        .accessibilityLabel("Model: \(title)")
+        .accessibilityValue(choice.level(in: models).map { String(localized: "effort: \(Effort.title($0).lowercased())") } ?? "")
+        .accessibilityHint(settings.isOverridden ? Text("Picked on the phone, over the menu on \(model.hostWord)") : Text("Model & Effort"))
     }
 }
 

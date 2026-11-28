@@ -165,7 +165,8 @@ pub fn lighten(value: &mut Value) {
     }
 }
 
-/// The text's first `max` bytes, at a character's edge, and how much more there is on the Mac.
+/// The text's first `max` bytes, at a character's edge, and how much more there is on the Mac, in
+/// figures only: the line goes to phones in any language.
 fn cut(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
@@ -174,7 +175,7 @@ fn cut(text: &str, max: usize) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}\n… (ещё {} КБ {})", &text[..end], (text.len() - end).div_ceil(1024), crate::HERE)
+    format!("{}\n… (+{} KB)", &text[..end], (text.len() - end).div_ceil(1024))
 }
 
 #[cfg(test)]
@@ -278,6 +279,6 @@ mod tests {
         assert_eq!(blocks[0]["content"][0]["source"]["omitted_bytes"], 100_000);
         assert!(blocks[0]["content"][0]["source"].get("data").is_none());
         let text = blocks[1]["content"].as_str().unwrap();
-        assert!(text.len() < MAX_TEXT + 100 && text.ends_with(&format!("КБ {})", crate::HERE)), "{}", &text[text.len() - 40..]);
+        assert!(text.len() < MAX_TEXT + 100 && text.ends_with(" KB)"), "{}", &text[text.len() - 40..]);
     }
 }

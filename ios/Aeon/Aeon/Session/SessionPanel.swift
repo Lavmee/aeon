@@ -18,22 +18,22 @@ struct SessionPanel: View {
             VStack(alignment: .leading, spacing: 20) {
                 ContextSection(model: model, fill: model.context, isShown: isShown)
                 if !model.plan.isEmpty {
-                    section("Задачи", trailing: Text(progress).foregroundStyle(.inkSecondary)) {
+                    section("Tasks", trailing: Text(progress).foregroundStyle(.inkSecondary)) {
                         PlanList(plan: model.plan)
                     }
                 }
                 if !files.isEmpty {
-                    section("Изменения", trailing: DiffLabel.text(model.diffTotal).fontWeight(.semibold)) {
+                    section("Changes", trailing: DiffLabel.text(model.diffTotal).fontWeight(.semibold)) {
                         FileRows(files: files, open: showChanges)
                     }
                 }
                 if !running.isEmpty {
-                    section("Работают") {
+                    section("In Progress") {
                         TaskRows(tasks: running)
                     }
                 }
                 if !ended.isEmpty {
-                    section("Завершились") {
+                    section("Finished") {
                         TaskRows(tasks: Array(ended.suffix(Self.endedShown).reversed()))
                     }
                 }
@@ -47,27 +47,27 @@ struct SessionPanel: View {
                 EmptyPanel()
             }
         }
-        .navigationTitle("Сессия")
+        .navigationTitle("Session")
         .toolbarTitleDisplayMode(.inlineLarge)
     }
 
     /// How many ended tasks the panel keeps in view, the latest first.
     private static let endedShown = 8
 
-    /// `3 из 5`, of the task list.
+    /// `3 of 5`, of the task list.
     private var progress: String {
         let done = model.plan.filter { $0.status == .done }.count
-        return "\(done) из \(model.plan.count)"
+        return String(localized: "\(done) of \(model.plan.count)")
     }
 
-    private func section<Content: View>(_ title: String, trailing: Text? = nil, @ViewBuilder content: () -> Content) -> some View {
+    private func section<Content: View>(_ title: LocalizedStringKey, trailing: Text? = nil, @ViewBuilder content: () -> Content) -> some View {
         PanelSection(title: title, trailing: trailing, content: content)
     }
 }
 
 /// A section of the panel: its title, a figure beside it, and its card.
 private struct PanelSection<Content: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     var trailing: Text?
     @ViewBuilder let content: Content
 
@@ -108,7 +108,7 @@ private struct ContextSection: View {
         let breakdown = compacting ? nil : fill.breakdown
         let isOpen = isOpen && breakdown != nil
         let hot = fill.isNearlyFull && !compacting
-        PanelSection(title: "Контекст", trailing: compacting ? nil : percentText(hot: hot)) {
+        PanelSection(title: "Context", trailing: compacting ? nil : percentText(hot: hot)) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     withAnimation(.smooth(duration: 0.3)) { self.isOpen.toggle() }
@@ -127,7 +127,7 @@ private struct ContextSection: View {
                         }
                         caption(compacting: compacting, canOpen: breakdown != nil, isOpen: isOpen)
                         if hot {
-                            Text("Скоро Claude сожмёт разговор сам")
+                            Text("Claude will compact the conversation soon")
                                 .font(.footnote)
                                 .foregroundStyle(.waitingInk)
                                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -146,7 +146,7 @@ private struct ContextSection: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityRemoveTraits(breakdown == nil ? .isButton : [])
                 .accessibilityLabel(spokenLabel(compacting: compacting))
-                .accessibilityHint(breakdown == nil ? "" : isOpen ? "Скрыть, из чего он состоит" : "Показать, из чего он состоит")
+                .accessibilityHint(breakdown == nil ? "" : isOpen ? String(localized: "Hide what fills the context") : String(localized: "Show what fills the context"))
                 if isOpen, let breakdown {
                     ContextBreakdownList(breakdown: breakdown)
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -191,12 +191,12 @@ private struct ContextSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     WorkingDot()
-                    Text("Сжимает разговор")
+                    Text("Compacting the conversation")
                         .shimmering()
                 }
                 .font(.subheadline.weight(.medium))
                 // Under the words, past the dot's column.
-                Text("Обычно это меньше минуты")
+                Text("Usually under a minute")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
                     .padding(.leading, 23)
@@ -216,7 +216,7 @@ private struct ContextSection: View {
                     .opacity(canOpen ? 1 : 0)
             }
         } else {
-            Text("Появится после ответа Claude")
+            Text("Shows up once Claude answers")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
         }
@@ -228,7 +228,7 @@ private struct ContextSection: View {
         VStack(spacing: 0) {
             Divider()
             Label {
-                Text("Сжать отсюда нельзя: сессия открыта со старой версией мода. Обновится, когда Claude на \(model.hostWord) перезапустится.")
+                Text("Can't compact from here: the session is open with an older version of the mod. It updates when Claude restarts on \(model.hostWord).")
             } icon: {
                 Image(systemName: "arrow.down.and.line.horizontal.and.arrow.up")
                     .font(.system(size: 13, weight: .medium))
@@ -251,7 +251,7 @@ private struct ContextSection: View {
                     Image(systemName: "arrow.down.and.line.horizontal.and.arrow.up")
                         .font(.system(size: 15, weight: .medium))
                         .frame(width: 18)
-                    Text("Сжать контекст")
+                    Text("Compact Context")
                         .font(.subheadline.weight(.medium))
                 }
                 .padding(.horizontal, 16)
@@ -261,15 +261,16 @@ private struct ContextSection: View {
             .tint(.accent)
             // Claude Code compacts between turns only.
             .disabled(model.desktop?.busy == true)
-            .accessibilityHint(model.desktop?.busy == true ? "Можно, когда Claude закончит ход" : "Как /compact на \(model.hostWord)")
+            .accessibilityHint(model.desktop?.busy == true ? String(localized: "Available once Claude finishes the turn") : String(localized: "Like /compact on \(model.hostWord)"))
         }
     }
 
     private func spokenLabel(compacting: Bool) -> String {
-        if compacting { return "Сжимает разговор. Обычно это меньше минуты" }
-        guard let percent = fill.percent, let used = fill.usedText else { return "Появится после ответа Claude" }
-        let warning = fill.isNearlyFull ? ". Скоро Claude сожмёт разговор сам" : ""
-        return "Заполнен на \(percent) процентов, \(used)\(warning)"
+        if compacting { return String(localized: "Compacting the conversation. Usually under a minute") }
+        guard let percent = fill.percent, let used = fill.usedText else { return String(localized: "Shows up once Claude answers") }
+        return fill.isNearlyFull
+            ? String(localized: "\(percent) percent full, \(used). Claude will compact the conversation soon")
+            : String(localized: "\(percent) percent full, \(used)")
     }
 }
 
@@ -329,19 +330,19 @@ private struct ContextBreakdownList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            row("Системный промпт", breakdown.system, color: .vizSystem)
-            row("Инструменты", breakdown.tools, color: .vizTools)
-            row("Сообщения", breakdown.messages, color: .vizMessages)
-            row("Свободно", breakdown.free, color: nil)
+            row("System prompt", breakdown.system, color: .vizSystem)
+            row("Tools", breakdown.tools, color: .vizTools)
+            row("Messages", breakdown.messages, color: .vizMessages)
+            row("Free space", breakdown.free, color: nil)
         }
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 12)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Из чего состоит контекст")
+        .accessibilityLabel("What fills the context")
     }
 
-    private func row(_ name: String, _ tokens: Int, color: Color?) -> some View {
+    private func row(_ name: LocalizedStringKey, _ tokens: Int, color: Color?) -> some View {
         HStack(spacing: 10) {
             Group {
                 if let color {
@@ -380,7 +381,7 @@ private struct FileRows: View {
                     row(file)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Открыть изменения")
+                .accessibilityHint("Open the changes")
             }
         }
         .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))
@@ -461,7 +462,7 @@ private struct TaskRows: View {
                     .foregroundStyle(.ink)
                     .lineLimit(2)
                 if task.kind == .agent {
-                    Text(task.detail.map { "Агент · \($0)" } ?? "Агент")
+                    Text(task.detail.map { String(localized: "Agent · \($0)") } ?? String(localized: "Agent"))
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
@@ -489,37 +490,37 @@ private struct TaskRows: View {
                 WorkingDot(size: 8, column: 12)
                 if let started = task.started {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text("Работает · \(Self.elapsed(since: started, now: context.date))")
+                        Text("Running · \(Self.elapsed(since: started, now: context.date))")
                             .foregroundStyle(.inkSecondary)
                             .monospacedDigit()
                     }
                 } else {
-                    Text("Работает")
+                    Text("Running")
                         .foregroundStyle(.inkSecondary)
                 }
             }
         case .done:
             Label {
-                Text(Self.ended("Готово", task)).foregroundStyle(.inkSecondary)
+                Text(Self.ended(String(localized: "Done"), task)).foregroundStyle(.inkSecondary)
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.success)
             }
         case .failed:
-            Label(Self.ended(task.exitCode.map { "Ошибка, код \($0)" } ?? "Ошибка", task), systemImage: "exclamationmark.circle.fill")
+            Label(Self.ended(task.exitCode.map { String(localized: "Failed, code \($0)") } ?? String(localized: "Failed"), task), systemImage: "exclamationmark.circle.fill")
                 .foregroundStyle(.dangerInk)
         case .stopped:
-            Label(Self.ended("Остановлена", task), systemImage: "stop.circle")
+            Label(Self.ended(String(localized: "Stopped"), task), systemImage: "stop.circle")
                 .foregroundStyle(.inkSecondary)
         }
     }
 
-    /// `Готово · 1 мин 05 с`: how it ended, and how long it took when the transcript dates it.
+    /// `Done · 1 min 05 s`: how it ended, and how long it took when the transcript dates it.
     private static func ended(_ word: String, _ task: BackgroundTask) -> String {
         guard let started = task.started, let ended = task.ended else { return word }
         let seconds = max(1, Int(ended.timeIntervalSince(started).rounded()))
-        let took = seconds < 60 ? "\(seconds) с"
-            : seconds < 3600 ? String(format: "%d мин %02d с", seconds / 60, seconds % 60)
-            : String(format: "%d ч %02d мин", seconds / 3600, seconds % 3600 / 60)
+        let took = seconds < 60 ? String(localized: "\(seconds) s")
+            : seconds < 3600 ? String(localized: "\(seconds / 60) min \(String(format: "%02d", seconds % 60)) s")
+            : String(localized: "\(seconds / 3600) h \(String(format: "%02d", seconds % 3600 / 60)) min")
         return "\(word) · \(took)"
     }
 
@@ -540,11 +541,11 @@ private struct EmptyPanel: View {
                 .frame(width: 64, height: 64)
                 .background(.surface, in: .rect(cornerRadius: 18, style: .continuous))
                 .accessibilityHidden(true)
-            Text("Пока пусто")
+            Text("Nothing here yet")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
-            Text("Здесь будут задачи Claude, изменённые файлы, фоновые команды и агенты.")
+            Text("Claude's tasks, changed files, background commands and agents will show up here.")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)

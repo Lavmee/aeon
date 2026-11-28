@@ -54,7 +54,7 @@ extension LimitWindow {
             .max { $0.usedPercent < $1.usedPercent }
     }
 
-    /// `18:10` today, `пн 14:00` within the week, `1 дек.` further off.
+    /// `6:10 PM` today, `Mon 2:00 PM` within the week, `Dec 1` further off.
     static func resetText(_ date: Date, now: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) {
@@ -66,9 +66,11 @@ extension LimitWindow {
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
 
+    /// What VoiceOver says of a window: how much is used, and when it starts over.
     static func spoken(_ title: String, _ window: LimitWindow, now: Date) -> String {
-        if window.hasReset(now: now) { return "\(title): лимит сброшен" }
-        let reset = window.resetsAt.map { ", до \(resetText($0, now: now))" } ?? ""
-        return "\(title): использовано \(Int(window.usedPercent.rounded())) процентов\(reset)"
+        if window.hasReset(now: now) { return String(localized: "\(title): limit reset") }
+        let percent = Int(window.usedPercent.rounded())
+        guard let resetsAt = window.resetsAt else { return String(localized: "\(title): \(percent) percent used") }
+        return String(localized: "\(title): \(percent) percent used, resets \(resetText(resetsAt, now: now))")
     }
 }

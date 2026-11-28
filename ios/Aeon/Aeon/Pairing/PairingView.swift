@@ -17,11 +17,11 @@ struct PairingView: View {
                 PairingIllustration()
                     .frame(width: 240, height: 150)
                     .padding(.top, 40)
-                Text("Подключите Mac")
+                Text("Connect Your Mac")
                     .font(.title.bold())
                     .foregroundStyle(.ink)
                     .padding(.top, 36)
-                Text("Управляйте сессиями Claude Code с iPhone. Связь идёт напрямую и шифруется.")
+                Text("Manage Claude Code sessions from your iPhone. The connection is direct and encrypted.")
                     .font(.body)
                     .foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -29,7 +29,7 @@ struct PairingView: View {
                     .padding(.top, 8)
                 steps
                     .padding(.top, 36)
-                Text("Сервер на Linux покажет такой же код в терминале: aeond pair.")
+                Text("A Linux server shows the same code in its terminal: aeond pair.")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -58,10 +58,10 @@ struct PairingView: View {
                         if isPairing {
                             ProgressView()
                                 .tint(.white)
-                                .accessibilityLabel("Подключение…")
+                                .accessibilityLabel("Connecting…")
                         } else {
                             Image(systemName: "qrcode.viewfinder")
-                            Text("Сканировать QR-код")
+                            Text("Scan QR Code")
                         }
                     }
                     .font(.body.weight(.semibold))
@@ -74,7 +74,7 @@ struct PairingView: View {
                 .disabled(!QRScannerView.isAvailable || isPairing)
                 .opacity(QRScannerView.isAvailable ? 1 : 0.5)
 
-                Button("Вставить ссылку") { pasteLink() }
+                Button("Paste Link") { pasteLink() }
                     .font(.body.weight(.medium))
                     .foregroundStyle(.accent)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -98,16 +98,16 @@ struct PairingView: View {
     /// What to do on the Mac, in three steps.
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
-            step(1, "Откройте Aeon в строке меню на Mac")
-            step(2, "Выберите «Подключить телефон…»")
-            step(3, "Наведите камеру на QR-код")
+            step(1, "Open Aeon in the menu bar on your Mac")
+            step(2, "Choose “Pair a Phone…”")
+            step(3, "Point the camera at the QR code")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.surface, in: .rect(cornerRadius: 22, style: .continuous))
     }
 
-    private func step(_ number: Int, _ text: String) -> some View {
+    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
         HStack(spacing: 12) {
             Text("\(number)")
                 .font(.footnote.weight(.bold))
@@ -125,7 +125,7 @@ struct PairingView: View {
     /// The link the Mac shows under its QR code, from the clipboard.
     private func pasteLink() {
         guard let text = UIPasteboard.general.string, !text.isEmpty else {
-            errorMessage = "В буфере обмена нет ссылки. Скопируйте её под QR-кодом на Mac или в терминале сервера."
+            errorMessage = String(localized: "There's no link on the clipboard. Copy it from under the QR code on the Mac or in the server's terminal.")
             return
         }
         take(text)
@@ -133,7 +133,7 @@ struct PairingView: View {
 
     private func take(_ text: String) {
         guard let link = PairingLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            errorMessage = "Это не ссылка для подключения. Она начинается с aeon://pair."
+            errorMessage = String(localized: "That's not a pairing link. It starts with aeon://pair.")
             return
         }
         Task { await pair(link) }

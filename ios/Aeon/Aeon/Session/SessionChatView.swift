@@ -46,8 +46,8 @@ struct SessionChatView: View {
             scheme.value = colorScheme
         }
         .chatEmptyState(
-            title: model.isLoaded ? "Пока пусто" : "Загрузка…",
-            message: model.isLoaded ? "Напишите Claude, что сделать в этой сессии." : nil
+            title: model.isLoaded ? String(localized: "Nothing here yet") : String(localized: "Loading…"),
+            message: model.isLoaded ? String(localized: "Tell Claude what to do in this session.") : nil
         )
         .environment(model)
         // The model and effort, out of the composer's chip, over the whole chat.
@@ -57,12 +57,12 @@ struct SessionChatView: View {
                 if model.macSettings != nil {
                     // The session on the Mac: the phone's own over its menu's.
                     RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,
-                                    note: "Со следующего запроса, поверх меню на \(model.hostWord)",
+                                    note: String(localized: "From the next request, over the menu on \(model.hostWord)"),
                                     anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true) {
                         model.runSettingsAnchor = nil
                     }
                 } else {
-                    RunSettingsCard(choice: $model.choice, models: models, note: "Для следующего запуска", anchor: anchor) {
+                    RunSettingsCard(choice: $model.choice, models: models, note: String(localized: "For the next run"), anchor: anchor) {
                         model.runSettingsAnchor = nil
                     }
                 }
@@ -80,7 +80,7 @@ struct SessionChatView: View {
             // panel, the changes themselves.
             if let openPanel {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Панель сессии", systemImage: "sidebar.right") { openPanel() }
+                    Button("Session Panel", systemImage: "sidebar.right") { openPanel() }
                 }
             } else if model.diffTotal.added + model.diffTotal.removed > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -91,7 +91,7 @@ struct SessionChatView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 4)
                     }
-                    .accessibilityLabel("Изменения: добавлено строк \(model.diffTotal.added), удалено \(model.diffTotal.removed)")
+                    .accessibilityLabel("Changes: lines added \(model.diffTotal.added), removed \(model.diffTotal.removed)")
                 }
             }
         }
@@ -108,7 +108,7 @@ struct SessionChatView: View {
         .sensoryFeedback(.warning, trigger: model.unansweredPrompts) { old, new in new > old }
         .onChange(of: model.unansweredPrompts) { old, new in
             if new > old, let request = model.pendingPrompt {
-                AccessibilityNotification.Announcement("Claude хочет: \(ToolSummary.displayName(tool: request.toolName))").post()
+                AccessibilityNotification.Announcement(String(localized: "Claude wants: \(ToolSummary.displayName(tool: request.toolName))")).post()
             }
         }
         .sheet(item: $model.selectedTool) { detail in
@@ -143,25 +143,25 @@ private struct SessionMenu: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
-            Label("Обычный вид", systemImage: "list.bullet")
-            Text("Шаги свёрнуты в строки")
+            Label("Compact View", systemImage: "list.bullet")
+            Text("Steps folded into rows")
         }
         Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
-            Label("Подробный вид", systemImage: "list.bullet.indent")
-            Text("Каждый шаг открыт")
+            Label("Detailed View", systemImage: "list.bullet.indent")
+            Text("Every step open")
         }
         Divider()
         if let openPanel {
-            Button("Панель сессии", systemImage: "sidebar.right") { openPanel() }
+            Button("Session Panel", systemImage: "sidebar.right") { openPanel() }
         }
         if model.diffTotal.added + model.diffTotal.removed > 0 {
-            Button("Изменения", systemImage: "plus.forwardslash.minus") { model.showsChanges = true }
+            Button("Changes", systemImage: "plus.forwardslash.minus") { model.showsChanges = true }
         }
         if model.desktop != nil {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
-                Label("Решать на \(model.hostWord)", systemImage: "desktopcomputer")
-                Text("Вопросы Claude останутся на \(model.hostWord)")
+                Label("Always Decide on \(model.hostWord)", systemImage: "desktopcomputer")
+                Text("Claude's questions will stay on \(model.hostWord)")
             }
         }
     }
@@ -170,7 +170,7 @@ private struct SessionMenu: View {
     /// the banner over the field tells of the Mac.
     static func place(of model: SessionModel) -> String? {
         if model.streamError != nil, !model.isLoaded {
-            return "нет связи с \(model.hostWord)"
+            return String(localized: "can't reach \(model.hostWord)")
         }
         let folder = model.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
         let branch = model.gitBranch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }

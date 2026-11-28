@@ -25,12 +25,12 @@ struct TurnSummary: Hashable, Sendable {
         self.changes = changes
     }
 
-    /// `Готово за 1 мин 48 с · 3% лимита`, `Остановлено с ошибкой · 12 с`.
+    /// `Done in 1 min, 48 sec · 3% of limit`, `Stopped with an error · 12 sec`.
     var text: String {
         let time = duration?.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         var parts: [String] = []
         if succeeded {
-            parts.append(time.map { "\(label) за \($0)" } ?? label)
+            parts.append(time.map { String(localized: "\(label) in \($0)") } ?? label)
         } else {
             parts.append(label)
             if let time { parts.append(time) }
@@ -38,9 +38,11 @@ struct TurnSummary: Hashable, Sendable {
         if let limitShare {
             // A short turn moves it by less than a percent: a tenth then, rather than nothing.
             let digits = limitShare < 1 ? 1 : 0
-            parts.append(limitShare.formatted(.number.precision(.fractionLength(digits))) + "% лимита")
+            let share = limitShare.formatted(.number.precision(.fractionLength(digits)))
+            parts.append(String(localized: "\(share)% of limit"))
         } else if let costUSD, costUSD > 0 {
-            parts.append(costUSD.formatted(.number.precision(.fractionLength(2))) + " $")
+            // As the locale writes dollars: `$1.23`, `1,23 $`.
+            parts.append(costUSD.formatted(.currency(code: "USD")))
         }
         return parts.joined(separator: " · ")
     }

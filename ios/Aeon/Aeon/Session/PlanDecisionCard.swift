@@ -15,8 +15,8 @@ struct PlanDecisionCard: View {
 
     /// The modes a plan goes on in, and what each means once it is approved.
     private static let modes: [(mode: PermissionMode, meaning: String)] = [
-        (.standard, "Разрешение на каждую правку"),
-        (.acceptEdits, "Команды — по-прежнему с вопросом"),
+        (.standard, String(localized: "Asks before each edit")),
+        (.acceptEdits, String(localized: "Commands still ask first")),
     ]
 
     var body: some View {
@@ -44,15 +44,15 @@ struct PlanDecisionCard: View {
                 .background(.waitingSoft, in: .rect(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Начать по плану?")
+                Text("Start on this plan?")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                 if onMac {
-                    Text("Начать можно только на \(model.hostWord)")
+                    Text("It can only be started on \(model.hostWord)")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 } else if model.turnChanges() == nil {
-                    Text("Claude пока ничего не менял")
+                    Text("Claude hasn't changed anything yet")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 }
@@ -70,7 +70,7 @@ struct PlanDecisionCard: View {
                 withAnimation(.smooth(duration: 0.35)) { isRefining = true }
                 isNoteFocused = true
             } label: {
-                Text("Доработать")
+                Text("Revise")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -85,7 +85,7 @@ struct PlanDecisionCard: View {
                     model.answer(request, allow: true, mode: mode)
                 }
             } label: {
-                Text(onMac ? "Решить на \(model.hostWord)" : "Начать")
+                (onMac ? Text("Decide on \(model.hostWord)") : Text("Start"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -107,7 +107,7 @@ struct PlanDecisionCard: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text("Режим")
+                Text("Mode")
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,18 +130,18 @@ struct PlanDecisionCard: View {
         .buttonStyle(.plain)
         // As listed, though it opens upward from the bottom of the screen.
         .menuOrder(.fixed)
-        .accessibilityLabel("Режим после плана")
+        .accessibilityLabel("Mode after the plan")
         .accessibilityValue(mode.title)
     }
 
     @ViewBuilder
     private var refining: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Что поменять в плане?")
+            Text("What should change in the plan?")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.horizontal, 2)
-            TextField("Например: сделай без новых зависимостей", text: $note, axis: .vertical)
+            TextField("For example: do it without new dependencies", text: $note, axis: .vertical)
                 .font(.body)
                 .lineLimit(2, reservesSpace: true)
                 .focused($isNoteFocused)
@@ -155,7 +155,7 @@ struct PlanDecisionCard: View {
                 isNoteFocused = false
                 withAnimation(.smooth(duration: 0.35)) { isRefining = false }
             } label: {
-                Text("Отмена")
+                Text("Cancel")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -166,7 +166,7 @@ struct PlanDecisionCard: View {
             Button {
                 model.answer(request, allow: false, note: note)
             } label: {
-                Text("Отправить")
+                Text("Send")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)

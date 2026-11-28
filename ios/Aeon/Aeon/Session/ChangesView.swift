@@ -32,7 +32,7 @@ struct ChangesView: View {
                     }
                 }
                 if !files.isEmpty {
-                    Label("Нажмите на строку, чтобы оставить комментарий: он уйдёт Claude сообщением с файлом и номером строки.", systemImage: "text.bubble")
+                    Label("Tap a line to comment on it: Claude gets it as a message with the file and line number.", systemImage: "text.bubble")
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                         .padding(.horizontal, 4)
@@ -44,20 +44,22 @@ struct ChangesView: View {
         .background(.chatPage)
         .overlay {
             if files.isEmpty {
-                ContentUnavailableView("Изменений нет", systemImage: "doc.text", description: Text("Здесь будут правки Claude в файлах."))
+                ContentUnavailableView("No Changes", systemImage: "doc.text", description: Text("Claude's edits to files will show up here."))
             }
         }
-        .navigationTitle("Изменения")
-        .navigationSubtitle(Text("\(files.count) \(Russian.plural(files.count, "файл", "файла", "файлов")) · \(DiffLabel.text(total))"))
+        .navigationTitle("Changes")
+        .navigationSubtitle(Text("\(Text("\(files.count) files")) · \(DiffLabel.text(total))"))
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Комментарий к строке", isPresented: Binding(get: { commenting != nil }, set: { if !$0 { commenting = nil } }), presenting: commenting) { target in
-            TextField("Что поправить?", text: $comment, axis: .vertical)
-            Button("Отмена", role: .cancel) {}
-            Button("Отправить") {
+        .alert("Comment on Line", isPresented: Binding(get: { commenting != nil }, set: { if !$0 { commenting = nil } }), presenting: commenting) { target in
+            TextField("What should change?", text: $comment, axis: .vertical)
+            Button("Cancel", role: .cancel) {}
+            Button("Send") {
                 let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 let quoted = target.line.trimmingCharacters(in: .whitespaces)
-                let place = target.number.map { "\(target.path), строка \($0) (`\(quoted)`)" } ?? "\(target.path), строка `\(quoted)`"
+                // Written in the person's language: it is their message to Claude.
+                let place = target.number.map { String(localized: "\(target.path), line \($0) (`\(quoted)`)") }
+                    ?? String(localized: "\(target.path), line `\(quoted)`")
                 model.send("\(place):\n\(text)")
                 model.showsChanges = false
             }
@@ -135,7 +137,7 @@ private struct FileDiffCard: View {
             let total = hunks.reduce(0) { $0 + $1.hunk.lines.count }
             let hidden = total - hunks.reduce(0) { $0 + min($1.hunk.lines.count, Self.maxLines) }
             if hidden > 0 {
-                Text("…ещё \(hidden) \(Russian.plural(hidden, "строка", "строки", "строк"))")
+                Text("…\(hidden) more lines")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
                     .padding(.horizontal, 16)
@@ -147,22 +149,23 @@ private struct FileDiffCard: View {
         .clipShape(.rect(cornerRadius: 20, style: .continuous))
     }
 
-    /// Over a hunk: `@@ -5,8 +5,11 @@`, `Новый файл`, and which edit it is of when there were several.
+    /// Over a hunk: `@@ -5,8 +5,11 @@`, `New file`, and which edit it is of when there were several.
     /// A hunk without numbers is told from the one before by a gap alone.
     private func title(of item: (edit: Int, first: Bool, hunk: FileEdit.Hunk), at index: Int) -> String? {
         let several = file.edits.count > 1
-        let what = item.hunk.isNewFile ? "Новый файл · \(item.hunk.lines.count) \(Russian.plural(item.hunk.lines.count, "строка", "строки", "строк"))"
+        let what = item.hunk.isNewFile ? String(localized: "New file · \(item.hunk.lines.count) lines")
             : item.hunk.header
-        let edit = several && item.first ? "Правка \(item.edit)" : nil
+        let edit = several && item.first ? String(localized: "Edit \(item.edit)") : nil
         let parts = [edit, what].compactMap { $0 }
         if parts.isEmpty { return index > 0 ? "⋯" : nil }
         return parts.joined(separator: " · ")
     }
 
     private func spokenTitle(of item: (edit: Int, first: Bool, hunk: FileEdit.Hunk)) -> String {
-        if item.hunk.isNewFile { return "Новый файл" }
-        guard let start = item.hunk.newStart else { return file.edits.count > 1 ? "Правка \(item.edit)" : "Следующая правка" }
-        return "\(file.edits.count > 1 ? "Правка \(item.edit), " : "")строки с \(start) по \(start + max(item.hunk.newCount - 1, 0))"
+        if item.hunk.isNewFile { return String(localized: "New file") }
+        guard let start = item.hunk.newStart else { return file.edits.count > 1 ? String(localized: "Edit \(item.edit)") : String(localized: "Next edit") }
+        let end = start + max(item.hunk.newCount - 1, 0)
+        return file.edits.count > 1 ? String(localized: "Edit \(item.edit), lines \(start) to \(end)") : String(localized: "Lines \(start) to \(end)")
     }
 
     private var header: some View {
@@ -227,8 +230,8 @@ private struct LineRow: View {
         .contentShape(.rect)
         .onTapGesture(perform: onTap)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\((line.new ?? line.old).map { "Строка \($0), " } ?? "")\(spoken): \(line.text)")
-        .accessibilityHint("Оставить комментарий")
+        .accessibilityLabel(spokenLine)
+        .accessibilityHint("Leave a comment")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onTap() }
     }
@@ -252,10 +255,16 @@ private struct LineRow: View {
 
     private var spoken: String {
         switch line.kind {
-        case .kept: "без изменений"
-        case .added: "добавлено"
-        case .removed: "удалено"
+        case .kept: String(localized: "unchanged")
+        case .added: String(localized: "added")
+        case .removed: String(localized: "removed")
         }
+    }
+
+    /// `Line 12, added: let x = 1`, for VoiceOver.
+    private var spokenLine: String {
+        guard let number = line.new ?? line.old else { return "\(spoken): \(line.text)" }
+        return String(localized: "Line \(number), \(spoken): \(line.text)")
     }
 
     private var background: Color {

@@ -148,7 +148,7 @@ async function poll($: EngineInterface): Promise<void> {
     const commands = answer.commands ?? []
     for (const command of commands) {
       if (command.kind === 'message') {
-        $.ui.toast('📱 Сообщение с телефона')
+        $.ui.toast(say('📱 A message from the phone', '📱 Сообщение с телефона'))
         // Not awaited: it resolves only once the turn starts, and polling must go on.
         void submit($, command.text)
       } else if (command.kind === 'compact') {
@@ -194,10 +194,11 @@ async function submit($: EngineInterface, text: string): Promise<void> {
     }
     const commands = await $.command.list().catch(() => [])
     if (commands.some(c => c.name === name)) {
-      $.ui.toast(`📱 /${name} с телефона`)
+      $.ui.toast(say(`📱 /${name} from the phone`, `📱 /${name} с телефона`))
       await $.command.run({ command: name, args }).catch((e: unknown) => {
         // Said here at least, rather than lost.
-        $.ui.toast(`📱 /${name} не запустилась: ${e instanceof Error ? e.message : String(e)}`)
+        const why = e instanceof Error ? e.message : String(e)
+        $.ui.toast(say(`📱 /${name} didn't run: ${why}`, `📱 /${name} не запустилась: ${why}`))
       })
       return
     }
@@ -344,17 +345,29 @@ async function reportSettings($: EngineInterface): Promise<void> {
   }
 }
 
+/**
+ * Whether the mod speaks Russian on the Mac's screen: the session's locale is Russian, as a terminal
+ * or the desktop app passes it on. English otherwise. Read once, as the session starts.
+ */
+let russian = false
+
+/** What the mod says on the Mac's screen, in its language. What it says to Claude is English. */
+function say(en: string, ru: string): string {
+  return russian ? ru : en
+}
+
 /** Tells the daemon, for the phone, why what it asked for did not happen. */
 async function refuse($: EngineInterface, error: string): Promise<void> {
   await call($, '/v1/event', { session: sessionId, kind: 'refused', error }).catch(() => undefined)
 }
 
-const MODE_TITLES: Record<string, string> = {
-  default: 'Спрашивать',
-  acceptEdits: 'Принимать правки',
-  plan: 'План',
-  auto: 'Авто',
-  bypassPermissions: 'Без разрешений',
+/** The modes as the phone names them, in English and Russian. */
+const MODE_TITLES: Record<string, [string, string]> = {
+  default: ['Ask', 'Спрашивать'],
+  acceptEdits: ['Accept Edits', 'Принимать правки'],
+  plan: ['Plan', 'План'],
+  auto: ['Auto', 'Авто'],
+  bypassPermissions: ['Bypass Permissions', 'Без разрешений'],
 }
 
 /**
@@ -373,9 +386,10 @@ async function setMode($: EngineInterface, mode: string): Promise<void> {
     error = e instanceof Error ? e.message : String(e)
   }
   if (error === undefined) {
-    $.ui.toast(`📱 Режим с телефона: ${MODE_TITLES[mode] ?? mode}`)
+    const [en, ru] = MODE_TITLES[mode] ?? [mode, mode]
+    $.ui.toast(say(`📱 Mode from the phone: ${en}`, `📱 Режим с телефона: ${ru}`))
   } else {
-    $.ui.toast(`📱 Режим не сменился: ${error}`)
+    $.ui.toast(say(`📱 The mode didn't change: ${error}`, `📱 Режим не сменился: ${error}`))
     await refuse($, error)
   }
   await reportSettings($)
@@ -385,7 +399,10 @@ async function setMode($: EngineInterface, mode: string): Promise<void> {
 async function setOverride($: EngineInterface, override: Override): Promise<void> {
   const value = override.model === undefined && override.effort === undefined ? null : override
   await update($, overridden, () => value)
-  $.ui.toast(value === null ? '📱 Модель снова как на Mac' : `📱 С телефона: ${value.title ?? value.model ?? value.effort}`)
+  const picked = value === null ? '' : (value.title ?? value.model ?? value.effort)
+  $.ui.toast(value === null
+    ? say("📱 The model is the Mac's again", '📱 Модель снова как на Mac')
+    : say(`📱 From the phone: ${picked}`, `📱 С телефона: ${picked}`))
   await reportSettings($)
 }
 
@@ -394,7 +411,7 @@ async function setOverride($: EngineInterface, override: Override): Promise<void
  * when it was typed after `/compact`, and tells the daemon how it went.
  */
 async function compact($: EngineInterface, instructions?: string): Promise<void> {
-  $.ui.toast('📱 Сжатие контекста с телефона')
+  $.ui.toast(say('📱 Compacting the context from the phone', '📱 Сжатие контекста с телефона'))
   let error: string | undefined
   try {
     const result = await $.session.compact(instructions === undefined ? undefined : { instructions })
@@ -429,6 +446,8 @@ async function activate($: EngineInterface): Promise<void> {
   if (surfaces.length === 0) {
     return
   }
+  const locale = (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG')) || ''
+  russian = locale.toLowerCase().startsWith('ru')
   const home = (await $.env.get('AEON_HOME')) ?? (await daemonHome($))
   socket = `${home}/bridge.sock`
   uploads = `${home}/uploads/`
@@ -523,9 +542,9 @@ export const register: Register = on => {
     const title = override.title ?? [override.model, override.effort].filter(Boolean).join(' · ')
     return (
       <Box flexDirection="row" alignItems="center" gap={1}>
-        <Text dimColor>📱 С телефона: {title}</Text>
+        <Text dimColor>{say('📱 From the phone: ', '📱 С телефона: ')}{title}</Text>
         <Button key="aeon-override-off" dimColor onPress={() => setOverride($, {})}>
-          Как в меню
+          {say('As in the Menu', 'Как в меню')}
         </Button>
       </Box>
     )
@@ -564,14 +583,14 @@ export const register: Register = on => {
     if (socket === undefined || !isWatched) {
       return next(e)
     }
-    const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, '📱 Вопрос ждёт ответа на телефоне')
+    const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, say('📱 A question waits for an answer on the phone', '📱 Вопрос ждёт ответа на телефоне'))
     if (answer?.decision === 'allow') {
       const answers = answer.updated_input?.answers
       if (typeof answers === 'object' && answers !== null) {
         return { result: { questions: e.questions, answers } }
       }
     } else if (answer?.decision === 'deny') {
-      return { deny: answer.message ?? 'Человек не стал отвечать на вопросы.' }
+      return { deny: answer.message ?? 'The person chose not to answer the questions.' }
     }
     return next(e)
   })
@@ -581,12 +600,12 @@ export const register: Register = on => {
       return next(e)
     }
     const plan = (e as { plan?: unknown }).plan
-    const answer = await askPhone($, 'ExitPlanMode', { plan }, e.tool_use_id, '📱 План ждёт ответа на телефоне')
+    const answer = await askPhone($, 'ExitPlanMode', { plan }, e.tool_use_id, say('📱 A plan waits for an answer on the phone', '📱 План ждёт ответа на телефоне'))
     if (answer?.decision === 'deny') {
-      return { deny: answer.message ?? 'Доработай план.' }
+      return { deny: answer.message ?? 'Revise the plan.' }
     }
     if (answer?.decision === 'allow') {
-      $.ui.toast('Начать по плану можно здесь, на Mac')
+      $.ui.toast(say('You can start on the plan here, on the Mac', 'Начать по плану можно здесь, на Mac'))
     }
     return next(e)
   })
@@ -599,7 +618,7 @@ export const register: Register = on => {
       return next(e)
     }
     const toolUseId = lastAsk?.tool === e.tool_name ? lastAsk.toolUseId : undefined
-    const answer = await askPhone($, e.tool_name, e.tool_input, toolUseId, '📱 Разрешение ждёт ответа на телефоне')
+    const answer = await askPhone($, e.tool_name, e.tool_input, toolUseId, say('📱 A permission waits for an answer on the phone', '📱 Разрешение ждёт ответа на телефоне'))
     if (answer?.decision === 'allow') {
       const decision: Allow = { behavior: 'allow' }
       if (answer.updated_input) {
@@ -615,7 +634,7 @@ export const register: Register = on => {
       return { decision }
     }
     if (answer?.decision === 'deny') {
-      return { decision: { behavior: 'deny', message: answer.message ?? 'Отклонено с телефона.' } }
+      return { decision: { behavior: 'deny', message: answer.message ?? 'Denied from the phone.' } }
     }
     return next(e)
   })

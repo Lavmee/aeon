@@ -9,7 +9,7 @@ struct SessionView: View {
             let listed = route.hostId == app.currentHostId ? app.sessions.first { $0.id == route.sessionId } : nil
             SessionChatView(model: model, title: listed?.displayTitle ?? route.title)
         } else {
-            ContentUnavailableView("\(app.hosts.first { $0.id == route.hostId }?.word ?? "Mac") не подключён", systemImage: "laptopcomputer.slash")
+            ContentUnavailableView("\(app.hosts.first { $0.id == route.hostId }?.word ?? "Mac") isn't connected", systemImage: "laptopcomputer.slash")
         }
     }
 }

@@ -27,7 +27,7 @@ struct UserMessageView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(.fillMuted, in: .capsule)
-                    .accessibilityLabel("Вложение: \(URL(fileURLWithPath: path).lastPathComponent)")
+                    .accessibilityLabel("Attachment: \(URL(fileURLWithPath: path).lastPathComponent)")
             }
             if !text.isEmpty {
                 HStack(spacing: 4) {
@@ -46,18 +46,18 @@ struct UserMessageView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(.trailing, -5)
-                        .accessibilityLabel("Отправить снова")
+                        .accessibilityLabel("Send Again")
                     }
                 }
             }
             switch message.state {
             case .sending:
-                Text("Отправляется…")
+                Text("Sending…")
                     .textStyle(.caption)
                     .foregroundStyle(.inkMuted)
             case .queued:
                 Label {
-                    Text("Отправится, когда связь вернётся")
+                    Text("Will send when the connection is back")
                 } icon: {
                     Image(systemName: "clock")
                         .font(.system(size: 12, weight: .semibold))
@@ -68,12 +68,12 @@ struct UserMessageView: View {
                 .padding(.top, 2)
             case .failed:
                 HStack(spacing: 4) {
-                    Text("Не отправлено")
+                    Text("Not sent")
                         .foregroundStyle(.dangerInk)
                     Text("·")
                         .foregroundStyle(.inkSecondary)
                         .accessibilityHidden(true)
-                    Button("Отправить снова") {
+                    Button("Send Again") {
                         model.retry(messageID: id)
                     }
                     .fontWeight(.semibold)
@@ -87,7 +87,7 @@ struct UserMessageView: View {
             case .waiting:
                 WaitingActions(id: id)
             case .withdrawn:
-                Text("Отменено")
+                Text("Canceled")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
             case .sent, .delivered:
@@ -134,17 +134,17 @@ private struct WaitingActions: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.inkSecondary)
                 .accessibilityHidden(true)
-            Text("После этого хода")
+            Text("After this turn")
                 .foregroundStyle(.inkSecondary)
             Text("·")
                 .foregroundStyle(.inkSecondary)
                 .accessibilityHidden(true)
-            Button("Изменить") { model.edit(messageID: id) }
+            Button("Edit") { model.edit(messageID: id) }
                 .foregroundStyle(.accent)
             Text("·")
                 .foregroundStyle(.inkSecondary)
                 .accessibilityHidden(true)
-            Button("Отменить") { model.withdraw(messageID: id) }
+            Button("Unsend") { model.withdraw(messageID: id) }
                 .foregroundStyle(.dangerInk)
         }
         .font(.footnote)
@@ -198,6 +198,6 @@ private struct PictureGrid: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Открыть на весь экран")
+        .accessibilityHint("Open full screen")
     }
 }

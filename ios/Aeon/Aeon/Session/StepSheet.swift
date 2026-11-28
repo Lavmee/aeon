@@ -35,7 +35,7 @@ struct StepSheet: View {
                     Button {
                         dismiss()
                     } label: {
-                        Text("Готово")
+                        Text("Done")
                             .fontWeight(.semibold)
                             .foregroundStyle(.white)
                     }
@@ -54,13 +54,14 @@ struct StepSheet: View {
 
     private var title: String {
         switch kind {
-        case .command: "Команда"
-        case .edit: "Правка"
-        case .read: "Файл"
-        case .search: "Поиск"
-        case .web: "Страница"
-        case .agent: "Агент"
-        case .plan: "План"
+        case .command: String(localized: "Command")
+        // Not "Edit" alone: that key is the button that edits a waiting message, whose Russian differs.
+        case .edit: String(localized: "File Edit")
+        case .read: String(localized: "File")
+        case .search: String(localized: "Search")
+        case .web: String(localized: "Page")
+        case .agent: String(localized: "Agent")
+        case .plan: String(localized: "Plan")
         case .other: ToolSummary.displayName(tool: detail.tool)
         }
     }
@@ -72,7 +73,7 @@ struct StepSheet: View {
             switch detail.state {
             case .running:
                 WorkingDot(size: 11, column: 20)
-                Text("Выполняется…")
+                Text("Running…")
                     .foregroundStyle(.inkSecondary)
             case .done:
                 Image(systemName: "checkmark.circle.fill")
@@ -83,7 +84,7 @@ struct StepSheet: View {
             case .failed:
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.danger)
-                Text(kind == .command ? "Завершилась с ошибкой" : "Ошибка")
+                Text(kind == .command ? "Exited with an error" : "Error")
                     .fontWeight(.medium)
                     .foregroundStyle(.dangerInk)
             }
@@ -100,8 +101,10 @@ struct StepSheet: View {
     private var doneText: String {
         // Under a second says nothing.
         let time = detail.duration.flatMap { $0 >= .seconds(1) ? $0.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)) : nil }
-        let done = kind == .command ? "Выполнена" : "Готово"
-        return time.map { "\(done) за \($0)" } ?? done
+        if kind == .command {
+            return time.map { String(localized: "Completed in \($0)") } ?? String(localized: "Command completed")
+        }
+        return time.map { String(localized: "Done in \($0)") } ?? String(localized: "Done")
     }
 
     // MARK: What it ran
@@ -162,7 +165,7 @@ struct StepSheet: View {
                         UIPasteboard.general.string = mainText
                         copied = true
                     } label: {
-                        Label(copied ? "Скопировано" : "Копировать", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.ink)
                             .padding(.horizontal, 10)
@@ -186,7 +189,7 @@ struct StepSheet: View {
     private var pictures: some View {
         if !detail.pictures.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(detail.pictures.count == 1 ? "Картинка" : "Картинки")
+                Text(detail.pictures.count == 1 ? "Image" : "Images")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.ink)
                 ForEach(detail.pictures) { picture in
@@ -199,7 +202,7 @@ struct StepSheet: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Открыть на весь экран")
+                    .accessibilityHint("Open full screen")
                 }
             }
         }
@@ -213,12 +216,12 @@ struct StepSheet: View {
             let hidden = showsAllOutput ? 0 : max(0, lines.count - Self.tailLines)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(kind == .read ? "Содержимое" : "Вывод")
+                    Text(kind == .read ? "Contents" : "Output")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.ink)
                     Spacer()
                     if hidden > 0 {
-                        Text("последние \(Self.tailLines) из \(lines.count.formatted())")
+                        Text("Last \(Self.tailLines) of \(lines.count.formatted())")
                             .font(.footnote)
                             .foregroundStyle(.inkSecondary)
                     }
@@ -232,7 +235,7 @@ struct StepSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.surface, in: .rect(cornerRadius: 18, style: .continuous))
                 if hidden > 0 {
-                    Button("Показать весь вывод") { showsAllOutput = true }
+                    Button("Show All Output") { showsAllOutput = true }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.accent)
                         .padding(.horizontal, 16)

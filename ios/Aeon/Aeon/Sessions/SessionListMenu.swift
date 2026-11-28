@@ -42,19 +42,19 @@ struct SessionListMenu: View {
             let pinned = model.sessions.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
             // Sections' own headers stand far apart and stick; these are rows, close to theirs.
             if !waiting.isEmpty {
-                header("Нужно решение")
+                header(String(localized: "Needs You"))
                 ForEach(waiting) { session in
                     row(session, attention: .waiting, showsFolder: true)
                 }
             }
             if !running.isEmpty {
-                header("Работают")
+                header(String(localized: "In Progress"))
                 ForEach(running) { session in
                     row(session, attention: .running, showsFolder: true)
                 }
             }
             if !pinned.isEmpty {
-                header("Закреплённые")
+                header(String(localized: "Pinned"))
                 ForEach(pinned) { session in
                     row(session, attention: attention[session.id] ?? .none, showsFolder: true)
                 }
@@ -85,7 +85,7 @@ struct SessionListMenu: View {
         .overlay {
             if model.sessions.isEmpty {
                 if model.connection == .connecting {
-                    ProgressView("Подключение к \(model.host?.word ?? "Mac")…")
+                    ProgressView("Connecting to \(model.host?.word ?? "Mac")…")
                 } else if model.connection == .connected {
                     NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac") { open(.new(folder: nil)) }
                 }
@@ -94,11 +94,11 @@ struct SessionListMenu: View {
         .refreshable {
             await model.refresh()
         }
-        .navigationTitle("Сессии")
+        .navigationTitle("Sessions")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Поиск", systemImage: "magnifyingglass") { isSearching = true }
+                Button("Search", systemImage: "magnifyingglass") { isSearching = true }
             }
             // With no sessions yet the list itself offers the first.
             if !(model.sessions.isEmpty && model.connection == .connected) {
@@ -108,7 +108,7 @@ struct SessionListMenu: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "square.and.pencil")
-                            Text("Новая")
+                            Text("New")
                                 .fontWeight(.medium)
                         }
                     }
@@ -131,12 +131,12 @@ struct SessionListMenu: View {
                                 .monospacedDigit()
                         }
                     }
-                    .accessibilityLabel(LimitWindow.spoken(near.kind == "seven_day" ? "Лимит недели" : "Лимит на 5 часов", near, now: .now))
+                    .accessibilityLabel(LimitWindow.spoken(near.kind == "seven_day" ? String(localized: "Weekly limit") : String(localized: "5-hour limit"), near, now: .now))
                 }
                 ToolbarSpacer(.fixed, placement: .bottomBar)
             }
             ToolbarItem(placement: .bottomBar) {
-                Button("Настройки", systemImage: "gearshape") { showsSettings = true }
+                Button("Settings", systemImage: "gearshape") { showsSettings = true }
             }
         }
         .fullScreenCover(isPresented: $isSearching) {
@@ -162,12 +162,12 @@ struct SessionListMenu: View {
     /// Which Mac's sessions these are, and the others to switch to: a chip with a dot for the link.
     private var hostRow: some View {
         Menu {
-            Picker("Компьютер", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
+            Picker("Computer", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
                 ForEach(model.hosts) { host in
                     Label(host.name, systemImage: host.isMac ? "laptopcomputer" : "server.rack").tag(host.id)
                 }
             }
-            Button("Подключить ещё Mac или сервер", systemImage: "plus") { isAddingMac = true }
+            Button("Connect Another Mac or Server", systemImage: "plus") { isAddingMac = true }
         } label: {
             HStack(spacing: 7) {
                 Circle()
@@ -191,7 +191,7 @@ struct SessionListMenu: View {
         .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Сменить или добавить Mac или сервер")
+        .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Switch or add a Mac or server")
     }
 
     private var isOffline: Bool {
@@ -201,9 +201,9 @@ struct SessionListMenu: View {
 
     private var connectionWord: String {
         switch model.connection {
-        case .connected: "на связи"
-        case .connecting: "подключение"
-        case .idle, .failed: "нет связи"
+        case .connected: String(localized: "connected")
+        case .connecting: String(localized: "connecting")
+        case .idle, .failed: String(localized: "offline")
         }
     }
 
@@ -258,7 +258,7 @@ private struct OfflineNotice: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(isRetrying ? "Подключаюсь…" : "Нет связи с \(model.host?.word ?? "Mac")")
+                (isRetrying ? Text("Reconnecting…") : Text("Can't reach \(model.host?.word ?? "Mac")"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.waitingInk)
                 Text(message ?? listAge)
@@ -268,10 +268,10 @@ private struct OfflineNotice: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if isRetrying {
-                WorkingDot(size: 11, column: 44, label: "Подключаюсь")
+                WorkingDot(size: 11, column: 44, label: String(localized: "Reconnecting"))
                     .frame(height: 44)
             } else {
-                Button("Повторить") {
+                Button("Retry") {
                     isRetrying = true
                     Task {
                         await model.refresh()
@@ -293,13 +293,13 @@ private struct OfflineNotice: View {
         .animation(.smooth(duration: 0.25), value: isRetrying)
     }
 
-    /// `Список от 16:05`, or of the day when older.
+    /// `List as of 4:05 PM`, or of the day when older.
     private var listAge: String {
-        guard let date = model.lastRefreshAt else { return "Показан сохранённый список" }
+        guard let date = model.lastRefreshAt else { return String(localized: "Showing the saved list") }
         let when = Calendar.current.isDateInToday(date)
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(.dateTime.day().month(.abbreviated))
-        return "Список от \(when)"
+        return String(localized: "List as of \(when)")
     }
 }
 
@@ -317,17 +317,17 @@ private struct NoSessions: View {
                 .frame(width: 64, height: 64)
                 .background(.surface, in: .rect(cornerRadius: 18, style: .continuous))
                 .accessibilityHidden(true)
-            Text("Пока нет сессий")
+            Text("No Sessions Yet")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
-            Text("Здесь будут сессии с \(hostName): начатые с iPhone и открытые в терминале на \(hostWord).")
+            Text("Sessions from \(hostName) will show up here: those started from the iPhone and those open in Terminal on \(hostWord).")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 8)
             Button(action: start) {
-                Label("Начать сессию", systemImage: "square.and.pencil")
+                Label("Start a Session", systemImage: "square.and.pencil")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)

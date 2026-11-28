@@ -41,17 +41,17 @@ struct ContextFill: Equatable {
         let free: Int
     }
 
-    /// `124 тыс. из 200 тыс. токенов`.
+    /// `124K of 200K tokens`.
     var usedText: String? {
-        tokens.map { "\(Self.amount($0)) из \(Self.amount(window)) токенов" }
+        tokens.map { String(localized: "\(Self.amount($0)) of \(Self.amount(window)) tokens") }
     }
 
-    /// `850`, `3 тыс.`, `124 тыс.`, `1 млн`, `1,2 млн`.
+    /// `850`, `3K`, `124K`, `1M`, `1.2M`, the fraction written as the person's locale writes it.
     static func amount(_ tokens: Int) -> String {
         if tokens < 1000 { return "\(tokens)" }
-        if tokens < 999_500 { return "\(Int((Double(tokens) / 1000).rounded())) тыс." }
+        if tokens < 999_500 { return String(localized: "\(Int((Double(tokens) / 1000).rounded()))K") }
         let millions = (Double(tokens) / 1_000_000 * 10).rounded() / 10
-        return "\(millions.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "ru_RU")))) млн"
+        return String(localized: "\(millions.formatted(.number.precision(.fractionLength(0...1))))M")
     }
 
     /// The window Claude runs with when the Mac hasn't said: the transcript names the model but not

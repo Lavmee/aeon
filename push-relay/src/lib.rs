@@ -328,16 +328,18 @@ pub async fn serve(listener: TcpListener, relay: Arc<Relay>) {
 }
 
 /// The push as APNs takes it: words of the relay's own, which the phone replaces with the sealed
-/// ones when it opens them, and the Mac it came from, as the handle says.
+/// ones when it opens them, and the Mac it came from, as the handle says. The words are a key of
+/// the app's String Catalog (`loc-key`): iOS shows them in the phone's language, which the relay
+/// doesn't know.
 fn payload(kind: Kind, host: &str, sealed: &str) -> Value {
-    let body = match kind {
-        Kind::Decision => "Claude ждёт ответа",
-        Kind::Finished => "Claude закончил",
-        Kind::Test => "Уведомления доходят",
+    let words = match kind {
+        Kind::Decision => "push.decision",
+        Kind::Finished => "push.finished",
+        Kind::Test => "push.test",
     };
     json!({
         "aps": {
-            "alert": { "title": "Aeon", "body": body },
+            "alert": { "title": "Aeon", "loc-key": words },
             "sound": "default",
             "mutable-content": 1,
         },

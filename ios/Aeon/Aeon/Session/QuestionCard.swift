@@ -2,7 +2,7 @@ import AeonCore
 import SwiftUI
 
 /// Claude's questions in place of the field, one at a time: the choices it offers, an answer of
-/// your own, and "Пропустить". The answers go back as the tool's input, as the Mac's dialog sends
+/// your own, and "Skip". The answers go back as the tool's input, as the Mac's dialog sends
 /// them.
 struct QuestionCard: View {
     @Environment(SessionModel.self) private var model
@@ -77,7 +77,7 @@ struct QuestionCard: View {
                     .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
                 if count > 1 {
-                    Text("Вопрос \(number) из \(count)")
+                    Text("Question \(number) of \(count)")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 } else if let header = question.header, !header.isEmpty {
@@ -144,9 +144,9 @@ struct QuestionCard: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Свой ответ")
+            .accessibilityLabel("Your own answer")
             .accessibilityAddTraits(isOn ? .isSelected : [])
-            TextField("Свой ответ…", text: Binding(get: { own[index] ?? "" }, set: { own[index] = $0 }), axis: .vertical)
+            TextField("Your own answer…", text: Binding(get: { own[index] ?? "" }, set: { own[index] = $0 }), axis: .vertical)
                 .font(.body)
                 .lineLimit(1...3)
                 .tint(.accent)
@@ -173,7 +173,7 @@ struct QuestionCard: View {
             Button {
                 skip()
             } label: {
-                Text("Пропустить")
+                Text("Skip")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -184,7 +184,7 @@ struct QuestionCard: View {
             Button {
                 advance()
             } label: {
-                Text(isLast ? "Ответить" : "Далее")
+                (isLast ? Text("Answer") : Text("Next"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -303,7 +303,7 @@ struct QuestionAnswersView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.inkSecondary)
                                 .lineLimit(3)
-                            Text(item.answer ?? "Без ответа")
+                            Text(item.answer ?? String(localized: "No answer"))
                                 .textStyle(.bodyLarge)
                                 .foregroundStyle(item.answer == nil ? Color.inkSecondary : Color.ink)
                         }
@@ -316,7 +316,7 @@ struct QuestionAnswersView: View {
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             } else if call.state == .failed {
-                Label("Вопросы Claude остались без ответа", systemImage: "questionmark.bubble")
+                Label("Claude's questions went unanswered", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)
@@ -327,14 +327,14 @@ struct QuestionAnswersView: View {
                         .fill(.waiting)
                         .frame(width: 8, height: 8)
                         .frame(width: 15)
-                    Text("Ждёт ответа на вопрос")
+                    Text("Waiting for an answer")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.waitingInk)
                 }
                 .frame(minHeight: 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Label("Ответ на вопрос Claude", systemImage: "questionmark.bubble")
+                Label("Answer to Claude's question", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)

@@ -34,7 +34,7 @@ struct ToolCall: Hashable, Sendable {
 }
 
 /// The steps Claude took between two things it said, as one line of the chat, as the desktop app
-/// shows them: `Составил план, выполнил команду ›`, open on a tap. The step in progress stands
+/// shows them: `Made a plan, ran a command ›`, open on a tap. The step in progress stands
 /// under the line on its own, with what it runs.
 struct StepGroup: Hashable, Sendable {
     var calls: [ToolCall]
@@ -91,27 +91,27 @@ struct Thought: Hashable, Sendable {
 
     var hasWords: Bool { !text.isEmpty }
 
-    /// `Размышлял 9 с`, `Размышлял 1 мин 5 с`.
+    /// `Thought for 9s`, `Thought for 1m 5s`.
     var title: String {
-        guard let seconds else { return "Размышлял" }
-        return "Размышлял \(Self.duration(seconds))"
+        guard let seconds else { return String(localized: "Thought") }
+        return String(localized: "Thought for \(Self.duration(seconds))")
     }
 
-    /// `9 с`, `1 мин 5 с`, `2 мин`.
+    /// `9s`, `1m 5s`, `2m`.
     static func duration(_ seconds: Int) -> String {
         let seconds = max(1, seconds)
-        guard seconds >= 60 else { return "\(seconds) с" }
+        guard seconds >= 60 else { return String(localized: "\(seconds)s") }
         let rest = seconds % 60
-        return rest == 0 ? "\(seconds / 60) мин" : "\(seconds / 60) мин \(rest) с"
+        return rest == 0 ? String(localized: "\(seconds / 60)m") : String(localized: "\(seconds / 60)m \(rest)s")
     }
 
-    /// `Размышлял 9 секунд`, for VoiceOver.
+    /// `Thought for 9 seconds`, for VoiceOver.
     var spokenTitle: String {
-        guard let seconds else { return "Размышлял" }
+        guard let seconds else { return String(localized: "Thought") }
         let value = max(1, seconds)
-        if value < 60 { return "Размышлял \(value) \(Russian.plural(value, "секунду", "секунды", "секунд"))" }
+        if value < 60 { return String(localized: "Thought for \(value) seconds") }
         let minutes = value / 60
-        return "Размышлял \(minutes) \(Russian.plural(minutes, "минуту", "минуты", "минут"))"
+        return String(localized: "Thought for \(minutes) minutes")
     }
 }
 
@@ -156,7 +156,7 @@ struct PlanItem: Hashable, Sendable {
     }
 
     let text: String
-    /// How it reads while under way: `Проверяет сборку`.
+    /// How it reads while under way: `Checking the build`.
     let activeText: String
     let status: Status
 

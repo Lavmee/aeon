@@ -2,7 +2,7 @@
 
 /**
  * A model and effort a phone put over the Mac's for this session's requests, with what the band
- * over the prompt says of them (`Sonnet 5.5 · низкое`). Either may be left to the Mac.
+ * over the prompt says of them (`Sonnet 5.5 · Low`). Either may be left to the Mac.
  */
 export type Override = { model?: string; effort?: string; title?: string }
 

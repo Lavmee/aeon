@@ -68,7 +68,7 @@ async fn pushes_for_the_mac_the_handle_is_for() {
     assert_eq!(
         got.body,
         json!({
-            "aps": {"alert": {"title": "Aeon", "body": "Claude ждёт ответа"}, "sound": "default", "mutable-content": 1},
+            "aps": {"alert": {"title": "Aeon", "loc-key": "push.decision"}, "sound": "default", "mutable-content": 1},
             "host": mac.id(),
             "sealed": "c2VhbGVk",
         })

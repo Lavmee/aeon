@@ -20,6 +20,8 @@ cp "$BIN_DIR/AeonMenu" "$APP/Contents/MacOS/AeonMenu"
 cp "$ROOT/target/release/aeond" "$APP/Contents/MacOS/aeond"
 # The menu bar's picture, found by name in the bundle (`NSImage(named:)`).
 cp "$ROOT/mac/Resources/"*.png "$APP/Contents/Resources/"
+# Its texts are English; the Russian is in ru.lproj, where SwiftUI and String(localized:) look.
+cp -R "$ROOT/mac/Resources/"*.lproj "$APP/Contents/Resources/"
 
 # Ad-hoc signature: enough to run locally. For other Macs, sign with a
 # Developer ID and notarize instead.

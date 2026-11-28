@@ -1,0 +1,2 @@
+/* The menu bar app's Info.plist in Russian. */
+"NSLocalNetworkUsageDescription" = "Aeon находит ваш iPhone в локальной сети, чтобы подключаться напрямую.";

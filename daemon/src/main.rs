@@ -274,9 +274,6 @@ fn print_qr(data: &str) -> Result<()> {
     Ok(())
 }
 
-/// Where the daemon runs, as the phone's words say it: a Mac, or a server (Linux).
-pub const HERE: &str = if cfg!(target_os = "macos") { "на Mac" } else { "на сервере" };
-
 /// Exit code when another daemon already holds the lock.
 const EXIT_ALREADY_RUNNING: i32 = 75;
 

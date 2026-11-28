@@ -192,7 +192,7 @@ public final class RemoteHost: Sendable {
         switch try await ask(request) {
         case .done: return
         case .error(let message): throw RemoteError(message)
-        case nil: throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+        case nil: throw RemoteError.outdated
         default: throw RemoteError("Unexpected answer from the host")
         }
     }
@@ -202,7 +202,7 @@ public final class RemoteHost: Sendable {
         switch try await ask(.claudeInventory) {
         case .claudeInventory(let inventory): return inventory
         case .error(let message): throw RemoteError(message)
-        case nil: throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+        case nil: throw RemoteError.outdated
         default: throw RemoteError("Unexpected answer from the host")
         }
     }
@@ -240,7 +240,7 @@ public final class RemoteHost: Sendable {
         case .image(_, let data): return data
         case .error(let message): throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
-        case nil: throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+        case nil: throw RemoteError.outdated
         default: throw RemoteError("Unexpected answer from the host")
         }
     }
@@ -262,7 +262,7 @@ public final class RemoteHost: Sendable {
         case .done: return
         case .error(let message): throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
-        case nil: throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+        case nil: throw RemoteError.outdated
         default: throw RemoteError("Unexpected answer from the host")
         }
     }
@@ -297,7 +297,7 @@ public final class RemoteHost: Sendable {
             throw RemoteError(message)
         // An older Mac closes the stream on a request it doesn't know.
         case nil:
-            throw RemoteError("Обновите Aeon на Mac или aeond на сервере")
+            throw RemoteError.outdated
         default:
             stream.cancel()
             throw RemoteError("Unexpected answer from the host")

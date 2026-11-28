@@ -2,7 +2,7 @@ import AeonCore
 import SwiftUI
 
 /// Claude's steps between two things it said, as the desktop app shows them: one quiet line that
-/// says what they did, `Составил план, выполнил команду ›`, open on a tap; under it the step in
+/// says what they did, `Made a plan, ran a command ›`, open on a tap; under it the step in
 /// progress, with what it runs.
 struct StepGroupView: View {
     @Environment(SessionModel.self) private var model
@@ -72,7 +72,7 @@ struct StepGroupView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityValue(group.isExpanded ? "Открыто" : "Свёрнуто")
+        .accessibilityValue(group.isExpanded ? "expanded" : "collapsed")
     }
 
     /// The line, with the lines its edits changed, and what went wrong. Claude's thoughts are in
@@ -89,10 +89,10 @@ struct StepGroupView: View {
         let denied = calls.filter { $0.permission?.answer == .denied }.count
         let failed = calls.filter { $0.state == .failed }.count - denied
         if denied > 0 {
-            line = Text("\(line) · \(Text("отклонено").foregroundStyle(.dangerInk))")
+            line = Text("\(line) · \(Text("denied").foregroundStyle(.dangerInk))")
         }
         if failed > 0 {
-            line = Text("\(line) · \(Text("с ошибкой").foregroundStyle(.dangerInk))")
+            line = Text("\(line) · \(Text("failed").foregroundStyle(.dangerInk))")
         }
         return line
     }
@@ -163,7 +163,7 @@ private struct StepList: View {
         switch ToolSummary.kind(of: call.tool) {
         case .plan:
             let count = model.transcript.toolInputs[call.toolUseId]?["todos"]?.array?.count ?? 0
-            Label("План · \(count) \(Russian.plural(count, "шаг", "шага", "шагов"))", systemImage: "checklist")
+            Label("Plan · \(count) steps", systemImage: "checklist")
                 .font(.footnote)
                 .foregroundStyle(.inkSecondary)
         case .edit:
@@ -213,7 +213,7 @@ private struct StepList: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Показать целиком")
+            .accessibilityHint("Show the whole step")
         }
     }
 }
@@ -255,7 +255,7 @@ private struct EditPreview: View {
                 model.showsChanges = true
             } label: {
                 HStack {
-                    Text(lines.count > 4 ? "Весь дифф · ещё \(lines.count - 4)" : "Весь дифф")
+                    lines.count > 4 ? Text("Full Diff · \(lines.count - 4) more") : Text("Full Diff")
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
@@ -294,7 +294,7 @@ private struct CurrentStep: View {
                             .fill(.waiting)
                             .frame(width: 8, height: 8)
                             .frame(width: 15)
-                        Text("Ждёт решения: \(ToolSummary.question(tool: call.tool).dropLast().lowercased())")
+                        Text("Waiting for you: \(ToolSummary.question(tool: call.tool).dropLast().lowercased())")
                             .foregroundStyle(.waitingInk)
                     } else {
                         WorkingDot()
@@ -325,7 +325,7 @@ private struct CurrentStep: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Показать подробности")
+        .accessibilityHint("Show details")
     }
 }
 

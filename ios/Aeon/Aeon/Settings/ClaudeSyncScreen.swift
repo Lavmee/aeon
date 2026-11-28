@@ -30,24 +30,24 @@ struct ClaudeSyncScreen: View {
     var body: some View {
         Form {
             Section {
-                Picker("Откуда", selection: $fromId) {
+                Picker("From", selection: $fromId) {
                     ForEach(model.hosts) { host in Text(host.name).tag(Optional(host.id)) }
                 }
-                Picker("Куда", selection: $toId) {
+                Picker("To", selection: $toId) {
                     ForEach(model.hosts.filter { $0.id != fromId }) { host in Text(host.name).tag(Optional(host.id)) }
                 }
-                Button("Поменять местами", systemImage: "arrow.up.arrow.down") {
+                Button("Swap", systemImage: "arrow.up.arrow.down") {
                     (fromId, toId) = (toId, fromId)
                 }
-                Picker("Направление", selection: $setup.direction) {
-                    Text("Только туда").tag(ClaudeSyncPlan.Direction.oneWay)
-                    Text("В обе стороны").tag(ClaudeSyncPlan.Direction.twoWay)
+                Picker("Direction", selection: $setup.direction) {
+                    Text("One Way").tag(ClaudeSyncPlan.Direction.oneWay)
+                    Text("Both Ways").tag(ClaudeSyncPlan.Direction.twoWay)
                 }
                 .pickerStyle(.segmented)
             } footer: {
                 Text(setup.direction == .oneWay
-                     ? "Новее на \(from?.word ?? "первом") — едет туда; новее там — остаётся."
-                     : "Каждая сторона получает то, что у другой новее. Ничего не удаляется.")
+                     ? "What's newer on \(from?.word ?? String(localized: "the first machine")) goes there; what's newer there stays."
+                     : "Each side gets what's newer on the other. Nothing is deleted.")
             }
 
             if let loadError {
@@ -66,20 +66,20 @@ struct ClaudeSyncScreen: View {
                     }
                 }
                 if plan.items.isEmpty {
-                    Section { Text("Ни памяти, ни скиллов, ни модов, ни настроек на \(from?.word ?? "Mac")") .foregroundStyle(.inkSecondary) }
+                    Section { Text("No memory, skills, mods or settings on \(from?.word ?? "Mac")") .foregroundStyle(.inkSecondary) }
                 }
             } else {
                 Section {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text("Смотрю, что есть на \(from?.word ?? "…") и \(to?.word ?? "…")")
+                        Text("Looking at what's on \(from?.word ?? "…") and \(to?.word ?? "…")")
                             .foregroundStyle(.inkSecondary)
                     }
                 }
             }
 
             Section {
-                Toggle("При открытии приложения", isOn: $setup.auto)
+                Toggle("When the App Opens", isOn: $setup.auto)
             } footer: {
                 Text(autoFooter)
             }
@@ -89,7 +89,7 @@ struct ClaudeSyncScreen: View {
                     Task { await sync() }
                 } label: {
                     HStack {
-                        Text(pickedCount > 0 ? "Синхронизировать (\(pickedCount))" : "Синхронизировать")
+                        Text(pickedCount > 0 ? "Sync (\(pickedCount))" : "Sync")
                         Spacer()
                         if isSyncing { ProgressView() }
                     }
@@ -99,7 +99,7 @@ struct ClaudeSyncScreen: View {
                 if let result { Text(result) }
             }
         }
-        .navigationTitle("Синхронизация Claude")
+        .navigationTitle("Claude Sync")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: choosePair)
         .onChange(of: fromId) { _, from in
@@ -133,9 +133,9 @@ struct ClaudeSyncScreen: View {
     private var pickedCount: Int { plan.map { setup.pickedIds(in: $0).count } ?? 0 }
 
     private var autoFooter: String {
-        var text = "Выбранное синхронизируется само, когда Aeon открывается, не чаще раза в 15 минут."
+        var text = String(localized: "What's picked syncs by itself when Aeon opens, at most every 15 minutes.")
         if setup.auto, let at = setup.lastRunAt, let last = setup.lastResult {
-            text += " Последний раз \(at.formatted(date: .omitted, time: .shortened)): \(last)"
+            text += " " + String(localized: "Last synced at \(at.formatted(date: .omitted, time: .shortened)): \(last)")
         }
         return text
     }
@@ -177,7 +177,7 @@ struct ClaudeSyncScreen: View {
             hosts = (ra, rb)
         } catch {
             guard !Task.isCancelled else { return }
-            loadError = "Не удалось спросить \(from.word) и \(to.word): \(error.localizedDescription)"
+            loadError = String(localized: "Couldn't ask \(from.word) and \(to.word): \(error.localizedDescription)")
         }
     }
 
@@ -193,25 +193,25 @@ struct ClaudeSyncScreen: View {
             // What it is now on both sides.
             await load()
         } catch {
-            result = "Не получилось: \(error.localizedDescription)"
+            result = String(localized: "Couldn't sync: \(error.localizedDescription)")
         }
     }
 
     private static func title(_ kind: ClaudeSyncPlan.Item.Kind) -> String {
         switch kind {
-        case .memory: "Память проектов"
-        case .skill: "Скиллы"
-        case .mod: "Моды"
-        case .setting: "Настройки"
+        case .memory: String(localized: "Project Memory")
+        case .skill: String(localized: "Skills")
+        case .mod: String(localized: "Mods")
+        case .setting: String(localized: "Settings")
         }
     }
 
     private static func note(_ kind: ClaudeSyncPlan.Item.Kind) -> String? {
         switch kind {
-        case .memory: "Проекты узнаются по git remote: склонируйте проект туда, и его память поедет. MEMORY.md сливается построчно."
+        case .memory: String(localized: "Projects are matched by git remote: clone a project there, and its memory goes along. MEMORY.md is merged line by line.")
         case .skill: nil
-        case .mod: "Ставятся из того же маркетплейса; маркетплейс-папка — из клона того же репозитория."
-        case .setting: "Ключи settings.json целиком. В них бывают пути, поэтому по умолчанию выключены."
+        case .mod: String(localized: "Installed from the same marketplace; a folder marketplace, from a clone of the same repository.")
+        case .setting: String(localized: "Whole keys of settings.json. They can hold paths, so they're off by default.")
         }
     }
 }

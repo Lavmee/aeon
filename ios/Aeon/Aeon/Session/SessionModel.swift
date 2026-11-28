@@ -115,9 +115,9 @@ final class SessionModel {
     var showsChanges = false
     /// The plan open in full, over the chat.
     var shownPlan: ShownPlan?
-    /// The Mac is being tried again, after "Повторить".
+    /// The Mac is being tried again, after "Retry".
     private(set) var isReconnecting = false
-    /// Requests answered while others still waited: the card counts `2 из 3` through them.
+    /// Requests answered while others still waited: the card counts `2 of 3` through them.
     private(set) var answeredInRow = 0
     /// The questions of the Mac's Claude are left to the person at the Mac, as they come.
     var decidesOnMac = false {
@@ -188,7 +188,7 @@ final class SessionModel {
     @ObservationIgnored private let keeping: AsyncStream<[TranscriptLine]>.Continuation
     /// Whether the queued messages of the last session were put in the chat.
     @ObservationIgnored private var queueShown = false
-    /// "Повторить" cuts the wait before the next try short.
+    /// "Retry" cuts the wait before the next try short.
     @ObservationIgnored private var retriesNow = false
     /// The Task call each of a subagent's tool calls belongs to, from the run's events.
     @ObservationIgnored private var agentCalls: [String: String] = [:]
@@ -226,7 +226,7 @@ final class SessionModel {
     /// The first permission request nobody has answered: pinned over the composer.
     var pendingPrompt: PermissionRequest? { openPrompts.first }
 
-    /// `2 из 3` while several wait: which this one is of those that came together.
+    /// `2 of 3` while several wait: which this one is of those that came together.
     var promptCounter: (index: Int, total: Int)? {
         let total = answeredInRow + openPrompts.count
         return total > 1 && !openPrompts.isEmpty ? (answeredInRow + 1, total) : nil
@@ -241,10 +241,10 @@ final class SessionModel {
             .custom?.value(as: UserMessage.self)?.text
     }
 
-    /// The subagent a request comes from, by what it was sent to do: `Тесты`.
+    /// The subagent a request comes from, by what it was sent to do: `Tests`.
     func agent(of request: PermissionRequest) -> String? {
         guard let id = request.toolUseId, let parent = agentCalls[id] else { return nil }
-        return transcript.toolInputs[parent]?["description"]?.string ?? "агент"
+        return transcript.toolInputs[parent]?["description"]?.string ?? String(localized: "agent")
     }
 
     var hasQueued: Bool {
@@ -275,28 +275,28 @@ final class SessionModel {
     /// What the session is doing, for the line over the composer; `nil` while idle.
     func status(now: Date) -> SessionStatus? {
         if streamError != nil, isLoaded {
-            return SessionStatus(kind: .offline, text: "Нет связи с \(hostWord) · переподключение…", since: nil)
+            return SessionStatus(kind: .offline, text: String(localized: "Can't reach \(hostWord) · reconnecting…"), since: nil)
         }
         if unansweredPrompts > 0 {
-            return SessionStatus(kind: .waiting, text: "Ждёт вашего решения", since: runStartedAt)
+            return SessionStatus(kind: .waiting, text: String(localized: "Waiting for your decision"), since: runStartedAt)
         }
         switch phase {
         case .starting:
-            return SessionStatus(kind: .starting, text: "Запуск Claude…", since: nil)
+            return SessionStatus(kind: .starting, text: String(localized: "Starting Claude…"), since: nil)
         case .working:
-            return SessionStatus(kind: .working, text: currentToolText ?? "Claude работает…", since: runStartedAt)
+            return SessionStatus(kind: .working, text: currentToolText ?? String(localized: "Claude is working…"), since: runStartedAt)
         case .idle:
             if run != nil, let task = runTasks.first {
                 let text = runTasks.count == 1
-                    ? "В фоне: \(task.title)"
-                    : "В фоне \(runTasks.count) \(Russian.plural(runTasks.count, "задача", "задачи", "задач"))"
+                    ? String(localized: "In the background: \(task.title)")
+                    : String(localized: "\(runTasks.count) tasks in the background")
                 return SessionStatus(kind: .background, text: text, since: nil)
             }
             if desktop?.busy == true {
-                return SessionStatus(kind: .macWorking, text: currentToolText ?? "Claude работает на \(hostWord)", since: desktopTurnStartedAt)
+                return SessionStatus(kind: .macWorking, text: currentToolText ?? String(localized: "Claude is working on \(hostWord)"), since: desktopTurnStartedAt)
             }
             if awaitingClaude, let lastEntryDate, now.timeIntervalSince(lastEntryDate) < 90 {
-                return SessionStatus(kind: .macBusy, text: currentToolText ?? "Claude работает на \(hostWord)", since: nil)
+                return SessionStatus(kind: .macBusy, text: currentToolText ?? String(localized: "Claude is working on \(hostWord)"), since: nil)
             }
             return nil
         }
@@ -742,7 +742,7 @@ final class SessionModel {
         setAsideNextStep = nextStep?.id
     }
 
-    /// "Отправить снова": now, or once the Mac is back.
+    /// "Send Again": now, or once the Mac is back.
     func retry(messageID: String) {
         guard let index = index(of: messageID),
               let message = transcript.messages[index].custom?.value(as: UserMessage.self)
@@ -813,7 +813,7 @@ final class SessionModel {
 
     /// The Mac's no, in the app's words: Claude got there first.
     private static func tooLate(_ error: any Error) -> String {
-        error.localizedDescription.contains("already has") ? "Claude уже прочёл это сообщение" : error.localizedDescription
+        error.localizedDescription.contains("already has") ? String(localized: "Claude has already read this message") : error.localizedDescription
     }
 
     private func queue(_ text: String, id: String) async {
@@ -881,7 +881,7 @@ final class SessionModel {
                 await store.dequeue(id)
                 // A Mac from before runs could be taken over says no while Claude is still at it.
                 runError = Self.isAlreadyRunning(error)
-                    ? "Claude ещё работает в этой сессии на \(hostWord). Отправьте, когда он закончит."
+                    ? String(localized: "Claude is still working in this session on \(hostWord). Send it once Claude is done.")
                     : error.localizedDescription
             }
         }
@@ -981,7 +981,7 @@ final class SessionModel {
                 case .claude(let event) where event["type"]?.string == "result":
                     let failed = event["is_error"]?.bool == true
                     if failed {
-                        runError = explain(event["result"]?.string ?? "Claude завершил ход с ошибкой")
+                        runError = explain(event["result"]?.string ?? String(localized: "Claude ended the turn with an error"))
                     }
                     transcript.append(.custom(.incoming, turnSummary(of: event, failed: failed)))
                     if turnFollows {
@@ -1012,7 +1012,7 @@ final class SessionModel {
                     if !runReachedClaude { markNotSent() }
                 case .finished(_, let exitCode):
                     if let exitCode, exitCode != 0, runError == nil {
-                        runError = "Claude завершился с кодом \(exitCode)"
+                        runError = String(localized: "Claude exited with code \(Int(exitCode))")
                     }
                 case .started, .claude:
                     runReachedClaude = true
@@ -1051,7 +1051,7 @@ final class SessionModel {
     }
 
     /// Takes over the run Claude may still be on in the session: the one whose connection was lost,
-    /// or one the session list says goes on. Claude's questions, "Стоп" and the live line come back
+    /// or one the session list says goes on. Claude's questions, "Stop" and the live line come back
     /// with it. Offline, the run stays lost until the Mac is back; once the Mac says nothing runs
     /// there, what the run did is in the transcript.
     private func rejoinRun() async {
@@ -1097,7 +1097,7 @@ final class SessionModel {
             guard runLost else { return }
             // A Mac from before runs could be taken over, or one that couldn't say: what became of
             // the run, the transcript tells.
-            transcript.append(.custom(.incoming, Notice(text: "Связь с \(hostWord) прервалась — Claude мог продолжить работу там")))
+            transcript.append(.custom(.incoming, Notice(text: String(localized: "Connection to \(hostWord) lost — Claude may have kept working there"))))
             endRun()
         }
     }
@@ -1109,7 +1109,7 @@ final class SessionModel {
         switch event["subtype"]?.string {
         case "task_started":
             guard !runTasks.contains(where: { $0.id == id }) else { return }
-            runTasks.append((id: id, title: event["description"]?.string ?? "задача"))
+            runTasks.append((id: id, title: event["description"]?.string ?? String(localized: "task")))
         case "task_notification":
             runTasks.removeAll { $0.id == id }
         default:
@@ -1161,9 +1161,9 @@ final class SessionModel {
     private func turnSummary(of event: JSONValue, failed: Bool) -> TurnSummary {
         let label: String
         switch event["subtype"]?.string {
-        case "error_max_turns": label = "Остановлено: лимит шагов"
-        case _ where failed: label = "Остановлено с ошибкой"
-        default: label = "Готово"
+        case "error_max_turns": label = String(localized: "Stopped: step limit")
+        case _ where failed: label = String(localized: "Stopped by an error")
+        default: label = String(localized: "Done")
         }
         let subscription = limitInTurn != nil || AppModel.keptLimits(host: hostId) != nil
         return TurnSummary(
@@ -1236,9 +1236,9 @@ final class SessionModel {
         guard let ref = promptRefs[request.requestId] else { return }
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let message = switch request.toolName {
-        case "ExitPlanMode": trimmed.isEmpty ? "Доработай план." : "Доработай план: \(trimmed)"
-        case "AskUserQuestion": "Человек не стал отвечать на вопросы."
-        default: trimmed.isEmpty ? "Отклонено с телефона." : "Отклонено с телефона: \(trimmed)"
+        case "ExitPlanMode": trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
+        case "AskUserQuestion": String(localized: "The person chose not to answer the questions.")
+        default: trimmed.isEmpty ? String(localized: "Denied from the phone.") : String(localized: "Denied from the phone: \(trimmed)")
         }
         let updates: JSONValue? = mode.map {
             .array([.object(["type": .string("setMode"), "mode": .string($0.rawValue), "destination": .string("session")])])
@@ -1346,12 +1346,12 @@ final class SessionModel {
     /// Why the Mac didn't compact, in the app's words where they are known.
     private func compactionError(_ reason: String) -> String {
         if reason.contains("is working") {
-            return "Claude ещё работает: сжать разговор можно, когда он закончит"
+            return String(localized: "Claude is still working: the conversation can be compacted once it's done")
         }
         if reason.contains("not open") {
-            return "Сессия уже не открыта на \(hostWord)"
+            return String(localized: "The session is no longer open on \(hostWord)")
         }
-        return "Не удалось сжать разговор: \(reason)"
+        return String(localized: "Couldn't compact the conversation: \(reason)")
     }
 
     func interrupt() {
@@ -1467,7 +1467,7 @@ final class SessionModel {
             .sorted { ($0.position, $0.order) < ($1.position, $1.order) }
             .map(\.request)
         if open != openPrompts {
-            // Those answered while others wait count on: `2 из 3`.
+            // Those answered while others wait count on: `2 of 3`.
             let gone = openPrompts.filter { !open.contains($0) }.count
             answeredInRow = open.isEmpty ? 0 : answeredInRow + gone
             openPrompts = open
@@ -1492,15 +1492,16 @@ final class SessionModel {
     private func explain(_ error: String) -> String {
         // `working directory /Volumes/LVM/Numen does not exist`
         if error.hasPrefix("working directory "), error.hasSuffix(" does not exist") {
-            let path = error.dropFirst("working directory ".count).dropLast(" does not exist".count)
-            let onDisk = path.hasPrefix("/Volumes/") ? " Похоже, диск с ней не подключён." : ""
-            return "Папки сессии нет на \(hostWord): \(path).\(onDisk)"
+            let path = String(error.dropFirst("working directory ".count).dropLast(" does not exist".count))
+            return path.hasPrefix("/Volumes/")
+                ? String(localized: "The session's folder isn't on \(hostWord): \(path). Looks like its disk isn't connected.")
+                : String(localized: "The session's folder isn't on \(hostWord): \(path).")
         }
         if error.localizedCaseInsensitiveContains("not logged in") {
             guard let pairedHost, !pairedHost.isMac else {
-                return "Claude на Mac не вошёл в аккаунт. В Терминале на Mac запустите claude, выполните /login, потом в меню Aeon нажмите «Перезапустить демон»."
+                return String(localized: "Claude on the Mac isn't signed in. In Terminal on the Mac, run claude, then /login, then choose “Restart Daemon” in the Aeon menu.")
             }
-            return "Claude на \(hostWord) не вошёл в аккаунт. На сервере запустите claude, выполните /login, потом systemctl restart aeond."
+            return String(localized: "Claude on \(hostWord) isn't signed in. On the server, run claude, then /login, then systemctl restart aeond.")
         }
         return error
     }

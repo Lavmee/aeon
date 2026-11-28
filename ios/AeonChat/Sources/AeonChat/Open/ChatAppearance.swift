@@ -48,7 +48,7 @@ struct ChatCustomRenderer {
     let render: (ChatMessage) -> AnyView
 }
 
-/// What «Повторить» under a message that didn't go does. In a struct, as the environment compares
+/// What "Retry" under a message that didn't go does. In a struct, as the environment compares
 /// its values and a bare closure never compares equal.
 struct ChatRetry {
     let action: (ChatMessage) -> Void
@@ -89,7 +89,7 @@ public extension View {
         environment(\.chatEmpty, .view { AnyView(content()) })
     }
 
-    /// Called when someone taps «Повторить» under a message that didn't go.
+    /// Called when someone taps "Retry" under a message that didn't go.
     func onRetrySending(_ action: @escaping (ChatMessage) -> Void) -> some View {
         environment(\.chatRetry, ChatRetry(action: action))
     }

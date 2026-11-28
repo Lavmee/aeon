@@ -4,6 +4,13 @@
 <dict>
 	<key>CFBundleName</key>
 	<string>Aeon</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ru</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Aeon</string>
 	<key>CFBundleIdentifier</key>

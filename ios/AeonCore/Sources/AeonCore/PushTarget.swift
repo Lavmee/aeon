@@ -16,19 +16,23 @@ public struct PushTarget: Encodable, Sendable, Hashable {
     public let finished: Bool?
     /// Pushes go through this relay rather than straight from the Mac to APNs.
     public let relay: PushRelay?
+    /// The phone's language (`ru`, `en-GB`), for the words of the pushes the Mac writes itself.
+    public let language: String?
 
-    public init(token: String?, topic: String?, team: String?, sandbox: Bool, finished: Bool? = nil, relay: PushRelay? = nil) {
+    public init(token: String?, topic: String?, team: String?, sandbox: Bool, finished: Bool? = nil, relay: PushRelay? = nil,
+                language: String? = nil) {
         self.token = token
         self.topic = topic
         self.team = team
         self.sandbox = sandbox
         self.finished = finished
         self.relay = relay
+        self.language = language
     }
 
     /// Through a relay: the Mac learns no token.
-    public init(relay: PushRelay, finished: Bool?) {
-        self.init(token: nil, topic: nil, team: nil, sandbox: false, finished: finished, relay: relay)
+    public init(relay: PushRelay, finished: Bool?, language: String? = nil) {
+        self.init(token: nil, topic: nil, team: nil, sandbox: false, finished: finished, relay: relay, language: language)
     }
 }
 

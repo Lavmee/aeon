@@ -2,13 +2,13 @@ import AeonCore
 import SwiftUI
 
 /// Claude's question in place of the field: what it wants to do, with what, and the answers in
-/// reach of a thumb. "Отклонить и объяснить" turns the card into a note for Claude where it
+/// reach of a thumb. "Deny and Explain" turns the card into a note for Claude where it
 /// stands, without a new screen. A session open on the Mac can leave the question to it.
 struct DecisionCard: View {
     @Environment(SessionModel.self) private var model
     let request: PermissionRequest
     let cwd: String?
-    /// `2 из 3`, while several wait.
+    /// `2 of 3`, while several wait.
     var counter: (index: Int, total: Int)?
     @State private var isExplaining = false
     @State private var note = ""
@@ -50,7 +50,7 @@ struct DecisionCard: View {
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let counter {
-                        Text("\(counter.index) из \(counter.total)")
+                        Text("\(counter.index) of \(counter.total)")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.ink)
                             .monospacedDigit()
@@ -93,7 +93,7 @@ struct DecisionCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Целиком")
+            .accessibilityLabel("Details")
             .accessibilityValue(summary)
         }
 
@@ -101,7 +101,7 @@ struct DecisionCard: View {
             Button {
                 model.answer(request, allow: false)
             } label: {
-                Text("Отклонить")
+                Text("Deny")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -110,12 +110,12 @@ struct DecisionCard: View {
             }
             .buttonStyle(.plain)
             .contextMenu {
-                Button("Отклонить и объяснить", systemImage: "text.bubble") { explain() }
+                Button("Deny and Explain", systemImage: "text.bubble") { explain() }
             }
             Button {
                 model.answer(request, allow: true)
             } label: {
-                Text("Разрешить")
+                Text("Allow")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -128,13 +128,13 @@ struct DecisionCard: View {
         HStack(spacing: 0) {
             if model.isFromMac(request) {
                 // The session is open on the Mac: the person there can take this one.
-                link("Решить на \(model.hostWord)") { model.passToMac(request) }
+                link("Decide on \(model.hostWord)") { model.passToMac(request) }
             } else {
-                link("Отклонить и объяснить") { explain() }
+                link("Deny and Explain") { explain() }
             }
             if allowsAllEdits {
                 // As Claude Code's own "Yes, allow all edits": the session goes on accepting them.
-                link("Разрешить все правки") { model.answer(request, allow: true, mode: .acceptEdits) }
+                link("Allow All Edits") { model.answer(request, allow: true, mode: .acceptEdits) }
             }
         }
     }
@@ -148,7 +148,7 @@ struct DecisionCard: View {
     /// Under the question: the agent asking, and what it is about where the block doesn't say it.
     private var subtitle: String? {
         guard let agent = model.agent(of: request) else { return about }
-        return ["Агент «\(agent)»", about].compactMap { $0 }.joined(separator: " · ")
+        return [String(localized: "Agent “\(agent)”"), about].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var about: String? {
@@ -177,7 +177,7 @@ struct DecisionCard: View {
                         .lineLimit(1)
                 }
                 if lines.count > 3 {
-                    Text("…ещё \(lines.count - 3) \(Russian.plural(lines.count - 3, "строка", "строки", "строк"))")
+                    Text("…\(lines.count - 3) more lines")
                         .foregroundStyle(.inkSecondary)
                 }
             }
@@ -201,7 +201,7 @@ struct DecisionCard: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Отмена") {
+            Button("Cancel") {
                 withAnimation(.smooth(duration: 0.35)) { isExplaining = false }
             }
             .font(.subheadline.weight(.medium))
@@ -217,10 +217,10 @@ struct DecisionCard: View {
                 .padding(.top, -6)
         }
         VStack(alignment: .leading, spacing: 6) {
-            Text("Что сделать вместо этого?")
+            Text("What should Claude do instead?")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.inkSecondary)
-            TextField("Например: сначала запусти только тесты", text: $note, axis: .vertical)
+            TextField("For example: run only the tests first", text: $note, axis: .vertical)
                 .font(.body)
                 .lineLimit(3, reservesSpace: true)
                 .focused($isNoteFocused)
@@ -229,14 +229,14 @@ struct DecisionCard: View {
                 .background(.chatPage, in: .rect(cornerRadius: 16, style: .continuous))
         }
         HStack(spacing: 12) {
-            Text("Claude получит отказ вместе с этим текстом")
+            Text("Claude gets the denial along with this note")
                 .font(.footnote)
                 .foregroundStyle(.inkSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 model.answer(request, allow: false, note: note)
             } label: {
-                Text("Отклонить")
+                Text("Deny")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
@@ -253,7 +253,7 @@ struct DecisionCard: View {
         isNoteFocused = true
     }
 
-    private func link(_ title: String, action: @escaping () -> Void) -> some View {
+    private func link(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(.subheadline.weight(.medium))
             .lineLimit(1)

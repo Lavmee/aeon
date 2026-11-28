@@ -172,7 +172,7 @@
 				};
 			};
 			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXProject "Aeon" */;
-			developmentRegion = ru;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				ru,
@@ -302,8 +302,8 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы отсканировать QR-код подключения с Mac и снять фото для Claude.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon соединяется с вашим Mac напрямую, когда он в той же сети.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera scans the pairing QR code from your Mac and takes photos for Claude.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon connects to your Mac directly when it is on the same network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -332,8 +332,8 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы отсканировать QR-код подключения с Mac и снять фото для Claude.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon соединяется с вашим Mac напрямую, когда он в той же сети.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera scans the pairing QR code from your Mac and takes photos for Claude.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon connects to your Mac directly when it is on the same network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

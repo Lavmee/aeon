@@ -39,7 +39,7 @@ struct SessionDrawer: View {
                         OpenChatView(chat: $chat)
                             .toolbar {
                                 ToolbarItem(placement: .topBarLeading) {
-                                    Button("Сессии", systemImage: "line.3.horizontal") { drawer.setOpen(true) }
+                                    Button("Sessions", systemImage: "line.3.horizontal") { drawer.setOpen(true) }
                                 }
                             }
                     }

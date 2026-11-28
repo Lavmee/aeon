@@ -144,8 +144,8 @@ certificates, and without them there is no App Store profile.
   service `aeond`. To update: send the files again and run the script, which rebuilds and restarts
   the service. The daemon tells its platform in the pairing link (`os` in `pair_uri`), and the phone
   keeps it in `PairedHost.os`: no field means a Mac. In the app's texts a server goes by its own
-  name (`PairedHost.word`, "can't reach Annex"), and the daemon's place is `HERE` ("on the Mac" /
-  "on the server"). "Nobody uses it" on a server is the time since the last input in its terminals
+  name (`PairedHost.word`, "can't reach Annex"), and the daemon's place in its push words is `here()`
+  in `daemon/src/push.rs` ("on the Mac" / "on the server"). "Nobody uses it" on a server is the time since the last input in its terminals
   (`/dev/pts`, `idle_time` in `daemon/src/push.rs`). The mod finds the daemon's home by
   `$.session.info().platform`.
 - The owner's push relay (`https://push.aeon.annexflow.tech`, its host in `AEON_PUSH_RELAY_HOST`)
@@ -385,9 +385,21 @@ Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
 ## Style
 
 - The interface speaks briefly and plainly: "Claude hasn't changed anything yet", not "No changes
-  present". English is the development language of every text; the Russian translation is in the
-  String Catalogs, and a new text needs its Russian there too. Comments and names in code are in
-  English.
+  present". English is the development language of every text, and each has its Russian; a new text
+  needs its Russian too. Comments and names in code are in English. Where the Russian lives:
+  - the iOS app: `ios/Aeon/Aeon/Localizable.xcstrings` (and `InfoPlist.xcstrings` for Info.plist's
+    texts), keys being the English literals with `%@`/`%lld` for what is interpolated; a `String`
+    value goes through `String(localized:)`, and counts are plural variations, not glued words. The
+    keys `push.decision`, `push.finished`, `push.test` are the push relay's placeholder words (its
+    `loc-key`), used by name. The "Translations" step of the iOS workflow exports the app's strings
+    with Xcode and fails on any without Russian (`scripts/check-translations.py`);
+  - `AeonCore` and `AeonChat`: their own catalogs in `Sources/*/Resources`, with
+    `String(localized:bundle: .module)`;
+  - the menu bar app: `mac/Resources/ru.lproj/Localizable.strings` (SwiftPM builds it, and
+    `build-app.sh` copies the folder into the bundle);
+  - the daemon's push words: `Words` in `daemon/src/push.rs`, English and Russian, picked by the
+    phone's `PushTarget.language`; the mod's words on the Mac's screen: `say()` in
+    `plugin/hooks/register.tsx`, by the session's locale. What the mod says to Claude is English.
 - A comment explains in full sentences why the code is as it is; it doesn't retell what it does.
 - Check new features in the simulator (iPhone 17 Pro) on real data, and remove temporary demo
   flags after checking.

@@ -20,13 +20,13 @@ struct PlanCard: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.inkSecondary)
                         .accessibilityHidden(true)
-                    Text("План")
+                    Text("Plan")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.ink)
                         .accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !outline.steps.isEmpty {
-                        Text("\(outline.steps.count) \(Russian.plural(outline.steps.count, "шаг", "шага", "шагов"))")
+                        Text("\(outline.steps.count) steps")
                             .font(.footnote)
                             .foregroundStyle(.inkSecondary)
                     }
@@ -54,7 +54,7 @@ struct PlanCard: View {
                         }
                         if outline.steps.count > Self.shownSteps {
                             let more = outline.steps.count - Self.shownSteps
-                            Text("…и ещё \(more) \(Russian.plural(more, "шаг", "шага", "шагов"))")
+                            Text("…and \(more) more steps")
                                 .font(.footnote)
                                 .foregroundStyle(.inkSecondary)
                         }
@@ -73,7 +73,7 @@ struct PlanCard: View {
                     model.showPlan(toolUseId: call.toolUseId)
                 } label: {
                     HStack {
-                        Text("План целиком")
+                        Text("Full Plan")
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
@@ -108,14 +108,14 @@ struct PlanSheet: View {
                     .padding(.top, 8)
                     .padding(.bottom, 24)
             }
-            .navigationTitle("План")
+            .navigationTitle("Plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         dismiss()
                     } label: {
-                        Text("Готово")
+                        Text("Done")
                             .fontWeight(.semibold)
                             .foregroundStyle(.white)
                     }

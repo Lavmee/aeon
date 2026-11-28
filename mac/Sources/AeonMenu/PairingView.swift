@@ -29,7 +29,7 @@ struct PairingView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = pairing.expiresAt.timeIntervalSince(context.date)
             VStack(spacing: 16) {
-                Text("Отсканируйте камерой iPhone в приложении Aeon")
+                Text("Scan it with the iPhone’s camera in the Aeon app")
                     .font(.headline)
                     .multilineTextAlignment(.center)
 
@@ -38,22 +38,22 @@ struct PairingView: View {
                     .opacity(remaining > 0 ? 1 : 0.15)
 
                 if remaining > 0 {
-                    Text("Код одноразовый, действует ещё \(Self.format(remaining))")
+                    Text("Single-use code, good for \(Self.format(remaining)) more")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } else {
-                    Text("Срок действия кода истёк")
+                    Text("The code has expired")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
 
                 HStack {
-                    Button("Скопировать ссылку") {
+                    Button("Copy Link") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(pairing.uri, forType: .string)
                     }
-                    Button("Новый код") {
+                    Button("New Code") {
                         Task { await controller.beginPairing() }
                     }
                 }
@@ -66,9 +66,9 @@ struct PairingView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.green)
-            Text("Подключено: \(device)")
+            Text("Paired: \(device)")
                 .font(.headline)
-            Button("Готово") {
+            Button("Done") {
                 controller.pairing = nil
                 dismissWindow(id: Self.windowID)
             }
@@ -96,7 +96,7 @@ struct QRCodeImage: View {
                 .padding(10)
                 .background(.white, in: RoundedRectangle(cornerRadius: 12))
         } else {
-            Text("Не удалось построить QR-код")
+            Text("Couldn’t make the QR code")
         }
     }
 

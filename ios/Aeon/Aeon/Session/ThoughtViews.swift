@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What Claude thought, on a row of its own as the desktop app shows it: `Размышлял 9 с ›`, its
+/// What Claude thought, on a row of its own as the desktop app shows it: `Thought for 9s ›`, its
 /// words under it on a tap, as steps open. A thought Claude kept to itself is the line alone.
 struct ThoughtRow: View {
     @Environment(SessionModel.self) private var model
@@ -17,7 +17,7 @@ struct ThoughtRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(thought.spokenTitle)
-                .accessibilityValue(thought.isOpen ? "Открыто" : "Свёрнуто")
+                .accessibilityValue(thought.isOpen ? "expanded" : "collapsed")
                 if thought.isOpen {
                     ThoughtWords(text: thought.text, size: 15, lineSpacing: 3)
                         .padding(.leading, 16)
@@ -144,9 +144,9 @@ struct LiveStatusView: View {
                     ThinkingNowRow(since: status.since, excerpt: status.excerpt, now: context.date)
                 }
             case .writing:
-                working("Пишет")
+                working(String(localized: "Writing…"))
             case .starting:
-                working("Запуск Claude…")
+                working(String(localized: "Starting Claude…"))
             }
         }
         .frame(maxWidth: 560, alignment: .leading)
@@ -165,7 +165,7 @@ struct LiveStatusView: View {
     }
 }
 
-/// Claude thinking now: the bulb breathing, `Размышляет 0:07`, and under it the latest of its
+/// Claude thinking now: the bulb breathing, `Thinking… 0:07`, and under it the latest of its
 /// words, when the Mac streams them, changing every few seconds.
 struct ThinkingNowRow: View {
     let since: Date?
@@ -183,7 +183,7 @@ struct ThinkingNowRow: View {
                     .opacity(dim ? 0.45 : 1)
                     .frame(width: 15)
                     .accessibilityHidden(true)
-                Text("Размышляет")
+                Text("Thinking…")
                     .fontWeight(.medium)
                     .shimmering()
                 if let elapsed {

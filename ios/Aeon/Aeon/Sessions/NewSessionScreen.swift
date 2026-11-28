@@ -39,7 +39,7 @@ struct NewSessionScreen: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Claude запускается на \(model.host?.word ?? "Mac")…")
+                        Text("Claude is starting on \(model.host?.word ?? "Mac")…")
                             .textStyle(.footnote, weight: .medium)
                             .foregroundStyle(.inkSecondary)
                         Spacer(minLength: 0)
@@ -59,7 +59,7 @@ struct NewSessionScreen: View {
         .overlay {
             if let anchor = runSettingsAnchor {
                 RunSettingsCard(choice: $runChoice, models: ModelCatalog.shared.models(hostId: model.currentHostId),
-                                note: "Для этой сессии", anchor: anchor) {
+                                note: String(localized: "For this session"), anchor: anchor) {
                     runSettingsAnchor = nil
                 }
             }
@@ -71,7 +71,7 @@ struct NewSessionScreen: View {
                 isTypingFolder = true
             }
         }
-        .navigationTitle("Новая сессия")
+        .navigationTitle("New Session")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top) {
             if let errorMessage {
@@ -80,17 +80,17 @@ struct NewSessionScreen: View {
                 }
             }
         }
-        .alert("Папка на \(model.host?.word ?? "Mac")", isPresented: $isTypingFolder) {
+        .alert("Folder on \(model.host?.word ?? "Mac")", isPresented: $isTypingFolder) {
             TextField("/Users/…", text: $typedFolder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Отмена", role: .cancel) {}
-            Button("Выбрать") {
+            Button("Cancel", role: .cancel) {}
+            Button("Choose") {
                 let path = typedFolder.trimmingCharacters(in: .whitespaces)
                 if !path.isEmpty { choice.pick(path) }
             }
         } message: {
-            Text("Полный путь к папке, в которой запустить Claude.")
+            Text("The full path of the folder to start Claude in.")
         }
         .onAppear {
             if let initialFolder, folder == nil { choice.pick(initialFolder) }
@@ -156,7 +156,7 @@ private struct NewSessionField: View {
 
     var body: some View {
         ComposerCard(
-            placeholder: folderName.map { "Что сделать в \($0)?" } ?? "Что сделать?",
+            placeholder: folderName.map { String(localized: "What should Claude do in \($0)?") } ?? String(localized: "What should Claude do?"),
             text: $text,
             action: isStarting ? .busy : .send(enabled: canStart),
             onSend: {
@@ -169,7 +169,7 @@ private struct NewSessionField: View {
             isFast: choice.isFast(in: models)
         ) {
             AttachButton(attachments: attachments)
-            RunSettingsButtons(mode: $mode, choice: choice, models: models, card: $card, note: "Для этой сессии")
+            RunSettingsButtons(mode: $mode, choice: choice, models: models, card: $card, note: String(localized: "For this session"))
         }
     }
 
@@ -201,7 +201,7 @@ private struct FolderList: View {
     let macName: String?
     let typeFolder: () -> Void
 
-    /// As many as fit over the composer; the rest are under "Другая папка…".
+    /// As many as fit over the composer; the rest are under "Other Folder…".
     private static let shown = 5
 
     var body: some View {
@@ -209,10 +209,10 @@ private struct FolderList: View {
         let rest = folders.filter { !listed.contains($0) }
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Где работаем?")
+                Text("Where Should Claude Work?")
                     .font(.title2.bold())
                     .foregroundStyle(.ink)
-                Text("Claude запустится в этой папке на \(macName ?? "Mac").")
+                Text("Claude will start in this folder on \(macName ?? "Mac").")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
             }
@@ -242,7 +242,7 @@ private struct FolderList: View {
                                 }
                             }
                             Divider()
-                            Button("Ввести путь…", systemImage: "keyboard", action: typeFolder)
+                            Button("Enter a Path…", systemImage: "keyboard", action: typeFolder)
                         } label: {
                             otherLabel
                         }
@@ -295,7 +295,7 @@ private struct FolderList: View {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 36, height: 36)
-            Text("Другая папка…")
+            Text("Other Folder…")
                 .font(.body)
             Spacer(minLength: 0)
         }

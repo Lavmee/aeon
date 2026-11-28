@@ -296,6 +296,10 @@ pub struct PushTarget {
     /// Pushes go through this relay rather than straight to APNs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<PushRelay>,
+    /// The phone's language (`ru`, `en-GB`: its first preferred one), for the words of the pushes
+    /// the Mac writes itself. None, or one the Mac has no words in: English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// A push relay (the API in [`push`]) for this phone and this Mac.
@@ -1047,6 +1051,7 @@ mod tests {
                 sandbox: true,
                 finished: Some(true),
                 relay: None,
+                language: None,
             }),
         };
         assert_eq!(

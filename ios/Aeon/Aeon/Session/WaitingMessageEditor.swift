@@ -23,14 +23,14 @@ struct WaitingMessageEditor: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 12)
                 .background(.chatPage)
-                .navigationTitle("Сообщение")
+                .navigationTitle("Message")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Отмена") { dismiss() }
+                        Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Сохранить") {
+                        Button("Save") {
                             save(text)
                             dismiss()
                         }

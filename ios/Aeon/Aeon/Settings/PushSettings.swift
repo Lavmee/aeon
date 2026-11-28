@@ -12,12 +12,12 @@ struct PushSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Когда сессия ждёт решения", isOn: Binding(get: { push.isOn && !isDenied }, set: turn))
+            Toggle("When a Session Needs You", isOn: Binding(get: { push.isOn && !isDenied }, set: turn))
             if push.isOn, !isDenied {
-                Toggle("Когда Claude закончил", isOn: Binding(get: { push.isFinishedOn }, set: { push.setFinishedOn($0) }))
+                Toggle("When Claude Finishes", isOn: Binding(get: { push.isFinishedOn }, set: { push.setFinishedOn($0) }))
             }
             if isDenied {
-                Button("Разрешить в Настройках iPhone") {
+                Button("Allow in iPhone Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
             } else if push.isOn {
@@ -25,7 +25,7 @@ struct PushSettingsSection: View {
                     Task { await test() }
                 } label: {
                     HStack {
-                        Text("Прислать пробное")
+                        Text("Send a Test")
                         Spacer()
                         if isTesting { ProgressView() }
                     }
@@ -38,7 +38,7 @@ struct PushSettingsSection: View {
                     .foregroundStyle(.inkSecondary)
             }
         } header: {
-            Text("Уведомления")
+            Text("Notifications")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.inkSecondary)
                 .textCase(nil)
@@ -56,7 +56,7 @@ struct PushSettingsSection: View {
         testResult = nil
         Task {
             if on {
-                if await !push.turnOn() { testResult = "iOS не разрешил уведомления" }
+                if await !push.turnOn() { testResult = String(localized: "iOS didn't allow notifications") }
             } else {
                 await push.turnOff()
             }
@@ -69,14 +69,14 @@ struct PushSettingsSection: View {
         defer { isTesting = false }
         do {
             try await remote.testPush()
-            testResult = "Отправлено с «\(model.host?.name ?? "Mac")» — придёт через пару секунд."
+            testResult = String(localized: "Sent from “\(model.host?.name ?? "Mac")” — it will arrive in a couple of seconds.")
         } catch {
             let message = error.localizedDescription
             // The relay no longer takes the handle the Mac had (revoked, or its key changed): the
             // Macs get new ones at once, rather than the next day.
             if PushNotifications.relay != nil, message.contains("is gone") {
                 await push.renew()
-                testResult = "Адрес для уведомлений обновлён — попробуйте ещё раз."
+                testResult = String(localized: "The notification address was renewed — try again.")
             } else {
                 testResult = reason(message)
             }
@@ -85,18 +85,18 @@ struct PushSettingsSection: View {
 
     private var footer: String {
         guard let host = model.host, !host.isMac else {
-            return "Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. \(delivery("Mac"))"
+            return String(localized: "They come when nobody has used the Mac for a couple of minutes and Claude asks for permission, asks a question, waits for a plan's approval, or finishes. When a session started from the phone ends, they always come: the Mac doesn't show it. While a session is open on the phone, there are no pushes about it. \(delivery("Mac"))")
         }
-        return "Приходят, когда в терминалах \(host.word) пару минут никто не печатает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда. Пока сессия открыта на телефоне, пушей о ней нет. \(delivery(host.word))"
+        return String(localized: "They come when nobody has typed in the terminals on \(host.word) for a couple of minutes and Claude asks for permission, asks a question, waits for a plan's approval, or finishes. When a session started from the phone ends, they always come. While a session is open on the phone, there are no pushes about it. \(delivery(host.word))")
     }
 
     /// How the pushes get here: through the push relay, sealed for this phone, or straight from the
     /// machine with its own key.
     private func delivery(_ machine: String) -> String {
         if PushNotifications.relay != nil {
-            return "\(machine) отправляет их через сервер уведомлений Aeon, а текст шифрует для этого iPhone: сервер его не видит."
+            return String(localized: "\(machine) sends them through Aeon's notification server and encrypts the text for this iPhone: the server can't see it.")
         }
-        return "\(machine) отправляет их через Apple своим ключом APNs."
+        return String(localized: "\(machine) sends them through Apple with its own APNs key.")
     }
 
     /// The Mac's or the server's reason, in the app's words where it is known.
@@ -104,11 +104,11 @@ struct PushSettingsSection: View {
         let word = model.host?.word ?? "Mac"
         if message.contains("no APNs key") {
             let home = model.host?.isMac == false ? "~/.config/aeond" : "~/Library/Application Support/aeond"
-            return "На \(word) нет ключа APNs: положите AuthKey_….p8 в \(home)."
+            return String(localized: "There's no APNs key on \(word): put AuthKey_….p8 in \(home).")
         }
-        if message.contains("push token") { return "\(word) ещё не получил адрес этого iPhone. Подождите пару секунд и попробуйте снова." }
-        if message.contains("reaching the push relay") { return "\(word) не достучался до сервера уведомлений." }
-        if message.contains("push relay answered 429") { return "Слишком много уведомлений подряд — попробуйте через минуту." }
-        return "Не отправлено: \(message)"
+        if message.contains("push token") { return String(localized: "\(word) hasn't received this iPhone's address yet. Wait a couple of seconds and try again.") }
+        if message.contains("reaching the push relay") { return String(localized: "\(word) couldn't reach the notification server.") }
+        if message.contains("push relay answered 429") { return String(localized: "Too many notifications in a row — try again in a minute.") }
+        return String(localized: "Not sent: \(message)")
     }
 }

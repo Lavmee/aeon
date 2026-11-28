@@ -20,7 +20,7 @@ extension ShapeStyle where Self == Color {
     }
     /// Your message, cards, the composer.
     static var surface: Color { Color(.secondarySystemBackground) }
-    /// A secondary button on a surface: "Отклонить", "Копировать".
+    /// A secondary button on a surface: "Deny", "Copy".
     static var surfaceRaised: Color { Color(.systemGray5) }
     /// A card over the chat, as a menu's: white in the light, raised gray in the dark.
     static var popover: Color { Color(light: 0xFFFFFF, dark: 0x2C2C2E) }

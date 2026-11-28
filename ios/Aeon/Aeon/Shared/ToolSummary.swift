@@ -36,7 +36,7 @@ enum ToolSummary {
             }
         }
         if tool == "TodoWrite", let todos = input["todos"]?.array {
-            return "Задач: \(todos.count)"
+            return String(localized: "Tasks: \(todos.count)")
         }
         // Something short it was given to name the call, rather than its raw JSON.
         for key in ["title", "name", "action", "id"] {
@@ -72,14 +72,14 @@ enum ToolSummary {
         return rest.isEmpty ? command : withoutCd(rest)
     }
 
-    /// What one tool of the others did, in the past: `остановил фоновую задачу`.
+    /// What one tool of the others did, in the past: `stopped a background task`.
     private static func pastTense(_ tool: String) -> String? {
         switch tool {
-        case "TaskStop", "KillShell": "остановил фоновую задачу"
-        case "TaskOutput", "BashOutput": "посмотрел вывод задачи"
-        case "Skill": "открыл навык"
-        case "Artifact": "открыл артефакт"
-        case "SendMessage": "написал агенту"
+        case "TaskStop", "KillShell": String(localized: "stopped a background task")
+        case "TaskOutput", "BashOutput": String(localized: "checked a task's output")
+        case "Skill": String(localized: "opened a skill")
+        case "Artifact": String(localized: "opened an artifact")
+        case "SendMessage": String(localized: "messaged an agent")
         default: nil
         }
     }
@@ -142,32 +142,32 @@ enum ToolSummary {
         }
     }
 
-    /// What Claude is doing now: `Выполняет команду`, `Правит LocalStore.swift`.
+    /// What Claude is doing now: `Running a command`, `Editing LocalStore.swift`.
     static func activity(_ call: ToolCall) -> String {
         let file = fileName(call.summary)
         switch call.tool {
-        case "Bash": return "Выполняет команду"
-        case "BashOutput": return "Смотрит вывод команды"
-        case "KillShell": return "Останавливает команду"
-        case "Read", "NotebookRead": return file.map { "Читает \($0)" } ?? "Читает файл"
-        case "Edit", "MultiEdit", "NotebookEdit": return file.map { "Правит \($0)" } ?? "Правит файл"
-        case "Write": return file.map { "Пишет \($0)" } ?? "Пишет файл"
-        case "Grep", "Glob": return "Ищет в коде"
-        case "WebFetch": return "Открывает страницу"
-        case "WebSearch": return "Ищет в интернете"
-        case "Task", "Agent": return "Работает агент"
-        case "TodoWrite": return "Составляет план"
-        case "TaskStop": return "Останавливает задачу"
-        case "TaskOutput": return "Смотрит вывод задачи"
-        case "Artifact": return "Открывает артефакт"
-        case "ExitPlanMode": return "Предлагает план"
-        case "AskUserQuestion": return "Задаёт вопрос"
-        default: return "Вызывает \(displayName(tool: call.tool))"
+        case "Bash": return String(localized: "Running a command")
+        case "BashOutput": return String(localized: "Checking command output")
+        case "KillShell": return String(localized: "Stopping a command")
+        case "Read", "NotebookRead": return file.map { String(localized: "Reading \($0)") } ?? String(localized: "Reading a file")
+        case "Edit", "MultiEdit", "NotebookEdit": return file.map { String(localized: "Editing \($0)") } ?? String(localized: "Editing a file")
+        case "Write": return file.map { String(localized: "Writing \($0)") } ?? String(localized: "Writing a file")
+        case "Grep", "Glob": return String(localized: "Searching the code")
+        case "WebFetch": return String(localized: "Opening a page")
+        case "WebSearch": return String(localized: "Searching the web")
+        case "Task", "Agent": return String(localized: "An agent is working")
+        case "TodoWrite": return String(localized: "Making a plan")
+        case "TaskStop": return String(localized: "Stopping a task")
+        case "TaskOutput": return String(localized: "Checking task output")
+        case "Artifact": return String(localized: "Opening an artifact")
+        case "ExitPlanMode": return String(localized: "Proposing a plan")
+        case "AskUserQuestion": return String(localized: "Asking a question")
+        default: return String(localized: "Calling \(displayName(tool: call.tool))")
         }
     }
 
-    /// What a run of steps did, in one line: `Составил план, выполнил команду`,
-    /// `Прочитал 3 файла, искал 2 раза`, `Изменил build-xcframework.sh`.
+    /// What a run of steps did, in one line: `Made a plan, ran a command`,
+    /// `Read 3 files, searched 2 times`, `Edited build-xcframework.sh`.
     static func done(_ calls: [ToolCall]) -> String {
         var order: [Kind] = []
         var byKind: [Kind: [ToolCall]] = [:]
@@ -185,64 +185,64 @@ enum ToolSummary {
         let count = calls.count
         switch kind {
         case .plan:
-            return "составил план"
+            return String(localized: "made a plan")
         case .command:
-            return count == 1 ? "выполнил команду" : "выполнил \(count) \(Russian.plural(count, "команду", "команды", "команд"))"
+            return count == 1 ? String(localized: "ran a command") : String(localized: "ran \(count) commands")
         case .read:
             let files = distinctFiles(calls)
-            if files.count == 1, let file = files.first { return "прочитал \(file)" }
-            return "прочитал \(max(files.count, count)) \(Russian.plural(max(files.count, count), "файл", "файла", "файлов"))"
+            if files.count == 1, let file = files.first { return String(localized: "read \(file)") }
+            return String(localized: "read \(max(files.count, count)) files")
         case .edit:
             let files = distinctFiles(calls)
             if files.count == 1, let file = files.first {
-                return calls.allSatisfy { $0.tool == "Write" } ? "создал \(file)" : "изменил \(file)"
+                return calls.allSatisfy { $0.tool == "Write" } ? String(localized: "created \(file)") : String(localized: "edited \(file)")
             }
             let number = max(files.count, 1)
-            return "изменил \(number) \(Russian.plural(number, "файл", "файла", "файлов"))"
+            return String(localized: "edited \(number) files")
         case .search:
-            return count == 1 ? "искал в коде" : "искал \(count) \(Russian.plural(count, "раз", "раза", "раз"))"
+            return count == 1 ? String(localized: "searched the code") : String(localized: "searched \(count) times")
         case .web:
             let pages = calls.filter { $0.tool == "WebFetch" }.count
             let searches = count - pages
             var parts: [String] = []
-            if pages > 0 { parts.append(pages == 1 ? "открыл страницу" : "открыл \(pages) \(Russian.plural(pages, "страницу", "страницы", "страниц"))") }
-            if searches > 0 { parts.append("искал в интернете") }
+            if pages > 0 { parts.append(pages == 1 ? String(localized: "opened a page") : String(localized: "opened \(pages) pages")) }
+            if searches > 0 { parts.append(String(localized: "searched the web")) }
             return parts.joined(separator: ", ")
         case .agent:
-            return count == 1 ? "запустил агента" : "запустил \(count) \(Russian.plural(count, "агента", "агента", "агентов"))"
+            return count == 1 ? String(localized: "started an agent") : String(localized: "started \(count) agents")
         case .other:
             let names = Set(calls.map(\.tool))
-            if names.count == 1, let name = names.first { return pastTense(name) ?? "вызвал \(displayName(tool: name))" }
-            return "вызвал \(names.count) \(Russian.plural(names.count, "инструмент", "инструмента", "инструментов"))"
+            if names.count == 1, let name = names.first { return pastTense(name) ?? String(localized: "called \(displayName(tool: name))") }
+            return String(localized: "called \(names.count) tools")
         }
     }
 
-    /// The question the decision card asks: `Выполнить команду?`.
+    /// The question the decision card asks: `Run the command?`.
     static func question(tool: String) -> String {
         switch tool {
-        case "Bash": "Выполнить команду?"
-        case "KillShell": "Остановить команду?"
-        case "Edit", "MultiEdit", "NotebookEdit": "Изменить файл?"
-        case "Write": "Записать файл?"
-        case "Read", "NotebookRead": "Прочитать файл?"
-        case "Grep", "Glob": "Искать в коде?"
-        case "WebFetch": "Открыть страницу?"
-        case "WebSearch": "Искать в интернете?"
-        case "Task", "Agent": "Запустить агента?"
-        case "ExitPlanMode": "Начать по плану?"
-        case "AskUserQuestion": "Ответить на вопрос?"
-        default: "Вызвать \(displayName(tool: tool))?"
+        case "Bash": String(localized: "Run the command?")
+        case "KillShell": String(localized: "Stop the command?")
+        case "Edit", "MultiEdit", "NotebookEdit": String(localized: "Edit the file?")
+        case "Write": String(localized: "Write the file?")
+        case "Read", "NotebookRead": String(localized: "Read the file?")
+        case "Grep", "Glob": String(localized: "Search the code?")
+        case "WebFetch": String(localized: "Open the page?")
+        case "WebSearch": String(localized: "Search the web?")
+        case "Task", "Agent": String(localized: "Start an agent?")
+        case "ExitPlanMode": String(localized: "Proceed with the plan?")
+        case "AskUserQuestion": String(localized: "Answer the question?")
+        default: String(localized: "Call \(displayName(tool: tool))?")
         }
     }
 
-    /// What the deny-with-a-note card is titled: `Отклонить команду`.
+    /// What the deny-with-a-note card is titled: `Deny Command`.
     static func denial(tool: String) -> String {
         switch kind(of: tool) {
-        case .command: "Отклонить команду"
-        case .edit: "Отклонить правку"
-        case .web: "Отклонить запрос"
-        case .agent: "Отклонить агента"
-        default: "Отклонить"
+        case .command: String(localized: "Deny Command")
+        case .edit: String(localized: "Deny Edit")
+        case .web: String(localized: "Deny Request")
+        case .agent: String(localized: "Deny Agent")
+        default: String(localized: "Deny")
         }
     }
 
@@ -256,16 +256,5 @@ enum ToolSummary {
     private static func distinctFiles(_ calls: [ToolCall]) -> [String] {
         var seen = Set<String>()
         return calls.compactMap { fileName($0.summary) }.filter { seen.insert($0).inserted }
-    }
-}
-
-enum Russian {
-    /// `1 команду`, `2 команды`, `5 команд`.
-    static func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
-        let tens = count % 100
-        let units = count % 10
-        if units == 1, tens != 11 { return one }
-        if (2...4).contains(units), !(12...14).contains(tens) { return few }
-        return many
     }
 }

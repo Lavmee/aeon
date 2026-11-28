@@ -9,11 +9,11 @@ struct QRScannerSheet: View {
         NavigationStack {
             QRScannerView(onCode: onCode)
                 .ignoresSafeArea()
-                .navigationTitle("QR-код")
+                .navigationTitle("QR Code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть") { dismiss() }
+                        Button("Close") { dismiss() }
                     }
                 }
         }

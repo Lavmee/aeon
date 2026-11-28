@@ -1,0 +1,44 @@
+/* The menu bar app's Russian. Keys are its English texts, as SwiftUI and String(localized:) look them up:
+   an interpolated String is %@, an Int %lld, an Int32 %d. */
+
+"Pair a Phone" = "Подключить телефон";
+"Pair a Phone…" = "Подключить телефон…";
+"Scan it with the iPhone’s camera in the Aeon app" = "Отсканируйте камерой iPhone в приложении Aeon";
+"Single-use code, good for %@ more" = "Код одноразовый, действует ещё %@";
+"The code has expired" = "Срок действия кода истёк";
+"Copy Link" = "Скопировать ссылку";
+"New Code" = "Новый код";
+"Paired: %@" = "Подключено: %@";
+"Done" = "Готово";
+"Couldn’t make the QR code" = "Не удалось построить QR-код";
+"aeond isn’t next to the app" = "aeond не найден рядом с приложением";
+"Couldn’t start aeond: %@" = "Не удалось запустить aeond: %@";
+"exit code %d" = "код выхода %d";
+"the daemon isn’t answering; restarting" = "демон не отвечает, перезапуск";
+"unexpected answer: %@" = "неожиданный ответ: %@";
+"Choose the claude executable" = "Выберите исполняемый файл claude";
+"aeond not found" = "aeond не найден";
+"Starting…" = "Запуск…";
+"Stopped" = "Остановлен";
+"Error: %@" = "Ошибка: %@";
+"Running outside the app" = "Запущен вне приложения";
+"Online" = "В сети";
+"Local network only" = "Только локальная сеть";
+" · outside the app" = " · вне приложения";
+"Running Now (%lld)" = "Сейчас работает (%lld)";
+"Claude sessions reached: %lld, working: %lld" = "Сессий Claude на связи: %1$lld, работают: %2$lld";
+"Claude sessions reached: %lld" = "Сессий Claude на связи: %lld";
+"Choose File…" = "Выбрать файл…";
+"Find Automatically" = "Искать автоматически";
+"Open at Login" = "Запускать при входе";
+"Open Log" = "Открыть лог";
+"Start Daemon" = "Запустить демон";
+"Restart Daemon" = "Перезапустить демон";
+"Quit" = "Выйти";
+"Devices (%lld)" = "Устройства (%lld)";
+"No paired devices" = "Нет подключённых устройств";
+"Connected now" = "Подключено сейчас";
+"Offline" = "Не в сети";
+"Remove Device" = "Удалить устройство";
+"automatic" = "автопоиск";
+"from the Claude app" = "из приложения Claude";

@@ -278,6 +278,7 @@ mod tests {
             sandbox: false,
             finished: None,
             relay: None,
+            language: None,
         };
         store.set_push(&phone, Some(target("new"))).unwrap();
         // A push to the old address failed after the phone gave a new one.

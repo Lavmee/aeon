@@ -103,11 +103,11 @@ enum Effort {
 
     static func title(_ level: String) -> String {
         switch level {
-        case "low": "Низкое"
-        case "medium": "Среднее"
-        case "high": "Высокое"
-        case "xhigh": "Очень высокое"
-        case "max": "Максимальное"
+        case "low": String(localized: "Low")
+        case "medium": String(localized: "Medium")
+        case "high": String(localized: "High")
+        case "xhigh": String(localized: "Extra High")
+        case "max": String(localized: "Max")
         default: level
         }
     }

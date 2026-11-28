@@ -1,0 +1,156 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ install on %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ поставить на %2$@"
+          }
+        }
+      }
+    },
+    "Different — pick one direction": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разные — выберите одно направление"
+          }
+        }
+      }
+    },
+    "Its marketplace is a folder only on %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Его маркетплейс — папка только на %@"
+          }
+        }
+      }
+    },
+    "No clone on %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет клона на %@"
+          }
+        }
+      }
+    },
+    "On both": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Есть на обоих"
+          }
+        }
+      }
+    },
+    "Same": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпадает"
+          }
+        }
+      }
+    },
+    "Same: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпадает: %@"
+          }
+        }
+      }
+    },
+    "Update Aeon on the Mac or aeond on the server": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите Aeon на Mac или aeond на сервере"
+          }
+        }
+      }
+    },
+    "Where it comes from is unknown": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неизвестно, откуда он"
+          }
+        }
+      }
+    },
+    "newer on %@: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на %1$@ новее: %2$lld"
+          }
+        }
+      }
+    },
+    "no": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет"
+          }
+        }
+      }
+    },
+    "none": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет"
+          }
+        }
+      }
+    },
+    "the index will merge": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "индекс сольётся"
+          }
+        }
+      }
+    },
+    "yes": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "да"
+          }
+        }
+      }
+    },
+    "“”": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«»"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

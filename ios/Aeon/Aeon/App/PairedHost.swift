@@ -9,7 +9,7 @@ struct PairedHost: Codable, Equatable, Identifiable {
 
     var isMac: Bool { os == nil || os == "macos" }
 
-    /// How the app's sentences name it: "Mac", or a server by its own name. Both stay as they are
-    /// in every Russian case: "нет связи с Mac", "нет связи с Annex".
+    /// How the app's sentences name it: "Mac", or a server by its own name. Both read as they are,
+    /// with no article and, in Russian, in every case: "can't reach Mac", "can't reach Annex".
     var word: String { isMac ? "Mac" : name }
 }

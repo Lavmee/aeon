@@ -89,7 +89,7 @@ final class PictureStore {
                     data = try await host.image(key.source)
                     if let file { try? data.write(to: file, options: .atomic) }
                 }
-                guard let image = Self.decode(data) else { throw RemoteError("Картинку не удалось открыть") }
+                guard let image = Self.decode(data) else { throw RemoteError(String(localized: "Couldn't open the image")) }
                 return image
             }
             loading[id] = task
@@ -157,7 +157,7 @@ struct PictureView: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Картинка")
+        .accessibilityLabel("Image")
         .accessibilityAddTraits(.isImage)
         .task(id: key) {
             if let kept = PictureStore.shared.cached(key) {
@@ -188,9 +188,9 @@ struct PictureViewer: View {
             if let image {
                 ZoomableImage(image: image)
                     .ignoresSafeArea()
-                    .accessibilityLabel("Картинка")
+                    .accessibilityLabel("Image")
             } else if failed {
-                Text("Картинку не удалось загрузить")
+                Text("Couldn't load the image")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.7))
             } else {
@@ -202,14 +202,14 @@ struct PictureViewer: View {
             HStack {
                 if let image {
                     let picture = Image(uiImage: image)
-                    ShareLink(item: picture, preview: SharePreview("Картинка", image: picture)) {
+                    ShareLink(item: picture, preview: SharePreview("Image", image: picture)) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
-                    .accessibilityLabel("Поделиться")
+                    .accessibilityLabel("Share")
                 }
                 Spacer()
                 Button {
@@ -221,7 +221,7 @@ struct PictureViewer: View {
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
-                .accessibilityLabel("Закрыть")
+                .accessibilityLabel("Close")
             }
             .tint(.white)
             .padding(.horizontal, 16)

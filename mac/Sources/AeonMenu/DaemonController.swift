@@ -82,7 +82,7 @@ final class DaemonController {
     func start() {
         guard process == nil else { return }
         guard let daemonURL else {
-            phase = .failed("aeond не найден рядом с приложением")
+            phase = .failed(String(localized: "aeond isn’t next to the app"))
             return
         }
         stopping = false
@@ -123,7 +123,7 @@ final class DaemonController {
             self.lifeline = lifeline
             startedAt = Date()
         } catch {
-            phase = .failed("Не удалось запустить aeond: \(error.localizedDescription)")
+            phase = .failed(String(localized: "Couldn’t start aeond: \(error.localizedDescription)"))
         }
     }
 
@@ -173,7 +173,7 @@ final class DaemonController {
         }
         // Crash loop protection: back off unless it ran for a while.
         if Date().timeIntervalSince(startedAt) > 60 { restartDelay = 1 }
-        let reason = lastMeaningfulLine() ?? "код выхода \(code)"
+        let reason = lastMeaningfulLine() ?? String(localized: "exit code \(code)")
         phase = .failed(reason)
         scheduleStart(after: restartDelay)
         restartDelay = min(restartDelay * 2, 60)
@@ -193,7 +193,7 @@ final class DaemonController {
         if fresh != nil, process != nil, phase == .starting || phase.isFailure { phase = .running }
         if fresh == nil, process != nil, phase == .running {
             // Alive but silent: hung. Say so and start it again.
-            phase = .failed("демон не отвечает, перезапуск")
+            phase = .failed(String(localized: "the daemon isn’t answering; restarting"))
             restart()
         }
         if var pairing, pairing.pairedDevice == nil, let fresh {
@@ -213,7 +213,7 @@ final class DaemonController {
             if let name = status?.hostName { args += ["--name", name] }
             let out = try await runTool(args)
             guard let uri = out.split(separator: "\n").last.map(String.init), uri.hasPrefix("aeon://") else {
-                throw ToolError(message: "неожиданный ответ: \(out)")
+                throw ToolError(message: String(localized: "unexpected answer: \(out)"))
             }
             pairing = Pairing(
                 uri: uri,
@@ -246,7 +246,7 @@ final class DaemonController {
 
     func chooseClaude() {
         let panel = NSOpenPanel()
-        panel.title = "Выберите исполняемый файл claude"
+        panel.title = String(localized: "Choose the claude executable")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.showsHiddenFiles = true
@@ -298,7 +298,7 @@ final class DaemonController {
 
     /// Runs a short `aeond` subcommand against the same home.
     private func runTool(_ args: [String]) async throws -> String {
-        guard let daemonURL else { throw ToolError(message: "aeond не найден") }
+        guard let daemonURL else { throw ToolError(message: String(localized: "aeond not found")) }
         let home = self.home
         return try await withCheckedThrowingContinuation { continuation in
             let process = Process()

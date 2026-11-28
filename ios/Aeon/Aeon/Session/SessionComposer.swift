@@ -44,7 +44,7 @@ struct SessionComposer: View {
                         MacSettingsButtons(model: model, settings: settings, models: models)
                     } else if let desktop = model.desktop {
                         // A mod of before tells nothing of them.
-                        Text(desktop.surface == "terminal" ? "Открыта в терминале — его настройки" : "Открыта на \(model.hostWord) — его настройки")
+                        (desktop.surface == "terminal" ? Text("Open in Terminal — uses its settings") : Text("Open on \(model.hostWord) — uses its settings"))
                             .font(.subheadline)
                             .foregroundStyle(.inkSecondary)
                             .lineLimit(1)
@@ -65,8 +65,8 @@ struct SessionComposer: View {
     }
 
     private var placeholder: String {
-        if model.isOffline { return "Отправится, когда связь вернётся" }
-        return isBusy ? "Уточнить для Claude…" : "Ответьте Claude…"
+        if model.isOffline { return String(localized: "Will send when the connection is back") }
+        return isBusy ? String(localized: "Add a note for Claude…") : String(localized: "Reply to Claude…")
     }
 
     private var isBusy: Bool {
@@ -120,7 +120,7 @@ private struct PromptStack<Card: View>: View {
                 .padding(.top, waiting > 1 ? 16 : 0)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityHint(waiting > 1 ? "Ещё \(waiting - 1) \(Russian.plural(waiting - 1, "запрос", "запроса", "запросов")) после этого" : "")
+        .accessibilityHint(waiting > 1 ? String(localized: "\(waiting - 1) more requests after this one") : "")
         .padding(.horizontal, ComposerMetrics.inset)
         .padding(.bottom, 8)
         .animation(.smooth(duration: 0.35), value: waiting)
@@ -136,7 +136,7 @@ private struct OfflineBanner: View {
             if model.isReconnecting {
                 HStack(spacing: 10) {
                     WorkingDot()
-                    Text("Подключаюсь к \(model.hostName)…")
+                    Text("Reconnecting to \(model.hostName)…")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
@@ -144,16 +144,16 @@ private struct OfflineBanner: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Нет связи с \(model.hostWord)")
+                    Text("Can't reach \(model.hostWord)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.waitingInk)
-                    Text(model.pairedHost?.isMac == false ? "Проверьте, что aeond на нём запущен" : "Проверьте, что Mac не спит")
+                    (model.pairedHost?.isMac == false ? Text("Check that aeond is running on it") : Text("Check that the Mac isn't asleep"))
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                Button("Повторить") { model.reconnect() }
+                Button("Retry") { model.reconnect() }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.accent)
                     .padding(.horizontal, 10)
@@ -230,20 +230,20 @@ private struct RunStatusBar: View {
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(showsPlan ? (isPlanOpen ? "План открыт" : "План свёрнут") : "")
+                .accessibilityValue(showsPlan ? (isPlanOpen ? String(localized: "Plan open") : String(localized: "Plan collapsed")) : "")
             }
             .padding(.horizontal, ComposerMetrics.inset)
             .animation(.smooth(duration: 0.2), value: status.text)
         }
     }
 
-    /// `4 из 5 · 0:43`, or only the time.
+    /// `4 of 5 · 0:43`, or only the time.
     private func trailing(status: SessionStatus, step: Int?, of count: Int) -> String {
         let elapsed = status.since.map { since -> String in
             let seconds = max(0, now.timeIntervalSince(since))
             return Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
         }
-        return [step.map { "\($0) из \(count)" }, elapsed].compactMap { $0 }.joined(separator: " · ")
+        return [step.map { String(localized: "\($0) of \(count)") }, elapsed].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -306,13 +306,13 @@ struct PlanList: View {
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.success)
-                .accessibilityLabel("Сделано")
+                .accessibilityLabel("Completed")
         case .inProgress:
-            WorkingDot(size: 8, column: 16, label: "Выполняется")
+            WorkingDot(size: 8, column: 16, label: String(localized: "Under way"))
         case .pending:
             Image(systemName: "circle")
                 .foregroundStyle(.inkFaint)
-                .accessibilityLabel("Впереди")
+                .accessibilityLabel("To do")
         }
     }
 }

@@ -55,7 +55,7 @@ struct ClaudeSyncSetup: Codable, Equatable {
 enum ClaudeSyncRun {
     static func plan(from a: PairedHost, to b: PairedHost, direction: ClaudeSyncPlan.Direction, app: AppModel) async throws
         -> (ClaudeSyncPlan, RemoteHost, RemoteHost) {
-        guard let ra = app.remote(for: a.id), let rb = app.remote(for: b.id) else { throw RemoteError("Нет ключа устройства") }
+        guard let ra = app.remote(for: a.id), let rb = app.remote(for: b.id) else { throw RemoteError(String(localized: "No device key")) }
         async let ia = ra.claudeInventory()
         async let ib = rb.claudeInventory()
         let plan = ClaudeSyncPlan(a: try await ia, b: try await ib, nameA: a.word, nameB: b.word, direction: direction)
@@ -65,12 +65,12 @@ enum ClaudeSyncRun {
     /// What a sync did, in a line.
     static func describe(_ outcome: ClaudeSyncPlan.Outcome, from a: PairedHost, to b: PairedHost) -> String {
         var parts: [String] = []
-        if outcome.filesToB > 0 { parts.append("на \(b.word) файлов: \(outcome.filesToB)") }
-        if outcome.filesToA > 0 { parts.append("на \(a.word) файлов: \(outcome.filesToA)") }
-        if outcome.settings > 0 { parts.append("настроек: \(outcome.settings)") }
-        if outcome.mods > 0 { parts.append("модов: \(outcome.mods)") }
-        var line = parts.isEmpty ? "Всё уже совпадало" : "Готово: " + parts.joined(separator: ", ")
-        if !outcome.failures.isEmpty { line += ". Не встали: " + outcome.failures.joined(separator: "; ") }
+        if outcome.filesToB > 0 { parts.append(String(localized: "files on \(b.word): \(outcome.filesToB)")) }
+        if outcome.filesToA > 0 { parts.append(String(localized: "files on \(a.word): \(outcome.filesToA)")) }
+        if outcome.settings > 0 { parts.append(String(localized: "settings: \(outcome.settings)")) }
+        if outcome.mods > 0 { parts.append(String(localized: "mods: \(outcome.mods)")) }
+        var line = parts.isEmpty ? String(localized: "Everything already matched") : String(localized: "Done: \(parts.joined(separator: ", "))")
+        if !outcome.failures.isEmpty { line += ". " + String(localized: "Didn't install: \(outcome.failures.joined(separator: "; "))") }
         return line
     }
 }
@@ -94,7 +94,7 @@ enum ClaudeSyncAutomation {
                 let outcome = try await plan.run(setup.pickedIds(in: plan), a: ra, b: rb)
                 setup.lastResult = ClaudeSyncRun.describe(outcome, from: a, to: b)
             } catch {
-                setup.lastResult = "Не получилось: \(error.localizedDescription)"
+                setup.lastResult = String(localized: "Couldn't sync: \(error.localizedDescription)")
             }
             setup.lastRunAt = .now
             setup.save(from: a.id, to: b.id)

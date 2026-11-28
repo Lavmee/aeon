@@ -37,7 +37,7 @@ public struct ClaudeSyncPlan: Sendable {
         public let id: String
         public let kind: Kind
         public let title: String
-        /// What it comes to: `→ 2 ← 1`, `совпадает`, or why it can't go.
+        /// What it comes to: `→ 2 ← 1`, `Same`, or why it can't go.
         public let detail: String
         /// There is something to carry, and a way to carry it.
         public let canSync: Bool
@@ -77,7 +77,7 @@ public struct ClaudeSyncPlan: Sendable {
             let id = "memory:" + remote, title = Self.repoName(remote)
             guard let pa = projectsA[remote], let pb = projectsB[remote] else {
                 let missing = projectsA[remote] == nil ? Side.a : .b
-                items.append(Item(id: id, kind: .memory, title: title, detail: "Нет клона на \(names[missing]!)", canSync: false, work: Work()))
+                items.append(Item(id: id, kind: .memory, title: title, detail: String(localized: "No clone on \(names[missing]!)", bundle: .module), canSync: false, work: Work()))
                 continue
             }
             let (work, detail) = Self.files(pa.memory, pb.memory, prefixA: "projects/\(pa.key)/memory/",
@@ -102,7 +102,7 @@ public struct ClaudeSyncPlan: Sendable {
         for modId in modIds.sorted() {
             let id = "mod:" + modId, title = modId.split(separator: "@").first.map(String.init) ?? modId
             if enabledA[modId] != nil, enabledB[modId] != nil {
-                items.append(Item(id: id, kind: .mod, title: title, detail: "Есть на обоих", canSync: false, work: Work()))
+                items.append(Item(id: id, kind: .mod, title: title, detail: String(localized: "On both", bundle: .module), canSync: false, work: Work()))
                 continue
             }
             let (from, plugin) = enabledA[modId].map { (Side.a, $0) } ?? (Side.b, enabledB[modId]!)
@@ -112,7 +112,7 @@ public struct ClaudeSyncPlan: Sendable {
             case .success(let source):
                 var work = Work()
                 work.installs[target] = [PluginInstall(id: modId, source: source)]
-                items.append(Item(id: id, kind: .mod, title: title, detail: "\(from == .a ? "→" : "←") поставить на \(names[target]!)",
+                items.append(Item(id: id, kind: .mod, title: title, detail: String(localized: "\(from == .a ? "→" : "←") install on \(names[target]!)", bundle: .module),
                                   canSync: true, work: work))
             case .failure(let why):
                 items.append(Item(id: id, kind: .mod, title: title, detail: why.message(names[from]!), canSync: false, work: Work()))
@@ -125,7 +125,7 @@ public struct ClaudeSyncPlan: Sendable {
             let id = "setting:" + key
             let va = a.settings[key], vb = b.settings[key]
             if va == vb {
-                items.append(Item(id: id, kind: .setting, title: key, detail: "Совпадает: \(Self.preview(va))", canSync: false, work: Work()))
+                items.append(Item(id: id, kind: .setting, title: key, detail: String(localized: "Same: \(Self.preview(va))", bundle: .module), canSync: false, work: Work()))
                 continue
             }
             var work = Work()
@@ -137,7 +137,7 @@ public struct ClaudeSyncPlan: Sendable {
                 work.settings[.a] = [key: vb]
                 detail = "← \(Self.preview(vb))"
             } else {
-                items.append(Item(id: id, kind: .setting, title: key, detail: "Разные — выберите одно направление", canSync: false, work: Work()))
+                items.append(Item(id: id, kind: .setting, title: key, detail: String(localized: "Different — pick one direction", bundle: .module), canSync: false, work: Work()))
                 continue
             }
             items.append(Item(id: id, kind: .setting, title: key, detail: detail, canSync: true, work: work))
@@ -290,9 +290,9 @@ public struct ClaudeSyncPlan: Sendable {
         var parts: [String] = []
         if toB > 0 { parts.append("→ \(toB)") }
         if toA > 0 { parts.append("← \(toA)") }
-        if merged > 0 { parts.append("индекс сольётся") }
-        if newerOnB > 0 { parts.append("на \(nameB) новее: \(newerOnB)") }
-        return (work, parts.isEmpty ? "Совпадает" : parts.joined(separator: " · "))
+        if merged > 0 { parts.append(String(localized: "the index will merge", bundle: .module)) }
+        if newerOnB > 0 { parts.append(String(localized: "newer on \(nameB): \(newerOnB)", bundle: .module)) }
+        return (work, parts.isEmpty ? String(localized: "Same", bundle: .module) : parts.joined(separator: " · "))
     }
 
     private enum NoSource: Error {
@@ -300,8 +300,8 @@ public struct ClaudeSyncPlan: Sendable {
 
         func message(_ origin: String) -> String {
             switch self {
-            case .unknown: "Неизвестно, откуда он"
-            case .onlyThere: "Его маркетплейс — папка только на \(origin)"
+            case .unknown: String(localized: "Where it comes from is unknown", bundle: .module)
+            case .onlyThere: String(localized: "Its marketplace is a folder only on \(origin)", bundle: .module)
             }
         }
     }
@@ -328,10 +328,10 @@ public struct ClaudeSyncPlan: Sendable {
     /// A setting's value in a few characters.
     static func preview(_ value: JSONValue?) -> String {
         switch value {
-        case nil: "нет"
-        case .string(let s)?: s.isEmpty ? "«»" : (s.count > 24 ? String(s.prefix(24)) + "…" : s)
+        case nil: String(localized: "none", bundle: .module)
+        case .string(let s)?: s.isEmpty ? String(localized: "“”", bundle: .module) : (s.count > 24 ? String(s.prefix(24)) + "…" : s)
         case .number(let n)?: n.rounded() == n ? String(Int(n)) : String(n)
-        case .bool(let b)?: b ? "да" : "нет"
+        case .bool(let b)?: b ? String(localized: "yes", bundle: .module) : String(localized: "no", bundle: .module)
         case .array(let list)?: "[\(list.count)]"
         case .object(let fields)?: fields.isEmpty ? "{}" : "{…}"
         case .null?: "null"

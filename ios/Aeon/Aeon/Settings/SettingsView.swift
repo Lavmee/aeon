@@ -16,17 +16,17 @@ struct SettingsView: View {
                     ForEach(model.hosts) { host in
                         Menu {
                             if host.id != model.currentHostId {
-                                Button(host.isMac ? "Показать сессии этого Mac" : "Показать сессии этого сервера", systemImage: "arrow.left.arrow.right") {
+                                Button(host.isMac ? "Show This Mac's Sessions" : "Show This Server's Sessions", systemImage: "arrow.left.arrow.right") {
                                     model.select(hostId: host.id)
                                     dismiss()
                                 }
                             }
-                            Button(host.isMac ? "Отключить этот Mac" : "Отключить этот сервер", systemImage: "laptopcomputer.slash", role: .destructive) { forgetting = host }
+                            Button(host.isMac ? "Disconnect This Mac" : "Disconnect This Server", systemImage: "laptopcomputer.slash", role: .destructive) { forgetting = host }
                         } label: {
                             hostRow(host)
                         }
                         .swipeActions {
-                            Button("Отключить", role: .destructive) { forgetting = host }
+                            Button("Disconnect", role: .destructive) { forgetting = host }
                         }
                     }
                     Button {
@@ -36,27 +36,27 @@ struct SettingsView: View {
                             Image(systemName: "plus")
                                 .font(.system(size: 17, weight: .semibold))
                                 .frame(width: 34, height: 34)
-                            Text("Подключить Mac или сервер")
+                            Text("Connect a Mac or Server")
                         }
                         .foregroundStyle(.accent)
                         .frame(minHeight: 36)
                     }
                 } header: {
-                    header(onlyMacs ? "Mac" : "Mac и серверы")
+                    header(onlyMacs ? "Macs" : "Macs and Servers")
                 } footer: {
-                    Text(onlyMacs ? "Чтобы Mac тоже забыл этот iPhone, удалите его в меню Aeon на Mac." : "Чтобы Mac тоже забыл этот iPhone, удалите его в меню Aeon на Mac; на сервере — aeond revoke.")
+                    Text(onlyMacs ? "To make the Mac forget this iPhone too, remove it in the Aeon menu on the Mac." : "To make the Mac forget this iPhone too, remove it in the Aeon menu on the Mac; on a server, run aeond revoke.")
                 }
                 PushSettingsSection()
                 Section {
                     if model.hosts.count > 1 {
-                        NavigationLink("Синхронизация Claude") { ClaudeSyncScreen() }
+                        NavigationLink("Claude Sync") { ClaudeSyncScreen() }
                     } else {
-                        Text("Подключите второй Mac или сервер, чтобы переносить между ними память Claude, скиллы, моды и настройки.")
+                        Text("Connect a second Mac or server to carry Claude's memory, skills, mods and settings between them.")
                             .font(.footnote)
                             .foregroundStyle(.inkSecondary)
                     }
                 } header: {
-                    header("Claude на компьютерах")
+                    header("Claude on Your Computers")
                 }
                 if let limits = model.limits {
                     Section {
@@ -67,41 +67,43 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 6)
                     } header: {
-                        header("Лимиты подписки")
+                        header("Subscription Limits")
                     } footer: {
-                        Text("Обновлено \(Self.observed(limits.observedAt)). Цифры приходят с запросами Claude на \(model.host?.word ?? "Mac").")
+                        Text("Updated \(Self.observed(limits.observedAt)). The figures come with Claude's requests on \(model.host?.word ?? "Mac").")
                     }
                 }
                 Section {
-                    LabeledContent("Имя телефона", value: DeviceName.current)
-                    LabeledContent("Ключ устройства", value: "В Keychain")
+                    LabeledContent("Phone Name", value: DeviceName.current)
+                    LabeledContent("Device Key", value: String(localized: "In the Keychain"))
                     LabeledContent("ID") {
                         Text(String(model.phoneId.prefix(16)) + "…")
                             .font(.callout.monospaced())
                     }
                 } header: {
-                    header("Этот iPhone")
+                    header("This iPhone")
                 } footer: {
-                    Text("Ключ устройства не покидает телефон. Сессии и их история хранятся на телефоне, чтобы открываться сразу и читаться без связи.")
+                    Text("The device key never leaves the phone. Sessions and their history are kept on the phone, so they open at once and can be read offline.")
                 }
                 Section {
-                    NavigationLink("Лицензии") { LicensesScreen() }
+                    NavigationLink("Licenses") { LicensesScreen() }
                 } footer: {
                     Text("Aeon \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                         .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("Настройки")
+            .navigationTitle("Settings")
             .toolbar {
                 Button(role: .close) { dismiss() }
             }
-            .confirmationDialog("Отключить «\(forgetting?.name ?? "")»?", isPresented: isShown($forgetting), titleVisibility: .visible, presenting: forgetting) { host in
-                Button("Отключить", role: .destructive) {
+            .confirmationDialog("Disconnect “\(forgetting?.name ?? "")”?", isPresented: isShown($forgetting), titleVisibility: .visible, presenting: forgetting) { host in
+                Button("Disconnect", role: .destructive) {
                     model.forget(hostId: host.id)
                     if model.hosts.isEmpty { dismiss() }
                 }
             } message: { host in
-                Text("Чтобы подключиться снова, понадобится новый QR-код. Сохранённые на телефоне сессии \(host.isMac ? "этого Mac" : "этого сервера") удалятся.")
+                Text(host.isMac
+                     ? "To connect again, you'll need a new QR code. This Mac's sessions saved on the phone will be deleted."
+                     : "To connect again, you'll need a new QR code. This server's sessions saved on the phone will be deleted.")
             }
             .sheet(isPresented: $isAddingMac) {
                 NavigationStack {
@@ -131,7 +133,7 @@ struct SettingsView: View {
                 Text(host.name)
                     .font(.body)
                     .foregroundStyle(.ink)
-                Text(isCurrent ? connectionText : "Не выбран")
+                Text(isCurrent ? connectionText : String(localized: "Not selected"))
                     .font(.footnote)
                     .foregroundStyle(isOnline ? Color.successInk : Color.inkSecondary)
             }
@@ -145,7 +147,7 @@ struct SettingsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func header(_ title: String) -> some View {
+    private func header(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.inkSecondary)
@@ -154,17 +156,17 @@ struct SettingsView: View {
 
     private var connectionText: String {
         switch model.connection {
-        case .idle: "Не подключён"
-        case .connecting: "Подключение…"
-        case .connected: "На связи"
-        case .failed: "Нет связи"
+        case .idle: String(localized: "Disconnected")
+        case .connecting: String(localized: "Connecting…")
+        case .connected: String(localized: "Connected")
+        case .failed: String(localized: "No connection")
         }
     }
 
-    /// `в 16:05`, or `25 нояб. в 16:05`.
+    /// `at 4:05 PM`, or `Nov 25 at 4:05 PM`.
     private static func observed(_ date: Date) -> String {
         let time = date.formatted(.dateTime.hour().minute())
-        return Calendar.current.isDateInToday(date) ? "в \(time)" : "\(date.formatted(.dateTime.day().month(.abbreviated))) в \(time)"
+        return Calendar.current.isDateInToday(date) ? String(localized: "at \(time)") : String(localized: "\(date.formatted(.dateTime.day().month(.abbreviated))) at \(time)")
     }
 
     private func isShown(_ host: Binding<PairedHost?>) -> Binding<Bool> {
@@ -183,7 +185,7 @@ private struct LimitDetail: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(Self.title(window.kind))
                 Spacer()
-                Text(reset ? "сброшен" : "\(Int(window.usedPercent.rounded()))%")
+                Text(reset ? "reset" : "\(Int(window.usedPercent.rounded()))%")
                     .fontWeight(near ? .semibold : .regular)
                     .foregroundStyle(near ? (window.usedPercent >= 95 ? Color.dangerInk : Color.waitingInk) : Color.inkSecondary)
                     .monospacedDigit()
@@ -191,7 +193,7 @@ private struct LimitDetail: View {
             .font(.body)
             LimitBar(fraction: reset ? 0 : window.usedPercent / 100, color: LimitWindow.color(window.usedPercent))
             if let resetsAt = window.resetsAt, !reset {
-                Text("Сброс \(Self.resetText(resetsAt))")
+                Text("Resets \(Self.resetText(resetsAt))")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
             }
@@ -202,18 +204,21 @@ private struct LimitDetail: View {
 
     private static func title(_ kind: String) -> String {
         switch kind {
-        case "five_hour": "5 часов"
-        case "seven_day": "Неделя"
-        case "spend_limit": "Лимит расходов"
+        case "five_hour": String(localized: "5 Hours")
+        case "seven_day": String(localized: "Week")
+        case "spend_limit": String(localized: "Spend Limit")
         default: kind
         }
     }
 
-    /// `сегодня в 18:10`, `в пн, 30 ноября, в 14:00`.
+    /// `today at 6:10 PM`, `on Mon, November 30, at 2:00 PM`.
     private static func resetText(_ date: Date) -> String {
         let time = date.formatted(.dateTime.hour().minute())
-        if Calendar.current.isDateInToday(date) { return "сегодня в \(time)" }
-        if Calendar.current.isDateInTomorrow(date) { return "завтра в \(time)" }
-        return "в \(date.formatted(.dateTime.weekday(.abbreviated)).lowercased()), \(date.formatted(.dateTime.day().month(.wide))), в \(time)"
+        if Calendar.current.isDateInToday(date) { return String(localized: "today at \(time)") }
+        if Calendar.current.isDateInTomorrow(date) { return String(localized: "tomorrow at \(time)") }
+        // Mid-sentence, the weekday is written as the language writes it there: capitalized in
+        // English, lowercase in Russian.
+        let day = date.formatted(Date.FormatStyle(capitalizationContext: .middleOfSentence).weekday(.abbreviated).day().month(.wide))
+        return String(localized: "on \(day), at \(time)")
     }
 }

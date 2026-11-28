@@ -26,7 +26,7 @@ struct SessionSearchScreen: View {
         NavigationStack(path: $path) {
             List {
                 if !query.isEmpty, !found.isEmpty {
-                    Text("\(found.count) \(Russian.plural(found.count, "сессия", "сессии", "сессий"))")
+                    Text("\(found.count) sessions")
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                         .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 6, trailing: 20))
@@ -58,13 +58,13 @@ struct SessionSearchScreen: View {
                     ContentUnavailableView.search(text: query)
                 }
             }
-            .navigationTitle("Поиск")
+            .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(removing: .title)
             .navigationDestination(for: SessionRoute.self) { SessionView(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Поиск")
+                    Text("Search")
                         .font(.title2.bold())
                         .foregroundStyle(.ink)
                         .fixedSize()
@@ -81,13 +81,13 @@ struct SessionSearchScreen: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.inkSecondary)
-                    TextField("Название, папка, ветка, текст", text: $text)
+                    TextField("Title, folder, branch, text", text: $text)
                         .focused($isFocused)
                         .submitLabel(.search)
                         .autocorrectionDisabled()
                         .tint(.accent)
                     if !text.isEmpty {
-                        Button("Стереть", systemImage: "xmark.circle.fill") { text = "" }
+                        Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
                             .labelStyle(.iconOnly)
                             .foregroundStyle(.inkSecondary)
                             .frame(minWidth: 36, minHeight: 36)

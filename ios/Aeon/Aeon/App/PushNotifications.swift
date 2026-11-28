@@ -140,7 +140,7 @@ final class PushNotifications {
     }
 
     func failed(_ error: any Error) {
-        problem = "iOS не выдал адрес для уведомлений: \(error.localizedDescription)"
+        problem = String(localized: "iOS didn't provide an address for notifications: \(error.localizedDescription)")
     }
 
     /// A Mac paired now hears where to push too.
@@ -161,7 +161,7 @@ final class PushNotifications {
                 try await app.remote(for: host.id)?.setPush(target)
             } catch {
                 // A Mac away now hears it the next time the app starts.
-                problem = "«\(host.name)» не получил адрес для уведомлений: \(error.localizedDescription)"
+                problem = String(localized: "“\(host.name)” didn't get the notification address: \(error.localizedDescription)")
             }
         }
     }
@@ -186,20 +186,21 @@ final class PushNotifications {
                 relayHandles = handles
             } catch {
                 // Handles kept from before still work: the Macs with one keep it.
-                problem = "Сервер уведомлений не ответил: \(error.localizedDescription)"
+                problem = String(localized: "The notification server didn't answer: \(error.localizedDescription)")
             }
         }
         for host in hosts {
             guard let entry = handles[host.id], entry.token == token else { continue }
             guard let key = keys.makeKey(for: host.id) else {
-                problem = "Ключ для уведомлений не сохранился в Keychain"
+                problem = String(localized: "The notification key wasn't saved to the Keychain")
                 return
             }
-            let target = PushTarget(relay: PushRelay(url: relay.url.absoluteString, handle: entry.handle, key: key.base64EncodedString()), finished: isFinishedOn)
+            let target = PushTarget(relay: PushRelay(url: relay.url.absoluteString, handle: entry.handle, key: key.base64EncodedString()), finished: isFinishedOn,
+                                    language: Self.language)
             do {
                 try await app.remote(for: host.id)?.setPush(target)
             } catch {
-                problem = "«\(host.name)» не получил адрес для уведомлений: \(error.localizedDescription)"
+                problem = String(localized: "“\(host.name)” didn't get the notification address: \(error.localizedDescription)")
             }
         }
     }
@@ -216,7 +217,13 @@ final class PushNotifications {
               let topic = Bundle.main.bundleIdentifier
         else { return nil }
         let team = prefix.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return PushTarget(token: token, topic: topic, team: team, sandbox: isSandbox, finished: finished)
+        return PushTarget(token: token, topic: topic, team: team, sandbox: isSandbox, finished: finished, language: language)
+    }
+
+    /// The phone's language, for the words of the pushes the Mac writes itself (the relay's own come
+    /// from this app's catalog): the one the app shows itself in, as the app may have fewer than iOS.
+    private static var language: String? {
+        Bundle.main.preferredLocalizations.first
     }
 
     /// A build signed for development (from Xcode) takes pushes from APNs' development servers: its

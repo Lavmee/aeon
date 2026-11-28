@@ -90,7 +90,7 @@ struct SlashCommandMenu: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("/\(command.name)")
                         .accessibilityValue(command.description)
-                        .accessibilityHint("Вставить в поле")
+                        .accessibilityHint("Inserts it into the field")
                 }
             }
             .padding(.vertical, 6)
@@ -104,7 +104,7 @@ struct SlashCommandMenu: View {
         .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, ComposerMetrics.inset)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Команды")
+        .accessibilityLabel("Commands")
     }
 
     private func row(_ command: SlashCommand) -> some View {

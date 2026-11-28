@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AeonCore",
+    defaultLocalization: "en",
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
         .library(name: "AeonCore", targets: ["AeonCore"]),
@@ -28,7 +29,9 @@ let package = Package(
             ]
         ),
         // Protocol types and a Swift-friendly API over the Rust client.
-        .target(name: "AeonCore", dependencies: ["AeonFFI"], path: "Sources/AeonCore"),
+        // Its few texts a person sees (the sync plan's lines, an old Mac's refusal) are English, and
+        // their Russian is in its own String Catalog.
+        .target(name: "AeonCore", dependencies: ["AeonFFI"], path: "Sources/AeonCore", resources: [.process("Resources")]),
         .target(name: "AeonPush", path: "Sources/AeonPush"),
         .testTarget(name: "AeonCoreTests", dependencies: ["AeonCore", "AeonPush"], path: "Tests/AeonCoreTests"),
     ]

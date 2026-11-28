@@ -14,15 +14,15 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button("Фото", systemImage: "photo.on.rectangle") { showsPhotos = true }
+            Button("Photos", systemImage: "photo.on.rectangle") { showsPhotos = true }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Камера", systemImage: "camera") { showsCamera = true }
+                Button("Camera", systemImage: "camera") { showsCamera = true }
             }
-            Button("Файлы", systemImage: "folder") { showsFiles = true }
+            Button("Files", systemImage: "folder") { showsFiles = true }
         } label: {
             ComposerTool(systemImage: "plus")
         }
-        .accessibilityLabel("Прикрепить")
+        .accessibilityLabel("Attach")
         .photosPicker(isPresented: $showsPhotos, selection: $picked, maxSelectionCount: 6, matching: .images)
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
@@ -109,7 +109,7 @@ struct AttachmentStrip: View {
         .background(.fillMuted)
         .clipShape(.rect(cornerRadius: 14, style: .continuous))
         .overlay(alignment: .topTrailing) {
-            Button("Убрать \(item.name)", systemImage: "xmark.circle.fill") {
+            Button("Remove \(item.name)", systemImage: "xmark.circle.fill") {
                 attachments.remove(item.id)
             }
             .labelStyle(.iconOnly)
@@ -126,9 +126,9 @@ struct AttachmentStrip: View {
 
     private func accessibility(_ item: ComposerAttachment) -> String {
         switch item.state {
-        case .uploading: "\(item.name), отправляется"
+        case .uploading: String(localized: "\(item.name), uploading")
         case .uploaded: item.name
-        case .failed(let reason): "\(item.name), не отправлено: \(reason)"
+        case .failed(let reason): String(localized: "\(item.name), not sent: \(reason)")
         }
     }
 }

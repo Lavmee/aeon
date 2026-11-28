@@ -15,7 +15,7 @@ struct EarlierMessagesView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.arrow.circlepath")
-                        Text("Не загрузилось · Повторить")
+                        Text("Didn't load · Retry")
                     }
                     .foregroundStyle(.dangerInk)
                     .padding(.horizontal, 14)
@@ -28,7 +28,7 @@ struct EarlierMessagesView: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Загружаю ранние сообщения")
+                    Text("Loading earlier messages")
                         .foregroundStyle(.inkSecondary)
                 }
                 .accessibilityElement(children: .combine)

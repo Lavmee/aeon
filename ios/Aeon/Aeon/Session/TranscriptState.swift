@@ -118,13 +118,13 @@ struct TranscriptState: Sendable {
     /// Whether lines before the first shown are on the Mac.
     var hasEarlier: Bool { (firstLine ?? 0) > 0 }
 
-    /// What Claude is doing, while a call runs: `Правит LocalStore.swift`; agents it set going
-    /// together all at once, `Работают 3 агента`.
+    /// What Claude is doing, while a call runs: `Editing LocalStore.swift`; agents it set going
+    /// together all at once, `3 agents are working`.
     var currentToolText: String? {
         guard let currentToolId, let call = call(currentToolId), call.state == .running else { return nil }
         if ToolSummary.isAgent(call.tool), runningAgents.count > 1 {
             let count = runningAgents.count
-            return "Работают \(count) \(Russian.plural(count, "агент", "агента", "агентов"))"
+            return String(localized: "\(count) agents are working")
         }
         return ToolSummary.activity(call)
     }
@@ -457,7 +457,7 @@ struct TranscriptState: Sendable {
             return BackgroundTask(id: id, kind: .command, title: description ?? command, detail: description == nil ? nil : command,
                                   inBackground: true, state: .running, started: date)
         case "Task", "Agent":
-            return BackgroundTask(id: id, kind: .agent, title: description ?? "Агент", detail: input["subagent_type"]?.string,
+            return BackgroundTask(id: id, kind: .agent, title: description ?? String(localized: "Agent"), detail: input["subagent_type"]?.string,
                                   inBackground: inBackground, state: .running, started: date)
         default:
             return nil

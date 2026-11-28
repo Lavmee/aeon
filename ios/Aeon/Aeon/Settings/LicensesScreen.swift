@@ -30,7 +30,7 @@ struct LicenseCatalog: Decodable, Sendable {
     }
 }
 
-/// Settings › Лицензии: Aeon's license, then every library of the core with its own.
+/// Settings › Licenses: Aeon's license, then every library of the core with its own.
 struct LicensesScreen: View {
     @State private var query = ""
     private let catalog = LicenseCatalog.bundled
@@ -43,10 +43,10 @@ struct LicensesScreen: View {
                         NavigationLink {
                             LicenseTextScreen(component: catalog.app, text: catalog.text(of: catalog.app))
                         } label: {
-                            row(name: "Aeon", detail: "MIT или Apache-2.0")
+                            row(name: "Aeon", detail: String(localized: "MIT or Apache-2.0"))
                         }
                     } footer: {
-                        Text("Aeon бесплатный, с открытым кодом: его можно использовать, менять и распространять на условиях любой из двух лицензий.")
+                        Text("Aeon is free and open source: you can use, change and share it under either of the two licenses.")
                     }
                 }
                 Section {
@@ -58,24 +58,24 @@ struct LicensesScreen: View {
                         }
                     }
                 } header: {
-                    Text("Библиотеки ядра · \(catalog.components.count)")
+                    Text("Core Libraries · \(catalog.components.count)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.inkSecondary)
                         .textCase(nil)
                 } footer: {
                     if query.isEmpty {
-                        Text("Из этих Rust-библиотек собрано ядро приложения: связь с Mac, шифрование, протокол. Тексты лицензий — те, что выпустили их авторы.")
+                        Text("The app's core is built from these Rust libraries: the link to the Mac, encryption, the protocol. The license texts are as their authors released them.")
                     }
                 }
             } else {
                 // The file goes into every build; without it the build itself is broken.
-                Text("Список лицензий не попал в эту сборку.")
+                Text("The license list didn't make it into this build.")
                     .foregroundStyle(.inkSecondary)
             }
         }
-        .navigationTitle("Лицензии")
+        .navigationTitle("Licenses")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Библиотека или лицензия")
+        .searchable(text: $query, prompt: "Library or license")
     }
 
     private func found(in catalog: LicenseCatalog) -> [LicenseCatalog.Component] {
