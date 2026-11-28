@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::{SessionInfo, truncate};
+use anyhow::{Context, Result, bail};
 use memchr::memmem;
 use serde::Deserialize;
 
@@ -294,7 +294,8 @@ fn summarize(path: &Path, file: &FileStat) -> Result<Summary> {
     f.seek(SeekFrom::Start(start))?;
     (&mut f).take(file.len.saturating_sub(start)).read_to_end(&mut chunk)?;
     // Past what was parsed, the chunk starts mid-line.
-    let from = if start > parsed as u64 { chunk.iter().position(|&b| b == b'\n').map_or(chunk.len(), |i| i + 1) } else { 0 };
+    let from =
+        if start > parsed as u64 { chunk.iter().position(|&b| b == b'\n').map_or(chunk.len(), |i| i + 1) } else { 0 };
     let complete = from + complete_len(&chunk[from..]);
     summary.scan_appended(&chunk[from..complete]);
     summary.seen = start + complete as u64;
@@ -360,7 +361,9 @@ impl Summary {
             let start = memchr::memrchr(b'\n', &bytes[..end - 1]).map_or(0, |i| i + 1);
             let line = &bytes[start..end];
             end = start;
-            if memmem::find(line, b"\"type\":\"user\"").is_none() && memmem::find(line, b"\"type\":\"assistant\"").is_none() {
+            if memmem::find(line, b"\"type\":\"user\"").is_none()
+                && memmem::find(line, b"\"type\":\"assistant\"").is_none()
+            {
                 continue;
             }
             let Ok(said) = serde_json::from_slice::<Said>(line) else { continue };
@@ -550,7 +553,11 @@ mod tests {
         assert_eq!(index.summary(&stat(&path)).unwrap().unwrap().last_error, None);
 
         // Retries, a subagent's failure and the hook summary after it don't end the turn.
-        writeln!(f, r#"{{"type":"system","subtype":"api_error","level":"error","error":{{"message":"Connection error."}}}}"#).unwrap();
+        writeln!(
+            f,
+            r#"{{"type":"system","subtype":"api_error","level":"error","error":{{"message":"Connection error."}}}}"#
+        )
+        .unwrap();
         writeln!(f, r#"{{"isSidechain":false,"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{{"content":[{{"type":"text","text":"You've hit your session limit"}}]}}}}"#).unwrap();
         writeln!(f, r#"{{"type":"assistant","isSidechain":true,"isApiErrorMessage":true,"error":"server_error","message":{{"content":"lost"}}}}"#).unwrap();
         writeln!(f, r#"{{"type":"system","subtype":"stop_hook_summary"}}"#).unwrap();
@@ -598,7 +605,10 @@ mod tests {
         let path = dir.join("s.jsonl");
         // A system prompt of `chars` characters: `chars / 2.8` tokens.
         let shape = |chars: usize| {
-            format!(r#"{{"type":"api-request-shape","shape":{{"system":[{{"type":"text","text":"{}"}}],"tools":[]}}}}"#, "a".repeat(chars))
+            format!(
+                r#"{{"type":"api-request-shape","shape":{{"system":[{{"type":"text","text":"{}"}}],"tools":[]}}}}"#,
+                "a".repeat(chars)
+            )
         };
         let read = 1024 * 1024;
         let mut bytes = format!("{}\n", shape(280)).into_bytes();

@@ -34,9 +34,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aeon_proto::{ContextParts, DesktopDecision, DesktopPresence, DesktopSettings};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
-use aeon_proto::{ContextParts, DesktopDecision, DesktopPresence, DesktopSettings};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
@@ -204,14 +204,32 @@ pub struct ContextUsage {
 
 #[derive(Clone, Debug)]
 pub enum DesktopEvent {
-    State { session: String, presence: Option<DesktopPresence> },
-    Permission { session: String, ask: PermissionAsk },
-    Resolved { session: String, request_id: String },
-    Context { session: String, context: ContextUsage },
+    State {
+        session: String,
+        presence: Option<DesktopPresence>,
+    },
+    Permission {
+        session: String,
+        ask: PermissionAsk,
+    },
+    Resolved {
+        session: String,
+        request_id: String,
+    },
+    Context {
+        session: String,
+        context: ContextUsage,
+    },
     /// A compaction a phone asked for ended; `error` says why nothing was compacted.
-    Compacted { session: String, error: Option<String> },
+    Compacted {
+        session: String,
+        error: Option<String>,
+    },
     /// The mod could not change the mode or the model as a phone asked.
-    Refused { session: String, error: String },
+    Refused {
+        session: String,
+        error: String,
+    },
 }
 
 impl DesktopEvent {
@@ -365,7 +383,11 @@ impl Desktop {
             sessions.dedup();
             sessions.into_iter().filter(|s| state.watchers.get(s).copied().unwrap_or(0) == 0).collect()
         };
-        tracing::info!(away, "this computer is {}", if away { "left alone: decisions go to phones" } else { "in use again" });
+        tracing::info!(
+            away,
+            "this computer is {}",
+            if away { "left alone: decisions go to phones" } else { "in use again" }
+        );
         if !away {
             for session in unwatched {
                 self.release_pending(&session);
@@ -393,8 +415,12 @@ impl Desktop {
     pub fn sweep(&self) {
         let gone: Vec<String> = {
             let mut state = self.state.lock().unwrap();
-            let gone: Vec<String> =
-                state.sessions.iter().filter(|(_, p)| p.held == 0 && p.seen.elapsed() > PRESENCE_TTL).map(|(id, _)| id.clone()).collect();
+            let gone: Vec<String> = state
+                .sessions
+                .iter()
+                .filter(|(_, p)| p.held == 0 && p.seen.elapsed() > PRESENCE_TTL)
+                .map(|(id, _)| id.clone())
+                .collect();
             for id in &gone {
                 state.sessions.remove(id);
                 state.queues.remove(id);
@@ -412,7 +438,8 @@ impl Desktop {
     fn release_pending(&self, session: &str) {
         let released: Vec<(String, Pending)> = {
             let mut state = self.state.lock().unwrap();
-            let ids: Vec<String> = state.pending.iter().filter(|(_, p)| p.session == session).map(|(id, _)| id.clone()).collect();
+            let ids: Vec<String> =
+                state.pending.iter().filter(|(_, p)| p.session == session).map(|(id, _)| id.clone()).collect();
             ids.into_iter().filter_map(|id| state.pending.remove(&id).map(|p| (id, p))).collect()
         };
         for (request_id, pending) in released {
@@ -576,7 +603,10 @@ impl Desktop {
 
     /// Holds the permission for a phone, with how long it may wait; `None` when no phone has the
     /// session open and the Mac is in use.
-    fn hold_permission(self: &Arc<Self>, body: PermissionBody) -> Option<(oneshot::Receiver<Answer>, PendingGuard, Duration)> {
+    fn hold_permission(
+        self: &Arc<Self>,
+        body: PermissionBody,
+    ) -> Option<(oneshot::Receiver<Answer>, PendingGuard, Duration)> {
         let (tx, rx) = oneshot::channel();
         let (ask, wait) = {
             let mut state = self.state.lock().unwrap();
@@ -596,10 +626,13 @@ impl Desktop {
                 input: body.input,
                 tool_use_id: body.tool_use_id,
             };
-            state.pending.insert(ask.request_id.clone(), Pending { session: body.session.clone(), ask: ask.clone(), reply: tx });
+            state
+                .pending
+                .insert(ask.request_id.clone(), Pending { session: body.session.clone(), ask: ask.clone(), reply: tx });
             (ask, wait)
         };
-        let guard = PendingGuard { desktop: self.clone(), session: body.session.clone(), request_id: ask.request_id.clone() };
+        let guard =
+            PendingGuard { desktop: self.clone(), session: body.session.clone(), request_id: ask.request_id.clone() };
         tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), "desktop permission held for a phone");
         self.emit(DesktopEvent::Permission { session: body.session, ask });
         Some((rx, guard, wait))
@@ -617,7 +650,12 @@ impl Presence {
     }
 
     fn public(&self) -> DesktopPresence {
-        DesktopPresence { surface: self.surface.clone(), busy: self.busy, compacts: self.compacts, settings: self.settings.clone() }
+        DesktopPresence {
+            surface: self.surface.clone(),
+            busy: self.busy,
+            compacts: self.compacts,
+            settings: self.settings.clone(),
+        }
     }
 }
 
@@ -673,7 +711,8 @@ impl Drop for PendingGuard {
     fn drop(&mut self) {
         let removed = self.desktop.state.lock().unwrap().pending.remove(&self.request_id).is_some();
         if removed {
-            self.desktop.emit(DesktopEvent::Resolved { session: self.session.clone(), request_id: self.request_id.clone() });
+            self.desktop
+                .emit(DesktopEvent::Resolved { session: self.session.clone(), request_id: self.request_id.clone() });
         }
     }
 }
@@ -874,7 +913,15 @@ mod tests {
 
     async fn poll(desktop: &Arc<Desktop>, session: &str, busy: bool) -> Value {
         desktop
-            .poll(PollBody { session: session.into(), cwd: None, surface: Some("desktop".into()), busy, watched: None, wait_ms: None, compacts: false })
+            .poll(PollBody {
+                session: session.into(),
+                cwd: None,
+                surface: Some("desktop".into()),
+                busy,
+                watched: None,
+                wait_ms: None,
+                compacts: false,
+            })
             .await
     }
 
@@ -924,14 +971,30 @@ mod tests {
     async fn a_mod_that_says_so_or_measures_compacts() {
         let desktop = Arc::new(Desktop::default());
         // The first mod held its polls too, and knew no compacting: how long it waits says nothing.
-        let first = PollBody { session: "old".into(), cwd: None, surface: None, busy: false, watched: None, wait_ms: Some(0), compacts: false };
+        let first = PollBody {
+            session: "old".into(),
+            cwd: None,
+            surface: None,
+            busy: false,
+            watched: None,
+            wait_ms: Some(0),
+            compacts: false,
+        };
         desktop.poll(first).await;
         assert!(!desktop.presence("old").unwrap().compacts);
         // One that measures the context came with compacting.
         desktop.measure(serde_json::from_str(r#"{"session":"old","window":200000}"#).unwrap());
         assert!(desktop.presence("old").unwrap().compacts);
         // Today's says so from its first poll: known after the daemon restarts.
-        let today = PollBody { session: "new".into(), cwd: None, surface: None, busy: false, watched: None, wait_ms: Some(0), compacts: true };
+        let today = PollBody {
+            session: "new".into(),
+            cwd: None,
+            surface: None,
+            busy: false,
+            watched: None,
+            wait_ms: Some(0),
+            compacts: true,
+        };
         desktop.poll(today).await;
         assert!(desktop.presence("new").unwrap().compacts);
     }
@@ -946,17 +1009,25 @@ mod tests {
         poll(&desktop, "s", true).await;
         // A mod of before tells nothing, and would take either for a stop.
         let mode = || DesktopAction::SetMode { mode: "plan".into() };
-        let over = || DesktopAction::Override { model: Some("sonnet".into()), effort: Some("low".into()), title: Some("Sonnet · низкое".into()) };
+        let over = || DesktopAction::Override {
+            model: Some("sonnet".into()),
+            effort: Some("low".into()),
+            title: Some("Sonnet · низкое".into()),
+        };
         assert!(desktop.act("s", mode()).is_err());
         assert!(desktop.act("s", over()).is_err());
         assert!(desktop.settings(serde_json::from_str(told).unwrap()));
         let settings = desktop.presence("s").unwrap().settings.unwrap();
-        assert_eq!((settings.mode.as_deref(), settings.effort.as_deref(), settings.sets_mode), (Some("auto"), Some("xhigh"), true));
+        assert_eq!(
+            (settings.mode.as_deref(), settings.effort.as_deref(), settings.sets_mode),
+            (Some("auto"), Some("xhigh"), true)
+        );
         // Told again unchanged: nobody is bothered.
         desktop.settings(serde_json::from_str(told).unwrap());
         let mut states = 0;
         while let Ok(event) = events.try_recv() {
-            states += usize::from(matches!(&*event, DesktopEvent::State { presence: Some(p), .. } if p.settings.is_some()));
+            states +=
+                usize::from(matches!(&*event, DesktopEvent::State { presence: Some(p), .. } if p.settings.is_some()));
         }
         assert_eq!(states, 1);
         // A poll keeps them.
@@ -996,7 +1067,9 @@ mod tests {
         .unwrap();
         desktop.measure(measured);
         assert_eq!(desktop.context("s").unwrap().tokens, Some(124_000));
-        assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Context { context, .. } if context.window == 200_000));
+        assert!(
+            matches!(&*events.try_recv().unwrap(), DesktopEvent::Context { context, .. } if context.window == 200_000)
+        );
         desktop.measure(serde_json::from_str(r#"{"session":"s","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#).unwrap());
         assert!(events.try_recv().is_err(), "the same figures again are no news");
         // Compacted: no answer since, so no fill.
@@ -1050,7 +1123,10 @@ mod tests {
         let desktop = Arc::new(Desktop::default());
         assert!(desktop.presence("s").is_none());
         poll(&desktop, "s", false).await;
-        assert_eq!(desktop.presence("s"), Some(DesktopPresence { surface: Some("desktop".into()), busy: false, compacts: false, settings: None }));
+        assert_eq!(
+            desktop.presence("s"),
+            Some(DesktopPresence { surface: Some("desktop".into()), busy: false, compacts: false, settings: None })
+        );
         desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), error: None });
         assert!(desktop.presence("s").unwrap().busy);
         desktop.event(EventBody { session: "s".into(), kind: "end".into(), error: None });
@@ -1061,7 +1137,13 @@ mod tests {
     async fn permission_goes_to_the_mac_unless_a_phone_watches() {
         let desktop = Arc::new(Desktop::default());
         poll(&desktop, "s", true).await;
-        let body = || PermissionBody { session: "s".into(), tool_name: "Bash".into(), input: json!({"command": "ls"}), tool_use_id: None, wait_ms: None };
+        let body = || PermissionBody {
+            session: "s".into(),
+            tool_name: "Bash".into(),
+            input: json!({"command": "ls"}),
+            tool_use_id: None,
+            wait_ms: None,
+        };
         assert_eq!(permission(&desktop, body()).await["decision"], "ask");
 
         let watch = desktop.watch("s");
@@ -1112,7 +1194,9 @@ mod tests {
                     decision: DesktopDecision::Allow,
                     message: None,
                     updated_input: Some(json!({"answers": {"Q": "A"}})),
-                    updated_permissions: Some(json!([{"type": "setMode", "mode": "acceptEdits", "destination": "session"}])),
+                    updated_permissions: Some(
+                        json!([{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]),
+                    ),
                 },
             )
             .unwrap();

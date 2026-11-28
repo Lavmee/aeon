@@ -9,8 +9,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, ensure};
 use aeon_proto::MAX_UPLOAD_BYTES;
+use anyhow::{Context, Result, ensure};
 
 /// How long an upload is kept: long enough for the session that names it to read it again.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);

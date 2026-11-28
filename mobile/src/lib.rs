@@ -30,7 +30,9 @@ static RT: LazyLock<Runtime> = LazyLock::new(|| {
 });
 
 /// Runs `fut` on the crate's runtime and awaits it from any executor.
-async fn on_rt<T: Send + 'static>(fut: impl Future<Output = Result<T, CoreError>> + Send + 'static) -> Result<T, CoreError> {
+async fn on_rt<T: Send + 'static>(
+    fut: impl Future<Output = Result<T, CoreError>> + Send + 'static,
+) -> Result<T, CoreError> {
     RT.spawn(fut).await.map_err(|e| CoreError::Failed(format!("task failed: {e}")))?
 }
 

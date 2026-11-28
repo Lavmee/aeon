@@ -21,7 +21,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aeon_apns::{Apns, Push};
-use aeon_proto::push::{Failure, HANDLE_DAYS, Handle, Kind, MAX_HOSTS, MAX_SEALED, Notify, Register, Registered, Revoke, SIGNATURE_HEADER};
+use aeon_proto::push::{
+    Failure, HANDLE_DAYS, Handle, Kind, MAX_HOSTS, MAX_SEALED, Notify, Register, Registered, Revoke, SIGNATURE_HEADER,
+};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -162,15 +164,23 @@ impl Relay {
         };
         // Only the Mac the phone gave the handle to signs for it.
         let signed = signature.and_then(|s| data_encoding::BASE64.decode(s.as_bytes()).ok()).is_some_and(|signature| {
-            ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &contents.host).verify(body, &signature).is_ok()
+            ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &contents.host)
+                .verify(body, &signature)
+                .is_ok()
         });
         if !signed {
             return fail(StatusCode::UNAUTHORIZED, "the signature is not this Mac's");
         }
         if now_ms() / 1000 > request.at + CLOCK_SKEW_SECS || request.at > now_ms() / 1000 + CLOCK_SKEW_SECS {
-            return fail(StatusCode::UNAUTHORIZED, "the request's time is too far from the relay's: is the Mac's clock right?");
+            return fail(
+                StatusCode::UNAUTHORIZED,
+                "the request's time is too far from the relay's: is the Mac's clock right?",
+            );
         }
-        if request.sealed.is_empty() || request.sealed.len() > MAX_SEALED || data_encoding::BASE64.decode(request.sealed.as_bytes()).is_err() {
+        if request.sealed.is_empty()
+            || request.sealed.len() > MAX_SEALED
+            || data_encoding::BASE64.decode(request.sealed.as_bytes()).is_err()
+        {
             return fail(StatusCode::BAD_REQUEST, format!("sealed must be base64, at most {MAX_SEALED} characters"));
         }
         if request.collapse.as_ref().is_some_and(|c| c.len() > 64 || !c.bytes().all(|b| b.is_ascii_graphic())) {
@@ -231,7 +241,9 @@ impl Relay {
             return fail(StatusCode::SERVICE_UNAVAILABLE, "no room for more revocations");
         }
         revoked.insert(id, now);
-        if let Err(e) = save(&self.config.home.join("revoked.json"), &serde_json::to_vec(&*revoked).expect("plain JSON")) {
+        if let Err(e) =
+            save(&self.config.home.join("revoked.json"), &serde_json::to_vec(&*revoked).expect("plain JSON"))
+        {
             tracing::error!("revocation not saved: {e:#}");
             return fail(StatusCode::INTERNAL_SERVER_ERROR, "the revocation could not be saved");
         }
@@ -362,7 +374,8 @@ fn handle_secret(path: &Path) -> Result<[u8; 32]> {
         Ok(bytes) => bytes.try_into().map_err(|_| anyhow::anyhow!("{} is not 32 bytes", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut secret = [0u8; 32];
-            ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut secret).map_err(|_| anyhow::anyhow!("no random numbers"))?;
+            ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut secret)
+                .map_err(|_| anyhow::anyhow!("no random numbers"))?;
             save(path, &secret)?;
             Ok(secret)
         }

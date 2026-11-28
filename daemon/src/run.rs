@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::{FrameReader, Response, RunInput, write_frame};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
@@ -21,7 +21,8 @@ use tokio::time::Instant;
 
 use crate::desktop::PermissionAsk;
 
-pub const PERMISSION_MODES: &[&str] = &["default", "manual", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"];
+pub const PERMISSION_MODES: &[&str] =
+    &["default", "manual", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"];
 /// What `claude --effort` takes.
 pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
@@ -93,7 +94,8 @@ fn thought(msg: &Value) -> Option<Value> {
 }
 
 pub fn validate_model(model: &str) -> Result<()> {
-    if model.is_empty() || model.len() > 80 || !model.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]:".contains(c)) {
+    if model.is_empty() || model.len() > 80 || !model.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]:".contains(c))
+    {
         bail!("invalid model name");
     }
     Ok(())
@@ -233,9 +235,7 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("starting {}", spec.claude_bin.display()))?;
+    let mut child = cmd.spawn().with_context(|| format!("starting {}", spec.claude_bin.display()))?;
     tracing::info!(session = %spec.session_id, cwd = %spec.cwd.display(), new = spec.new_session, "claude started");
 
     let mut stdout = FrameReader::new(child.stdout.take().context("no stdout")?);
@@ -268,7 +268,8 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
         held: spec.held.clone(),
         news: spec.news.clone(),
     };
-    let initialize = json!({"type":"control_request","request_id": bridge.req_id(),"request":{"subtype":"initialize","hooks":null}});
+    let initialize =
+        json!({"type":"control_request","request_id": bridge.req_id(),"request":{"subtype":"initialize","hooks":null}});
     bridge.write(&initialize).await;
     bridge.write(&user_message(&spec.prompt)).await;
 
@@ -538,14 +539,21 @@ impl Bridge {
 
     async fn heard(&mut self, said: Option<Said>) {
         match said {
-            Some(Said::Input(RunInput::PermissionDecision { request_id, allow, message, updated_input, updated_permissions })) => {
+            Some(Said::Input(RunInput::PermissionDecision {
+                request_id,
+                allow,
+                message,
+                updated_input,
+                updated_permissions,
+            })) => {
                 let Some(at) = self.pending.iter().position(|ask| ask.id == request_id) else {
                     tracing::warn!(%request_id, "decision for unknown permission request");
                     return;
                 };
                 let original_input = self.pending.remove(at).input;
                 let reply = if allow {
-                    let mut response = json!({"behavior":"allow","updatedInput": updated_input.unwrap_or(original_input)});
+                    let mut response =
+                        json!({"behavior":"allow","updatedInput": updated_input.unwrap_or(original_input)});
                     if let Some(updates) = updated_permissions {
                         response["updatedPermissions"] = updates;
                     }
@@ -568,7 +576,8 @@ impl Bridge {
                 }
             }
             Some(Said::Input(RunInput::Interrupt)) => {
-                let interrupt = json!({"type":"control_request","request_id": self.req_id(),"request":{"subtype":"interrupt"}});
+                let interrupt =
+                    json!({"type":"control_request","request_id": self.req_id(),"request":{"subtype":"interrupt"}});
                 self.write(&interrupt).await;
             }
             Some(Said::Done) => {
@@ -665,8 +674,12 @@ mod tests {
         let mut replies = FrameReader::new(from_run);
         let mut said = Vec::new();
         // Answers each permission and notes what Claude said, until a turn's result.
-        async fn turn(replies: &mut FrameReader<tokio::io::DuplexStream>, to_run: &mut tokio::io::DuplexStream,
-                      said: &mut Vec<String>, before_answer: impl AsyncFnOnce(&mut tokio::io::DuplexStream)) {
+        async fn turn(
+            replies: &mut FrameReader<tokio::io::DuplexStream>,
+            to_run: &mut tokio::io::DuplexStream,
+            said: &mut Vec<String>,
+            before_answer: impl AsyncFnOnce(&mut tokio::io::DuplexStream),
+        ) {
             let mut before_answer = Some(before_answer);
             loop {
                 match replies.next::<Response>().await.unwrap().unwrap() {
@@ -674,7 +687,13 @@ mod tests {
                         if let Some(first) = before_answer.take() {
                             first(to_run).await;
                         }
-                        let allow = RunInput::PermissionDecision { request_id, allow: true, message: None, updated_input: None, updated_permissions: None };
+                        let allow = RunInput::PermissionDecision {
+                            request_id,
+                            allow: true,
+                            message: None,
+                            updated_input: None,
+                            updated_permissions: None,
+                        };
                         write_frame(to_run, &allow).await.unwrap();
                     }
                     Response::Claude { event } if event["type"] == "assistant" => said.push(event.to_string()),
@@ -717,7 +736,10 @@ mod tests {
     /// The frames of a client's stream until a permission request, or the run's end.
     async fn until_asked(stream: &mut ClientStream) -> Option<String> {
         loop {
-            match tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.expect("the run went quiet")? {
+            match tokio::time::timeout(Duration::from_secs(10), stream.frames.recv())
+                .await
+                .expect("the run went quiet")?
+            {
                 Response::PermissionRequest { request_id, .. } => return Some(request_id),
                 Response::RunFinished { .. } => return None,
                 _ => {}
@@ -753,7 +775,13 @@ mod tests {
         let (again, mut stream) = client();
         joins.send(again).unwrap();
         assert_eq!(until_asked(&mut stream).await.as_deref(), Some(asked.as_str()), "asked again");
-        let allow = RunInput::PermissionDecision { request_id: asked, allow: true, message: None, updated_input: None, updated_permissions: None };
+        let allow = RunInput::PermissionDecision {
+            request_id: asked,
+            allow: true,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        };
         stream.said.send(Said::Input(allow)).unwrap();
         assert!(until_result(&mut stream).await.contains("src/main.rs"), "the command ran");
         stream.said.send(Said::Done).unwrap();
@@ -763,7 +791,10 @@ mod tests {
 
     /// The next frame for a client.
     async fn next_frame(stream: &mut ClientStream) -> Response {
-        tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.expect("the run went quiet").expect("the run left")
+        tokio::time::timeout(Duration::from_secs(10), stream.frames.recv())
+            .await
+            .expect("the run went quiet")
+            .expect("the run left")
     }
 
     /// Claude leaves work in the background and ends its turn: it stays for the work, a lost
@@ -790,7 +821,13 @@ mod tests {
         // A message meanwhile is a turn of its own at once.
         stream.said.send(Said::Input(RunInput::Message { text: "more".into(), id: Some("m".into()) })).unwrap();
         let asked = until_asked(&mut stream).await.unwrap();
-        let allow = RunInput::PermissionDecision { request_id: asked, allow: true, message: None, updated_input: None, updated_permissions: None };
+        let allow = RunInput::PermissionDecision {
+            request_id: asked,
+            allow: true,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        };
         stream.said.send(Said::Input(allow)).unwrap();
         assert!(until_result(&mut stream).await.contains("src/main.rs"));
         // The work ends, and Claude says so in a turn of its own.
@@ -856,7 +893,13 @@ mod tests {
         assert_eq!(until_asked(&mut third_stream).await, Some(ask.request_id.clone()));
         assert!(second_stream.frames.recv().await.is_none(), "the run left the client it had");
 
-        let deny = RunInput::PermissionDecision { request_id: ask.request_id, allow: false, message: None, updated_input: None, updated_permissions: None };
+        let deny = RunInput::PermissionDecision {
+            request_id: ask.request_id,
+            allow: false,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        };
         third_stream.said.send(Said::Input(deny)).unwrap();
         assert!(until_result(&mut third_stream).await.contains("won't run"), "denied");
         third_stream.said.send(Said::Gone).unwrap();
@@ -878,7 +921,9 @@ mod tests {
             "event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}});
         assert_eq!(
             thought(&start),
-            Some(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}))
+            Some(
+                json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}})
+            )
         );
         let words = json!({"type":"stream_event","parent_tool_use_id":null,
             "event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Сначала лог."}}});

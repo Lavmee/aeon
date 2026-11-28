@@ -47,7 +47,10 @@ impl Changes {
         match watcher {
             Ok(watcher) => Self { tx, _watcher: Some(watcher) },
             Err(e) => {
-                tracing::warn!("watching {}: {e:#}; transcripts are looked at now and then instead", projects_dir.display());
+                tracing::warn!(
+                    "watching {}: {e:#}; transcripts are looked at now and then instead",
+                    projects_dir.display()
+                );
                 Self { tx, _watcher: None }
             }
         }

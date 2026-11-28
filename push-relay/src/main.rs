@@ -33,7 +33,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "aeon_push=info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "aeon_push=info".into()),
+        )
         .init();
     let args = Args::parse();
     let config = aeon_push::Config {
@@ -44,7 +46,8 @@ async fn main() -> Result<()> {
         apns_server: None,
     };
     let relay = Arc::new(aeon_push::Relay::open(config)?);
-    let listener = tokio::net::TcpListener::bind(args.listen).await.with_context(|| format!("listening on {}", args.listen))?;
+    let listener =
+        tokio::net::TcpListener::bind(args.listen).await.with_context(|| format!("listening on {}", args.listen))?;
     tracing::info!("aeon-push {} on {}", env!("CARGO_PKG_VERSION"), args.listen);
     aeon_push::serve(listener, relay).await;
     Ok(())

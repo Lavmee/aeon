@@ -206,10 +206,15 @@ mod tests {
 
     #[test]
     fn undrawn_entries_go_as_their_type() {
-        let raw = serde_json::to_vec(&json!({"type": "api-request-blob", "timestamp": "t", "message": "x".repeat(50_000)})).unwrap();
+        let raw =
+            serde_json::to_vec(&json!({"type": "api-request-blob", "timestamp": "t", "message": "x".repeat(50_000)}))
+                .unwrap();
         let v: Value = serde_json::from_slice(&line(&raw)).unwrap();
         assert_eq!(v, json!({"type": "api-request-blob", "timestamp": "t"}));
-        let raw = serde_json::to_vec(&json!({"type": "user", "toolUseResult": "x".repeat(50_000), "message": {"content": "ok"}})).unwrap();
+        let raw = serde_json::to_vec(
+            &json!({"type": "user", "toolUseResult": "x".repeat(50_000), "message": {"content": "ok"}}),
+        )
+        .unwrap();
         let v: Value = serde_json::from_slice(&line(&raw)).unwrap();
         assert!(v.get("toolUseResult").is_none());
         assert_eq!(v["message"]["content"], "ok");
@@ -243,14 +248,16 @@ mod tests {
         let v: Value = serde_json::from_slice(&line(&raw)).unwrap();
         assert_eq!(v["attachment"]["origin"], json!({"kind": "peer", "name": "general-purpose"}));
         assert!(line(&raw).len() < MAX_TEXT + 1000);
-        let raw = br#"{"type":"attachment","timestamp":"t","attachment":{"type":"deferred_tools_delta","addedNames":["A"]}}"#;
+        let raw =
+            br#"{"type":"attachment","timestamp":"t","attachment":{"type":"deferred_tools_delta","addedNames":["A"]}}"#;
         let v: Value = serde_json::from_slice(&line(raw)).unwrap();
         assert_eq!(v, json!({"type": "attachment", "timestamp": "t"}));
     }
 
     #[test]
     fn edits_keep_their_hunks_without_the_file() {
-        let patch = json!([{"oldStart": 5, "oldLines": 2, "newStart": 5, "newLines": 3, "lines": [" a", "-b", "+c", "+d"]}]);
+        let patch =
+            json!([{"oldStart": 5, "oldLines": 2, "newStart": 5, "newLines": 3, "lines": [" a", "-b", "+c", "+d"]}]);
         let raw = serde_json::to_vec(&json!({
             "type": "user",
             "toolUseResult": {"type": "update", "originalFile": "x".repeat(50_000), "content": "y".repeat(50_000), "structuredPatch": patch},

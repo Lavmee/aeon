@@ -72,7 +72,9 @@ impl Limits {
                 return false;
             }
         }
-        let has = |limits: &Self, key: &Key| limits.buckets.get(key).map_or(key.rate().burst, |b| b.refilled(&key.rate(), now)) >= 1.0;
+        let has = |limits: &Self, key: &Key| {
+            limits.buckets.get(key).map_or(key.rate().burst, |b| b.refilled(&key.rate(), now)) >= 1.0
+        };
         if !keys.iter().all(|key| has(self, key)) {
             return false;
         }

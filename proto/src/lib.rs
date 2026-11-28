@@ -711,17 +711,13 @@ pub struct FrameReader<R> {
 
 impl<R: AsyncRead + Unpin> FrameReader<R> {
     pub fn new(reader: R) -> Self {
-        Self {
-            inner: FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
-        }
+        Self { inner: FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)) }
     }
 
     /// `Ok(None)` when the peer closed its side cleanly.
     pub async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<T>> {
         let Some(line) = self.next_raw().await? else { return Ok(None) };
-        serde_json::from_str(&line)
-            .with_context(|| format!("bad frame: {}", truncate(&line, 200)))
-            .map(Some)
+        serde_json::from_str(&line).with_context(|| format!("bad frame: {}", truncate(&line, 200))).map(Some)
     }
 
     /// The next non-empty frame as raw JSON text.
@@ -769,11 +765,7 @@ pub fn truncate(s: &str, max_chars: usize) -> String {
 /// Pairing URI shown as a QR code by `aeond pair`. `os` is the daemon's
 /// (`std::env::consts::OS`): the phone speaks of a Mac or of a server by it.
 pub fn pair_uri(endpoint_id: &str, token: &str, host_name: &str, os: &str) -> String {
-    format!(
-        "{PAIR_SCHEME}?id={endpoint_id}&token={token}&name={}&os={}",
-        percent_encode(host_name),
-        percent_encode(os)
-    )
+    format!("{PAIR_SCHEME}?id={endpoint_id}&token={token}&name={}&os={}", percent_encode(host_name), percent_encode(os))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -801,12 +793,7 @@ pub fn parse_pair_uri(uri: &str) -> Result<PairInfo> {
             _ => {}
         }
     }
-    Ok(PairInfo {
-        endpoint_id: id.context("missing id")?,
-        token: token.context("missing token")?,
-        host_name: name,
-        os,
-    })
+    Ok(PairInfo { endpoint_id: id.context("missing id")?, token: token.context("missing token")?, host_name: name, os })
 }
 
 fn percent_encode(s: &str) -> String {
@@ -859,12 +846,9 @@ mod tests {
 
     #[test]
     fn request_json_shape() {
-        let json = serde_json::to_string(&Request::Subscribe {
-            session_id: "s".into(),
-            from_line: Some(3),
-            tail: None,
-        })
-        .unwrap();
+        let json =
+            serde_json::to_string(&Request::Subscribe { session_id: "s".into(), from_line: Some(3), tail: None })
+                .unwrap();
         assert_eq!(json, r#"{"type":"subscribe","session_id":"s","from_line":3}"#);
     }
 
@@ -886,7 +870,10 @@ mod tests {
         assert!(serde_json::to_string(&run(Some(false), None, None)).unwrap().contains(r#""thinking":false"#));
         let tuned = serde_json::to_string(&run(None, Some("xhigh"), Some(true))).unwrap();
         assert!(tuned.contains(r#""effort":"xhigh""#) && tuned.contains(r#""fast":true"#));
-        let old: Request = serde_json::from_str(r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#).unwrap();
+        let old: Request = serde_json::from_str(
+            r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#,
+        )
+        .unwrap();
         assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, rejoins: None, .. }));
     }
 
@@ -894,7 +881,8 @@ mod tests {
     fn attach_run_json_shape() {
         let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into() }).unwrap();
         assert_eq!(json, r#"{"type":"attach_run","session_id":"s"}"#);
-        let attached: Response = serde_json::from_str(r#"{"type":"run_attached","started_at_ms":5,"in_turn":false}"#).unwrap();
+        let attached: Response =
+            serde_json::from_str(r#"{"type":"run_attached","started_at_ms":5,"in_turn":false}"#).unwrap();
         assert!(matches!(attached, Response::RunAttached { started_at_ms: 5, in_turn: false }));
         let sent = serde_json::to_string(&Response::MessageSent { id: "m2".into() }).unwrap();
         assert_eq!(sent, r#"{"type":"message_sent","id":"m2"}"#);
@@ -926,13 +914,16 @@ mod tests {
 
     #[test]
     fn decide_carries_answers_and_mode() {
-        let older: DesktopAction = serde_json::from_str(r#"{"type":"decide","request_id":"r","decision":"allow","message":null}"#).unwrap();
+        let older: DesktopAction =
+            serde_json::from_str(r#"{"type":"decide","request_id":"r","decision":"allow","message":null}"#).unwrap();
         assert!(matches!(older, DesktopAction::Decide { updated_input: None, updated_permissions: None, .. }));
         let newer: RunInput = serde_json::from_str(
             r#"{"type":"permission_decision","request_id":"r","allow":true,"updated_input":{"answers":{"Q":"A"}},"updated_permissions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}"#,
         )
         .unwrap();
-        let RunInput::PermissionDecision { updated_input, updated_permissions, .. } = newer else { panic!("not a decision") };
+        let RunInput::PermissionDecision { updated_input, updated_permissions, .. } = newer else {
+            panic!("not a decision")
+        };
         assert_eq!(updated_input.unwrap()["answers"]["Q"], "A");
         assert_eq!(updated_permissions.unwrap()[0]["mode"], "acceptEdits");
     }
@@ -960,8 +951,15 @@ mod tests {
     fn mode_and_model_go_and_come_as_the_phone_spells_them() {
         let mode = serde_json::to_string(&DesktopAction::SetMode { mode: "plan".into() }).unwrap();
         assert_eq!(mode, r#"{"type":"set_mode","mode":"plan"}"#);
-        let over = DesktopAction::Override { model: Some("sonnet".into()), effort: Some("low".into()), title: Some("Sonnet".into()) };
-        assert_eq!(serde_json::to_string(&over).unwrap(), r#"{"type":"override","model":"sonnet","effort":"low","title":"Sonnet"}"#);
+        let over = DesktopAction::Override {
+            model: Some("sonnet".into()),
+            effort: Some("low".into()),
+            title: Some("Sonnet".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&over).unwrap(),
+            r#"{"type":"override","model":"sonnet","effort":"low","title":"Sonnet"}"#
+        );
         let off: DesktopAction = serde_json::from_str(r#"{"type":"override"}"#).unwrap();
         assert!(matches!(off, DesktopAction::Override { model: None, effort: None, title: None }));
 
@@ -973,7 +971,13 @@ mod tests {
             override_effort: None,
             sets_mode: true,
         };
-        let state = Response::DesktopState { open: true, busy: false, surface: Some("desktop".into()), compacts: true, settings: Some(settings) };
+        let state = Response::DesktopState {
+            open: true,
+            busy: false,
+            surface: Some("desktop".into()),
+            compacts: true,
+            settings: Some(settings),
+        };
         assert_eq!(
             serde_json::to_string(&state).unwrap(),
             r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true}}"#
@@ -989,7 +993,11 @@ mod tests {
         let reply = Response::Commands {
             commands: vec![
                 SlashCommand { name: "compact".into(), description: "Clear history".into(), argument_hint: None },
-                SlashCommand { name: "review".into(), description: "Review a PR".into(), argument_hint: Some("<pr>".into()) },
+                SlashCommand {
+                    name: "review".into(),
+                    description: "Review a PR".into(),
+                    argument_hint: Some("<pr>".into()),
+                },
             ],
         };
         assert_eq!(
@@ -1059,7 +1067,9 @@ mod tests {
             serde_json::json!({"type": "set_push", "target": {"token": "ab12", "topic": "tech.app", "team": "TEAM", "sandbox": true, "finished": true}})
         );
         // An app from before finished turns' pushes.
-        let old: Request = serde_json::from_str(r#"{"type":"set_push","target":{"token":"ab12","topic":"tech.app","team":"TEAM"}}"#).unwrap();
+        let old: Request =
+            serde_json::from_str(r#"{"type":"set_push","target":{"token":"ab12","topic":"tech.app","team":"TEAM"}}"#)
+                .unwrap();
         assert!(matches!(old, Request::SetPush { target: Some(PushTarget { finished: None, sandbox: false, .. }) }));
         let off: Request = serde_json::from_str(r#"{"type":"set_push"}"#).unwrap();
         assert!(matches!(off, Request::SetPush { target: None }));
@@ -1070,7 +1080,10 @@ mod tests {
         .unwrap();
         let Request::SetPush { target: Some(target) } = relayed else { panic!("not set_push") };
         assert!(target.token.is_empty() && target.team.is_empty() && target.topic.is_empty());
-        assert_eq!(target.relay, Some(PushRelay { url: "https://push.example".into(), handle: "hd".into(), key: "k".into() }));
+        assert_eq!(
+            target.relay,
+            Some(PushRelay { url: "https://push.example".into(), handle: "hd".into(), key: "k".into() })
+        );
         assert_eq!(
             serde_json::to_value(&target).unwrap(),
             serde_json::json!({"sandbox": false, "finished": true, "relay": {"url": "https://push.example", "handle": "hd", "key": "k"}})
@@ -1084,10 +1097,14 @@ mod tests {
             serde_json::to_value(&line).unwrap(),
             serde_json::json!({"type": "image", "source": {"kind": "line", "session_id": "s", "line": 42, "index": 1}})
         );
-        let upload: Request = serde_json::from_str(r#"{"type":"image","source":{"kind":"upload","path":"/u/a.jpg"}}"#).unwrap();
+        let upload: Request =
+            serde_json::from_str(r#"{"type":"image","source":{"kind":"upload","path":"/u/a.jpg"}}"#).unwrap();
         assert!(matches!(upload, Request::Image { source: ImageSource::Upload { path } } if path == "/u/a.jpg"));
         let reply = Response::Image { media_type: "image/png".into(), data: "AAEC".into() };
-        assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"type":"image","media_type":"image/png","data":"AAEC"}"#);
+        assert_eq!(
+            serde_json::to_string(&reply).unwrap(),
+            r#"{"type":"image","media_type":"image/png","data":"AAEC"}"#
+        );
     }
 
     #[test]

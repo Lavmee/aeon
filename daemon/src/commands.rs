@@ -30,15 +30,86 @@ const CUT_CHARS: usize = 140;
 /// set what the phone sets itself (the model, the mode, the context it shows), or leave, reset or
 /// rename the session.
 const MAC_ONLY: &[&str] = &[
-    "add-dir", "agents", "auto-mode-setup", "autocompact", "bashes", "branch", "btw", "bug", "checkpoint", "chrome",
-    "clear", "color", "config", "context", "copy", "cost", "design-consent", "design-revoke", "desktop", "effort", "exit",
-    "export", "extra-usage", "fast", "feedback", "focus", "heapdump", "help", "hooks", "ide", "import",
-    "install-github-app", "install-slack-app", "keybindings", "list-agents", "login", "logout", "mcp", "memory",
-    "migrate-installer", "mobile", "model", "output-style", "passes", "permissions", "plan", "plugin", "plugins",
-    "privacy-settings", "quit", "release-notes", "reload-plugins", "reload-skills", "remote-control", "remote-env",
-    "rename", "resume", "rewind", "sandbox", "session", "skill-doctor", "skills", "stats", "status", "statusline",
-    "stickers", "tasks", "team-onboarding", "teleport", "terminal-setup", "theme", "think-back", "thinkback", "todos",
-    "upgrade", "usage", "usage-credits", "vim", "voice", "workflow-launch-exec",
+    "add-dir",
+    "agents",
+    "auto-mode-setup",
+    "autocompact",
+    "bashes",
+    "branch",
+    "btw",
+    "bug",
+    "checkpoint",
+    "chrome",
+    "clear",
+    "color",
+    "config",
+    "context",
+    "copy",
+    "cost",
+    "design-consent",
+    "design-revoke",
+    "desktop",
+    "effort",
+    "exit",
+    "export",
+    "extra-usage",
+    "fast",
+    "feedback",
+    "focus",
+    "heapdump",
+    "help",
+    "hooks",
+    "ide",
+    "import",
+    "install-github-app",
+    "install-slack-app",
+    "keybindings",
+    "list-agents",
+    "login",
+    "logout",
+    "mcp",
+    "memory",
+    "migrate-installer",
+    "mobile",
+    "model",
+    "output-style",
+    "passes",
+    "permissions",
+    "plan",
+    "plugin",
+    "plugins",
+    "privacy-settings",
+    "quit",
+    "release-notes",
+    "reload-plugins",
+    "reload-skills",
+    "remote-control",
+    "remote-env",
+    "rename",
+    "resume",
+    "rewind",
+    "sandbox",
+    "session",
+    "skill-doctor",
+    "skills",
+    "stats",
+    "status",
+    "statusline",
+    "stickers",
+    "tasks",
+    "team-onboarding",
+    "teleport",
+    "terminal-setup",
+    "theme",
+    "think-back",
+    "thinkback",
+    "todos",
+    "upgrade",
+    "usage",
+    "usage-credits",
+    "vim",
+    "voice",
+    "workflow-launch-exec",
 ];
 
 /// A command as Claude Code lists it.
@@ -93,7 +164,9 @@ impl Commands {
         let changed = kept.folders.get(&cwd).is_none_or(|f| f.commands != commands);
         kept.folders.insert(cwd, Folder { seen_ms: now_ms(), commands });
         while kept.folders.len() > KEEP_FOLDERS {
-            let Some(oldest) = kept.folders.iter().min_by_key(|(_, f)| f.seen_ms).map(|(k, _)| k.clone()) else { break };
+            let Some(oldest) = kept.folders.iter().min_by_key(|(_, f)| f.seen_ms).map(|(k, _)| k.clone()) else {
+                break;
+            };
             kept.folders.remove(&oldest);
         }
         if changed && let Some(path) = &self.path {
@@ -116,7 +189,9 @@ impl Commands {
     pub fn observe_run(&self, cwd: &str, msg: &Value) {
         let list = match msg.get("type").and_then(Value::as_str) {
             Some("control_response") => msg.pointer("/response/response/commands"),
-            Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => msg.get("commands"),
+            Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => {
+                msg.get("commands")
+            }
             _ => None,
         };
         let Some(list) = list.and_then(Value::as_array) else { return };
@@ -126,7 +201,11 @@ impl Commands {
                 Some(Command {
                     name: c.get("name")?.as_str()?.to_string(),
                     description: c.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
-                    argument_hint: c.get("argumentHint").and_then(Value::as_str).filter(|h| !h.trim().is_empty()).map(str::to_string),
+                    argument_hint: c
+                        .get("argumentHint")
+                        .and_then(Value::as_str)
+                        .filter(|h| !h.trim().is_empty())
+                        .map(str::to_string),
                     builtin: c.get("builtin").and_then(Value::as_bool).unwrap_or(false),
                 })
             })
@@ -138,7 +217,8 @@ impl Commands {
     /// the latest of any while it has none.
     pub fn for_phone(&self, cwd: &str) -> Vec<SlashCommand> {
         let kept = self.kept.lock().unwrap();
-        let Some(folder) = kept.folders.get(&normalize(cwd)).or_else(|| kept.folders.values().max_by_key(|f| f.seen_ms))
+        let Some(folder) =
+            kept.folders.get(&normalize(cwd)).or_else(|| kept.folders.values().max_by_key(|f| f.seen_ms))
         else {
             return Vec::new();
         };
@@ -150,8 +230,14 @@ impl Commands {
             .iter()
             .filter(|c| c.builtin || !builtins.contains(c.name.as_str()))
             .filter(|c| names.insert(c.name.as_str()))
-            .filter(|c| !c.name.is_empty() && !c.name.starts_with('_') && !(c.builtin && MAC_ONLY.contains(&c.name.as_str())))
-            .map(|c| SlashCommand { name: c.name.clone(), description: short(&c.description), argument_hint: c.argument_hint.clone() })
+            .filter(|c| {
+                !c.name.is_empty() && !c.name.starts_with('_') && !(c.builtin && MAC_ONLY.contains(&c.name.as_str()))
+            })
+            .map(|c| SlashCommand {
+                name: c.name.clone(),
+                description: short(&c.description),
+                argument_hint: c.argument_hint.clone(),
+            })
             .collect()
     }
 }
@@ -199,16 +285,19 @@ mod tests {
         let commands = Commands::load(Some(path.clone()));
         assert!(commands.for_phone("/a").is_empty());
 
-        commands.observe("/a/", vec![
-            command("compact", true),
-            command("model", true),
-            command("__remote-workflow", true),
-            command("code-review", true),
-            // `/model` runs the picker, not a skill of that name.
-            command("model", false),
-            command("deploy", false),
-            command("deploy", false),
-        ]);
+        commands.observe(
+            "/a/",
+            vec![
+                command("compact", true),
+                command("model", true),
+                command("__remote-workflow", true),
+                command("code-review", true),
+                // `/model` runs the picker, not a skill of that name.
+                command("model", false),
+                command("deploy", false),
+                command("deploy", false),
+            ],
+        );
         assert_eq!(names(&commands.for_phone("/a")), ["compact", "code-review", "deploy"]);
         // A folder not seen yet gets the latest list of another.
         assert_eq!(names(&commands.for_phone("/b")), ["compact", "code-review", "deploy"]);
@@ -227,19 +316,25 @@ mod tests {
     #[test]
     fn reads_a_runs_list() {
         let commands = Commands::load(None);
-        commands.observe_run("/a", &json!({"type": "control_response", "response": {"subtype": "success", "request_id": "ccr_1",
+        commands.observe_run(
+            "/a",
+            &json!({"type": "control_response", "response": {"subtype": "success", "request_id": "ccr_1",
             "response": {"commands": [
                 {"name": "review", "description": "Review a pull request", "argumentHint": "<pr>", "builtin": true},
                 {"name": "config", "description": "Open config", "argumentHint": "", "builtin": true},
                 {"name": "engineering:debug", "description": "Debug it", "argumentHint": ""},
-            ]}}}));
+            ]}}}),
+        );
         let list = commands.for_phone("/a");
         assert_eq!(names(&list), ["review", "engineering:debug"]);
         assert_eq!(list[0].argument_hint.as_deref(), Some("<pr>"));
         assert_eq!(list[1].argument_hint, None);
 
-        commands.observe_run("/a", &json!({"type": "system", "subtype": "commands_changed", "session_id": "s", "uuid": "u",
-            "commands": [{"name": "init", "description": "Make CLAUDE.md", "argumentHint": "", "builtin": true}]}));
+        commands.observe_run(
+            "/a",
+            &json!({"type": "system", "subtype": "commands_changed", "session_id": "s", "uuid": "u",
+            "commands": [{"name": "init", "description": "Make CLAUDE.md", "argumentHint": "", "builtin": true}]}),
+        );
         assert_eq!(names(&commands.for_phone("/a")), ["init"]);
         // Other messages carry no list.
         commands.observe_run("/a", &json!({"type": "assistant", "message": {}}));

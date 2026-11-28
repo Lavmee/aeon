@@ -90,7 +90,9 @@ impl Sidebar {
 
     /// A file whose change may move a pin: a session file or the settings.
     pub fn is_watched_file(path: &Path) -> bool {
-        path.file_name().and_then(|n| n.to_str()).is_some_and(|n| (n.starts_with("local_") && n.ends_with(".json")) || n == CONFIG_FILE)
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| (n.starts_with("local_") && n.ends_with(".json")) || n == CONFIG_FILE)
     }
 
     /// The transcripts of the sessions pinned in the sidebar, each with its place there from 0. An
@@ -132,7 +134,12 @@ impl Kept {
                     .unwrap_or(Value::Null);
                 let ids = |list: &Value| -> Vec<String> {
                     list.as_array()
-                        .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.strip_prefix("code:").unwrap_or(s).to_string()).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(|s| s.strip_prefix("code:").unwrap_or(s).to_string())
+                                .collect()
+                        })
                         .unwrap_or_default()
                 };
                 self.config = Some(ConfigKept {
@@ -148,8 +155,12 @@ impl Kept {
     /// The sidebar's order: as it was dragged, then pins not placed yet as they were pinned, then
     /// any the settings don't name.
     fn places(&self) -> HashMap<String, u32> {
-        let pinned: HashMap<&str, &str> =
-            self.files.values().filter_map(|k| k.pinned.as_ref()).map(|(local, cli)| (local.as_str(), cli.as_str())).collect();
+        let pinned: HashMap<&str, &str> = self
+            .files
+            .values()
+            .filter_map(|k| k.pinned.as_ref())
+            .map(|(local, cli)| (local.as_str(), cli.as_str()))
+            .collect();
         let mut rest: Vec<&str> = pinned.keys().copied().collect();
         rest.sort_unstable();
         let (order, starred) = self.config.as_ref().map_or((&[][..], &[][..]), |c| (&c.order[..], &c.starred[..]));
@@ -176,7 +187,9 @@ fn session_files(dir: &Path) -> Vec<PathBuf> {
         .flat_map(|account| children(&account))
         .filter(|p| p.is_dir())
         .flat_map(|organization| children(&organization))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("local_") && n.ends_with(".json")))
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("local_") && n.ends_with(".json"))
+        })
         .collect()
 }
 
@@ -185,7 +198,9 @@ mod tests {
     use super::*;
 
     fn session(local: &str, cli: &str, starred: bool, archived: bool) -> String {
-        format!(r#"{{"sessionId":"{local}","cliSessionId":"{cli}","isStarred":{starred},"isArchived":{archived},"title":"x"}}"#)
+        format!(
+            r#"{{"sessionId":"{local}","cliSessionId":"{cli}","isStarred":{starred},"isArchived":{archived},"title":"x"}}"#
+        )
     }
 
     #[test]
@@ -211,7 +226,8 @@ mod tests {
         };
         config(r#""code:local_e","code:local_b","code:local_a""#);
         let sidebar = Sidebar::new(Some(root.clone()));
-        let places = |pairs: &[(&str, u32)]| pairs.iter().map(|(id, n)| (id.to_string(), *n)).collect::<HashMap<_, _>>();
+        let places =
+            |pairs: &[(&str, u32)]| pairs.iter().map(|(id, n)| (id.to_string(), *n)).collect::<HashMap<_, _>>();
         assert_eq!(sidebar.pinned(), places(&[("bbbb", 0), ("aaaa", 1), ("dddd", 2)]));
 
         // Dragged again, beside a session gone; then b unpinned on the Mac.

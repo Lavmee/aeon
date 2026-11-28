@@ -108,8 +108,14 @@ mod tests {
         let register: Register = serde_json::from_value(json!({"token": "ab12", "hosts": ["h1", "h2"]})).unwrap();
         assert_eq!(register, Register { token: "ab12".into(), sandbox: false, hosts: vec!["h1".into(), "h2".into()] });
         let notify = Notify { handle: "hd".into(), kind: Kind::Finished, collapse: None, sealed: "s".into(), at: 7 };
-        assert_eq!(serde_json::to_value(&notify).unwrap(), json!({"handle": "hd", "kind": "finished", "sealed": "s", "at": 7}));
+        assert_eq!(
+            serde_json::to_value(&notify).unwrap(),
+            json!({"handle": "hd", "kind": "finished", "sealed": "s", "at": 7})
+        );
         let registered = Registered { handles: vec![Handle { host: "h1".into(), handle: "hd".into() }], expires: 9 };
-        assert_eq!(serde_json::to_value(&registered).unwrap(), json!({"handles": [{"host": "h1", "handle": "hd"}], "expires": 9}));
+        assert_eq!(
+            serde_json::to_value(&registered).unwrap(),
+            json!({"handles": [{"host": "h1", "handle": "hd"}], "expires": 9})
+        );
     }
 }

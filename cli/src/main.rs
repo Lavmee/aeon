@@ -3,10 +3,11 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::{
-    ALPN, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput, parse_pair_uri, truncate, write_frame,
+    ALPN, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput, parse_pair_uri,
+    truncate, write_frame,
 };
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointId, SecretKey};
@@ -54,13 +55,23 @@ enum Command {
         answer: Option<String>,
     },
     /// Send a message to a session open in Claude on the Mac (through the mod).
-    Say { session_id: String, text: String },
+    Say {
+        session_id: String,
+        text: String,
+    },
     /// Stop the running turn of a session open in Claude on the Mac.
-    Stop { session_id: String },
+    Stop {
+        session_id: String,
+    },
     /// Compact a session open in Claude on the Mac, as `/compact` there; `tail` shows how it went.
-    Compact { session_id: String },
+    Compact {
+        session_id: String,
+    },
     /// Lower the permission mode of a session open in the desktop app (`plan`, `default`, …).
-    Mode { session_id: String, mode: String },
+    Mode {
+        session_id: String,
+        mode: String,
+    },
     /// Put a model and effort over the Mac's for a session open there; neither takes them off.
     Override {
         session_id: String,
@@ -71,9 +82,13 @@ enum Command {
     },
     /// Put a file on the Mac, as the phone's + does, and print where it went; a message names it
     /// on a line of its own as `[Attached: <path>]`.
-    Upload { file: PathBuf },
+    Upload {
+        file: PathBuf,
+    },
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
-    Commands { cwd: String },
+    Commands {
+        cwd: String,
+    },
     /// The models a run can start with, as the phone's model menu lists them.
     Models,
     /// What Claude Code keeps on the machine that a phone may carry to another: projects with
@@ -170,7 +185,11 @@ async fn main() -> Result<()> {
         }
         Command::Ls { limit, watch } => {
             let conn = connect(&endpoint, &home).await?;
-            let ask = if watch { Request::WatchSessions { limit: Some(limit) } } else { Request::ListSessions { limit: Some(limit), before_ms: None } };
+            let ask = if watch {
+                Request::WatchSessions { limit: Some(limit) }
+            } else {
+                Request::ListSessions { limit: Some(limit), before_ms: None }
+            };
             let (mut send, mut recv) = request(&conn, &ask).await?;
             if !watch {
                 send.finish()?;
@@ -201,7 +220,8 @@ async fn main() -> Result<()> {
                         eprintln!("── watching ──");
                     }
                     Response::Limits { windows, .. } => {
-                        let parts: Vec<String> = windows.iter().map(|w| format!("{} {:.0}%", w.kind, w.used_percent)).collect();
+                        let parts: Vec<String> =
+                            windows.iter().map(|w| format!("{} {:.0}%", w.kind, w.used_percent)).collect();
                         eprintln!("limits: {}", parts.join(", "));
                     }
                     Response::SessionsChanged { sessions, removed } => {
@@ -296,11 +316,16 @@ async fn main() -> Result<()> {
             match recv.next::<Response>().await? {
                 Some(Response::Models { models }) => {
                     for m in models {
-                        let resolved = m.resolved_model.filter(|r| *r != m.value).map(|r| format!(" → {r}")).unwrap_or_default();
+                        let resolved =
+                            m.resolved_model.filter(|r| *r != m.value).map(|r| format!(" → {r}")).unwrap_or_default();
                         let effort = if m.effort_levels.is_empty() {
                             "no effort".to_string()
                         } else {
-                            format!("effort {} (default {})", m.effort_levels.join("/"), m.default_effort.as_deref().unwrap_or("?"))
+                            format!(
+                                "effort {} (default {})",
+                                m.effort_levels.join("/"),
+                                m.default_effort.as_deref().unwrap_or("?")
+                            )
                         };
                         let fast = if m.fast_mode { ", fast mode" } else { "" };
                         println!("{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
@@ -419,7 +444,10 @@ async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto
                         _ => false,
                     };
                 }
-                if event.get("type").and_then(Value::as_str) == Some("result") && !std::mem::take(&mut turn_follows) && tasks.is_empty() {
+                if event.get("type").and_then(Value::as_str) == Some("result")
+                    && !std::mem::take(&mut turn_follows)
+                    && tasks.is_empty()
+                {
                     // One turn is enough for this tool: close our side, Claude exits.
                     send.finish()?;
                 }
@@ -443,7 +471,13 @@ async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto
                     }
                 };
                 println!("  → {}", if allow { "allowed" } else { "denied" });
-                let decision = RunInput::PermissionDecision { request_id, allow, message: None, updated_input: None, updated_permissions: None };
+                let decision = RunInput::PermissionDecision {
+                    request_id,
+                    allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                };
                 write_frame(&mut send, &decision).await?;
             }
             Response::RunFinished { session_id, exit_code } => {
@@ -466,7 +500,9 @@ fn now_ms() -> u64 {
 }
 
 async fn connect(endpoint: &Endpoint, home: &std::path::Path) -> Result<Connection> {
-    let host: Host = serde_json::from_slice(&std::fs::read(home.join("host.json")).context("not paired yet: run `aeon pair <uri>`")?)?;
+    let host: Host = serde_json::from_slice(
+        &std::fs::read(home.join("host.json")).context("not paired yet: run `aeon pair <uri>`")?,
+    )?;
     let id: EndpointId = host.id.parse()?;
     endpoint.connect(id, ALPN).await.context("connecting to the Mac")
 }
@@ -496,7 +532,8 @@ async fn print_path(endpoint: &Endpoint, conn: &Connection) {
 fn load_key(home: &std::path::Path) -> Result<SecretKey> {
     let path = home.join("secret.key");
     if let Ok(hex) = std::fs::read_to_string(&path) {
-        let bytes: [u8; 32] = data_encoding::HEXLOWER.decode(hex.trim().as_bytes())?.try_into().ok().context("bad key")?;
+        let bytes: [u8; 32] =
+            data_encoding::HEXLOWER.decode(hex.trim().as_bytes())?.try_into().ok().context("bad key")?;
         return Ok(SecretKey::from_bytes(&bytes));
     }
     let key = SecretKey::generate();
@@ -526,9 +563,11 @@ fn describe_entry(e: &Value) -> Option<String> {
 fn describe_event(e: &Value) -> Option<String> {
     let kind = e.get("type")?.as_str()?;
     match kind {
-        "system" if e.get("subtype").and_then(Value::as_str) == Some("init") => {
-            Some(format!("● session {} ({})", e.get("session_id")?.as_str()?, e.get("model").and_then(Value::as_str).unwrap_or("?")))
-        }
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("init") => Some(format!(
+            "● session {} ({})",
+            e.get("session_id")?.as_str()?,
+            e.get("model").and_then(Value::as_str).unwrap_or("?")
+        )),
         "system" if e.get("subtype").and_then(Value::as_str) == Some("task_started") => {
             Some(format!("◌ task: {}", e.get("description").and_then(Value::as_str).unwrap_or("?")))
         }
@@ -539,10 +578,7 @@ fn describe_event(e: &Value) -> Option<String> {
             let text = content_text(e.get("message")?.get("content")?);
             (!text.is_empty()).then(|| format!("{kind} {}", truncate(&text, 400)))
         }
-        "result" => Some(format!(
-            "✓ result: {}",
-            truncate(e.get("result").and_then(Value::as_str).unwrap_or(""), 400)
-        )),
+        "result" => Some(format!("✓ result: {}", truncate(e.get("result").and_then(Value::as_str).unwrap_or(""), 400))),
         _ => None,
     }
 }
@@ -554,8 +590,15 @@ fn content_text(content: &Value) -> String {
             .iter()
             .filter_map(|b| match b.get("type")?.as_str()? {
                 "text" => Some(b.get("text")?.as_str()?.to_string()),
-                "tool_use" => Some(format!("[tool_use {} {}]", b.get("name")?.as_str()?, truncate(&b.get("input")?.to_string(), 120))),
-                "tool_result" => Some(format!("[tool_result {}]", truncate(&content_text(b.get("content").unwrap_or(&Value::Null)), 120))),
+                "tool_use" => Some(format!(
+                    "[tool_use {} {}]",
+                    b.get("name")?.as_str()?,
+                    truncate(&b.get("input")?.to_string(), 120)
+                )),
+                "tool_result" => Some(format!(
+                    "[tool_result {}]",
+                    truncate(&content_text(b.get("content").unwrap_or(&Value::Null)), 120)
+                )),
                 _ => None,
             })
             .collect::<Vec<_>>()

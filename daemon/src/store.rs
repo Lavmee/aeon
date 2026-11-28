@@ -8,8 +8,8 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::PushTarget;
+use anyhow::{Context, Result, bail};
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 
@@ -75,9 +75,7 @@ impl Store {
     pub fn secret_key(&self) -> Result<SecretKey> {
         let path = self.home.join("secret.key");
         if let Ok(hex) = std::fs::read_to_string(&path) {
-            let bytes = data_encoding::HEXLOWER
-                .decode(hex.trim().as_bytes())
-                .context("corrupt secret.key")?;
+            let bytes = data_encoding::HEXLOWER.decode(hex.trim().as_bytes()).context("corrupt secret.key")?;
             let bytes: [u8; 32] = bytes.try_into().ok().context("secret.key must be 32 bytes")?;
             return Ok(SecretKey::from_bytes(&bytes));
         }
@@ -178,7 +176,9 @@ impl Store {
     /// one meanwhile.
     pub fn forget_push(&self, id: &str, target: &PushTarget) -> Result<()> {
         let mut devices = self.devices()?;
-        let Some(device) = devices.iter_mut().find(|d| d.id == id && d.push.as_ref() == Some(target)) else { return Ok(()) };
+        let Some(device) = devices.iter_mut().find(|d| d.id == id && d.push.as_ref() == Some(target)) else {
+            return Ok(());
+        };
         device.push = None;
         self.save_devices(&devices)
     }

@@ -51,12 +51,26 @@ impl FakeApns {
                         let (kept, told) = (kept.clone(), told.clone());
                         async move {
                             let path = req.uri().path().to_string();
-                            let headers = req.headers().iter().map(|(k, v)| (k.to_string(), v.to_str().unwrap_or_default().to_string())).collect();
+                            let headers = req
+                                .headers()
+                                .iter()
+                                .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or_default().to_string()))
+                                .collect();
                             let body = req.into_body().collect().await.map(|c| c.to_bytes()).unwrap_or_default();
-                            kept.lock().unwrap().push(Received { path, headers, body: serde_json::from_slice(&body).unwrap_or(Value::Null) });
+                            kept.lock().unwrap().push(Received {
+                                path,
+                                headers,
+                                body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+                            });
                             let (status, reason) = told.lock().unwrap().clone();
-                            let body = if reason.is_empty() { String::new() } else { json!({ "reason": reason }).to_string() };
-                            Ok::<_, Infallible>(Response::builder().status(StatusCode::from_u16(status).unwrap()).body(Full::new(Bytes::from(body))).unwrap())
+                            let body =
+                                if reason.is_empty() { String::new() } else { json!({ "reason": reason }).to_string() };
+                            Ok::<_, Infallible>(
+                                Response::builder()
+                                    .status(StatusCode::from_u16(status).unwrap())
+                                    .body(Full::new(Bytes::from(body)))
+                                    .unwrap(),
+                            )
                         }
                     });
                     let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
@@ -79,7 +93,8 @@ impl FakeApns {
 /// A fresh home with a made-up APNs key.
 pub fn home() -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let home = std::env::temp_dir().join(format!("aeon-push-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let home =
+        std::env::temp_dir().join(format!("aeon-push-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("AuthKey_KEY1234567.p8"), aeon_apns::test_key_pem()).unwrap();
@@ -87,7 +102,13 @@ pub fn home() -> std::path::PathBuf {
 }
 
 pub fn relay(apns: &FakeApns) -> Arc<Relay> {
-    let config = Config { home: home(), team: TEAM.into(), topic: TOPIC.into(), client_ip_header: None, apns_server: Some(apns.url.clone()) };
+    let config = Config {
+        home: home(),
+        team: TEAM.into(),
+        topic: TOPIC.into(),
+        client_ip_header: None,
+        apns_server: Some(apns.url.clone()),
+    };
     Arc::new(Relay::open(config).unwrap())
 }
 

@@ -4,9 +4,9 @@
 mod changes;
 mod claude_files;
 mod commands;
-mod held;
 mod desktop;
 mod ending;
+mod held;
 mod images;
 mod index;
 mod light;
@@ -15,9 +15,9 @@ mod models;
 mod push;
 mod run;
 mod server;
+mod sessions;
 mod shape;
 mod sidebar;
-mod sessions;
 mod status;
 mod store;
 mod uploads;
@@ -26,8 +26,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
 use aeon_proto::{ALPN, OLD_ALPN, pair_uri};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use iroh::Endpoint;
 use iroh::endpoint::presets;
@@ -264,12 +264,8 @@ async fn main() -> Result<()> {
 fn print_qr(data: &str) -> Result<()> {
     use qrcode::render::unicode::Dense1x2;
     let code = qrcode::QrCode::new(data.as_bytes())?;
-    let image = code
-        .render::<Dense1x2>()
-        .dark_color(Dense1x2::Light)
-        .light_color(Dense1x2::Dark)
-        .quiet_zone(true)
-        .build();
+    let image =
+        code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build();
     println!("{image}");
     Ok(())
 }
@@ -295,10 +291,7 @@ fn host_name(home: &std::path::Path) -> String {
             return name;
         }
     }
-    gethostname::gethostname()
-        .to_string_lossy()
-        .trim_end_matches(".local")
-        .to_string()
+    gethostname::gethostname().to_string_lossy().trim_end_matches(".local").to_string()
 }
 
 fn default_projects_dir() -> Result<PathBuf> {

@@ -13,8 +13,8 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::{FrameReader, ModelOption};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -70,7 +70,9 @@ impl Models {
         if msg.get("type").and_then(Value::as_str) != Some("control_response") {
             return;
         }
-        let Some(listed) = msg.pointer("/response/response/models").map(parse).filter(|l| !l.is_empty()) else { return };
+        let Some(listed) = msg.pointer("/response/response/models").map(parse).filter(|l| !l.is_empty()) else {
+            return;
+        };
         let mut kept = self.kept.lock().unwrap();
         if let Some(kept) = kept.as_mut()
             && !same_models(&kept.models, &listed)
@@ -149,12 +151,21 @@ fn parse(list: &Value) -> Vec<ModelOption> {
     let Some(list) = list.as_array() else { return Vec::new() };
     list.iter()
         .filter_map(|m| {
-            let text = |key: &str| m.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            let text = |key: &str| {
+                m.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+            };
             let value = text("value")?;
             let effort_levels = m
                 .get("supportedEffortLevels")
                 .and_then(Value::as_array)
-                .map(|levels| levels.iter().filter_map(Value::as_str).filter(|l| EFFORT_LEVELS.contains(l)).map(str::to_string).collect())
+                .map(|levels| {
+                    levels
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|l| EFFORT_LEVELS.contains(l))
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default();
             Some(ModelOption {
                 display_name: text("displayName").unwrap_or_else(|| value.clone()),
@@ -313,7 +324,11 @@ mod tests {
         assert_eq!(Models::load(Some(path.clone())).fresh().unwrap(), listed);
         // But not one kept by a daemon from before the defaults.
         let old = std::env::temp_dir().join(format!("ccr-models-old-{}.json", std::process::id()));
-        std::fs::write(&old, format!(r#"{{"seen_ms":{},"models":[{{"value":"opus","display_name":"Opus"}}]}}"#, now_ms())).unwrap();
+        std::fs::write(
+            &old,
+            format!(r#"{{"seen_ms":{},"models":[{{"value":"opus","display_name":"Opus"}}]}}"#, now_ms()),
+        )
+        .unwrap();
         assert!(Models::load(Some(old.clone())).fresh().is_none());
         let _ = std::fs::remove_file(&old);
 

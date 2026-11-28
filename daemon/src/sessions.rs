@@ -122,7 +122,12 @@ mod tests {
     fn tail_follows_appends_and_partial_lines() {
         let dir = std::env::temp_dir().join(format!("ccr-tail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let path = write_session(&dir, "p", "cccc", &[r#"{"type":"user","n":0}"#, r#"{"type":"user","n":1}"#, r#"{"type":"user","n":2}"#]);
+        let path = write_session(
+            &dir,
+            "p",
+            "cccc",
+            &[r#"{"type":"user","n":0}"#, r#"{"type":"user","n":1}"#, r#"{"type":"user","n":2}"#],
+        );
 
         let index = crate::index::Index::default();
         let (offset, count) = index.locate(&path, 1).unwrap();

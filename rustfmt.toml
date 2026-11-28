@@ -1,0 +1,4 @@
+# The code was written to a wider line than rustfmt's default 100, and packs short items onto one
+# line: this keeps it close to that style.
+max_width = 120
+use_small_heuristics = "Max"

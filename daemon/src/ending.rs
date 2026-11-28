@@ -143,7 +143,8 @@ fn text_of(blocks: &[Value]) -> String {
 
 /// `{"recap": …, "ask": …, "actions": […]}`; none when it says nothing.
 fn next_step(input: &Value) -> Option<Ending> {
-    let field = |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let field =
+        |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let (recap, ask) = (field("recap"), field("ask"));
     if recap.is_none() && ask.is_none() {
         return None;
@@ -163,7 +164,11 @@ pub fn plain(markdown: &str) -> String {
             continue;
         }
         let line = line.trim_start_matches('#').trim_start();
-        let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).or_else(|| line.strip_prefix("> ")).unwrap_or(line);
+        let line = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("> "))
+            .unwrap_or(line);
         if in_code || line.is_empty() {
             continue;
         }
@@ -203,15 +208,20 @@ mod tests {
 
     const PROMPT: &str = r#"{"type":"user","message":{"role":"user","content":"Почини пуши"}}"#;
     const TOOL_USE: &str = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#;
-    const TOOL_RESULT: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#;
+    const TOOL_RESULT: &str =
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#;
 
     #[test]
     fn a_turn_with_the_next_step_box_ends_with_its_question() {
         let wrap_up = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"mcp__ccd_turn__wrap_up","input":{"recap":" Fixed the crash. ","ask":"Commit?","actions":[{"label":"Yes"}]}}]}}"#;
-        let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Shown"}]}}"#;
+        let result =
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Shown"}]}}"#;
         let closing = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Исправил."}]}}"#;
         let bytes = lines(&[PROMPT, TOOL_USE, TOOL_RESULT, wrap_up, result, closing]);
-        assert_eq!(ending(&bytes), Some(Ending::NextStep { recap: "Fixed the crash.".into(), ask: Some("Commit?".into()) }));
+        assert_eq!(
+            ending(&bytes),
+            Some(Ending::NextStep { recap: "Fixed the crash.".into(), ask: Some("Commit?".into()) })
+        );
     }
 
     #[test]
@@ -219,7 +229,8 @@ mod tests {
         let first = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Смотрю."}]}}"#;
         let last = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Готово, тесты прошли."}]}}"#;
         let side = r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"агент"}]}}"#;
-        let blob = r#"{"type":"api-request-blob","message":{"role":"assistant","content":[{"type":"text","text":"нет"}]}}"#;
+        let blob =
+            r#"{"type":"api-request-blob","message":{"role":"assistant","content":[{"type":"text","text":"нет"}]}}"#;
         let bytes = lines(&[PROMPT, first, TOOL_USE, TOOL_RESULT, last, side, blob]);
         assert_eq!(ending(&bytes), Some(Ending::Said("Готово, тесты прошли.".into())));
         // A wrap_up of the turn before doesn't count.
@@ -245,7 +256,9 @@ mod tests {
     #[test]
     fn markdown_reads_as_plain_words() {
         assert_eq!(
-            plain("## Итог\n\n- **Исправил** краш в `PushNotifications.swift`\n- см. [README](README.md:12)\n```\ncode\n```"),
+            plain(
+                "## Итог\n\n- **Исправил** краш в `PushNotifications.swift`\n- см. [README](README.md:12)\n```\ncode\n```"
+            ),
             "Итог Исправил краш в PushNotifications.swift см. README"
         );
     }

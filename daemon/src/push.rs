@@ -208,7 +208,11 @@ impl Pusher {
         let request = Notify {
             handle: relay.handle.clone(),
             kind: alert.kind,
-            collapse: Some(if alert.session.is_empty() { "test".into() } else { hidden_collapse_id(&key, &alert.session) }),
+            collapse: Some(if alert.session.is_empty() {
+                "test".into()
+            } else {
+                hidden_collapse_id(&key, &alert.session)
+            }),
             sealed: seal(&key, words.to_string().as_bytes(), random_nonce()),
             at: crate::store::now_ms() / 1000,
         };
@@ -227,7 +231,13 @@ impl Pusher {
         if status.is_success() {
             return Ok(());
         }
-        let error = response.bytes().await.ok().and_then(|b| serde_json::from_slice::<Failure>(&b).ok()).map(|f| f.error).unwrap_or_default();
+        let error = response
+            .bytes()
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Failure>(&b).ok())
+            .map(|f| f.error)
+            .unwrap_or_default();
         if status.as_u16() == 410 {
             return Err(Unsent::Gone(error));
         }
@@ -354,7 +364,8 @@ where
         let found = {
             let daemon = daemon.clone();
             let session = session.clone();
-            tokio::task::spawn_blocking(move || body(&session).map(|body| (body, session_title(&daemon, &session)))).await
+            tokio::task::spawn_blocking(move || body(&session).map(|body| (body, session_title(&daemon, &session))))
+                .await
         };
         let Ok(Some((body, title))) = found else { return };
         let alert = Alert { title: title.unwrap_or_else(|| "Claude".into()), body, session, kind };
@@ -370,7 +381,10 @@ fn wanting(targets: Vec<(String, PushTarget)>, kind: Kind) -> Vec<(String, PushT
 /// How long since the keyboard or the mouse was last used; `None` when that can't be read.
 #[cfg(target_os = "macos")]
 fn idle_time() -> Option<Duration> {
-    let out = std::process::Command::new("/usr/sbin/ioreg").args(["-c", "IOHIDSystem", "-r", "-d", "1", "-k", "HIDIdleTime"]).output().ok()?;
+    let out = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-c", "IOHIDSystem", "-r", "-d", "1", "-k", "HIDIdleTime"])
+        .output()
+        .ok()?;
     parse_idle(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -421,7 +435,9 @@ fn waiting_text(ask: &PermissionAsk) -> Words {
             Words::new(format!("Asks: {q}"), format!("Спрашивает: {q}"))
         }),
         "ExitPlanMode" => Some(Words::new("A plan waits for approval", "План ждёт утверждения")),
-        "Bash" => text("command").map(|c| Words::new(format!("Allow the command: {c}"), format!("Разрешить команду: {c}"))),
+        "Bash" => {
+            text("command").map(|c| Words::new(format!("Allow the command: {c}"), format!("Разрешить команду: {c}")))
+        }
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
             file().map(|f| Words::new(format!("Allow the edit to {f}"), format!("Разрешить правку {f}")))
         }
@@ -440,8 +456,12 @@ fn waiting_text(ask: &PermissionAsk) -> Words {
 fn finished_text(ending: &Ending) -> Option<Words> {
     let words = match ending {
         Ending::Interrupted => return None,
-        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => Words::new(format!("Done. {ask}"), format!("Готово. {ask}")),
-        Ending::NextStep { recap, ask: Some(ask) } => Words::new(format!("Done. {ask}\n{recap}"), format!("Готово. {ask}\n{recap}")),
+        Ending::NextStep { recap, ask: Some(ask) } if recap.is_empty() => {
+            Words::new(format!("Done. {ask}"), format!("Готово. {ask}"))
+        }
+        Ending::NextStep { recap, ask: Some(ask) } => {
+            Words::new(format!("Done. {ask}\n{recap}"), format!("Готово. {ask}\n{recap}"))
+        }
         Ending::NextStep { recap, ask: None } => Words::new(format!("Done. {recap}"), format!("Готово. {recap}")),
         Ending::Said(text) if text.is_empty() => Words::new("Done", "Готово"),
         Ending::Said(text) => {
@@ -452,7 +472,10 @@ fn finished_text(ending: &Ending) -> Option<Words> {
             "rate_limit" => Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит"),
             "authentication_failed" => {
                 let (en, ru) = here();
-                Words::new(format!("Stopped: Claude {en} isn't signed in"), format!("Остановлено: Claude {ru} не вошёл в аккаунт"))
+                Words::new(
+                    format!("Stopped: Claude {en} isn't signed in"),
+                    format!("Остановлено: Claude {ru} не вошёл в аккаунт"),
+                )
             }
             _ if text.is_empty() => Words::new("Stopped by an error", "Остановлено с ошибкой"),
             _ => {
@@ -556,14 +579,26 @@ mod tests {
     #[test]
     fn says_what_the_session_waits_for() {
         let words = |tool: &str, input: Value| waiting_text(&ask(tool, input));
-        assert_eq!(words("Bash", json!({"command": "npm test\nnpm run lint"})), Words::new("Allow the command: npm test", "Разрешить команду: npm test"));
-        assert_eq!(words("Edit", json!({"file_path": "/a/b/LocalStore.swift"})), Words::new("Allow the edit to LocalStore.swift", "Разрешить правку LocalStore.swift"));
+        assert_eq!(
+            words("Bash", json!({"command": "npm test\nnpm run lint"})),
+            Words::new("Allow the command: npm test", "Разрешить команду: npm test")
+        );
+        assert_eq!(
+            words("Edit", json!({"file_path": "/a/b/LocalStore.swift"})),
+            Words::new("Allow the edit to LocalStore.swift", "Разрешить правку LocalStore.swift")
+        );
         assert_eq!(
             words("AskUserQuestion", json!({"questions": [{"question": "Which model?", "options": []}]})),
             Words::new("Asks: Which model?", "Спрашивает: Which model?")
         );
-        assert_eq!(words("ExitPlanMode", json!({"plan": "…"})), Words::new("A plan waits for approval", "План ждёт утверждения"));
-        assert_eq!(words("mcp__github__create_issue", json!({})), Words::new("Allow github · create_issue", "Разрешить github · create_issue"));
+        assert_eq!(
+            words("ExitPlanMode", json!({"plan": "…"})),
+            Words::new("A plan waits for approval", "План ждёт утверждения")
+        );
+        assert_eq!(
+            words("mcp__github__create_issue", json!({})),
+            Words::new("Allow github · create_issue", "Разрешить github · create_issue")
+        );
         let long = words("Bash", json!({"command": "x".repeat(500)}));
         for text in [&long.en, &long.ru] {
             assert!(text.ends_with('…') && text.chars().count() <= MAX_BODY_CHARS, "{text}");
@@ -581,7 +616,10 @@ mod tests {
         assert_eq!(en(&Ending::Said(String::new())), "Done");
         assert_eq!(finished_text(&step("Fixed the crash.", None)).unwrap().ru, "Готово. Fixed the crash.");
         let failed = |kind: &str, text: &str| Ending::Failed { kind: kind.into(), text: text.into() };
-        assert_eq!(finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(), Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит"));
+        assert_eq!(
+            finished_text(&failed("rate_limit", "You've hit your limit")).unwrap(),
+            Words::new("Stopped: the limit ran out", "Остановлено: кончился лимит")
+        );
         assert_eq!(en(&failed("server_error", "API Error: 529\nOverloaded")), "Stopped by an error: API Error: 529");
         assert_eq!(finished_text(&Ending::Interrupted), None);
         let long = finished_text(&Ending::Said("word ".repeat(100))).unwrap();
@@ -620,7 +658,11 @@ mod tests {
             relay: None,
             language: None,
         };
-        let targets = vec![("a".into(), target("1", Some(true))), ("b".into(), target("2", Some(false))), ("c".into(), target("3", None))];
+        let targets = vec![
+            ("a".into(), target("1", Some(true))),
+            ("b".into(), target("2", Some(false))),
+            ("c".into(), target("3", None)),
+        ];
         let names = |kind| wanting(targets.clone(), kind).into_iter().map(|(id, _)| id).collect::<Vec<String>>();
         assert_eq!(names(Kind::Decision), ["a", "b", "c"]);
         assert_eq!(names(Kind::Test), ["a", "b", "c"]);
@@ -636,8 +678,21 @@ mod tests {
 
     #[test]
     fn the_payload_opens_the_session() {
-        let alert = Alert { title: "aeon".into(), body: Words::new("Allow the command: ls", "Разрешить команду: ls"), session: "abc".into(), kind: Kind::Decision };
-        let russian = PushTarget { token: "1".into(), topic: "t".into(), team: "T".into(), sandbox: false, finished: None, relay: None, language: Some("ru".into()) };
+        let alert = Alert {
+            title: "aeon".into(),
+            body: Words::new("Allow the command: ls", "Разрешить команду: ls"),
+            session: "abc".into(),
+            kind: Kind::Decision,
+        };
+        let russian = PushTarget {
+            token: "1".into(),
+            topic: "t".into(),
+            team: "T".into(),
+            sandbox: false,
+            finished: None,
+            relay: None,
+            language: Some("ru".into()),
+        };
         let p = payload("host1", &alert, &russian);
         assert_eq!(p["aps"]["alert"]["body"], "Разрешить команду: ls");
         assert_eq!(p["aps"]["alert"]["title"], "aeon");
@@ -653,7 +708,8 @@ mod tests {
         let (nonce, rest) = bytes.split_at(12);
         let mut rest = rest.to_vec();
         let key = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).unwrap());
-        let words = key.open_in_place(Nonce::try_assume_unique_for_key(nonce).unwrap(), Aad::empty(), &mut rest).unwrap();
+        let words =
+            key.open_in_place(Nonce::try_assume_unique_for_key(nonce).unwrap(), Aad::empty(), &mut rest).unwrap();
         serde_json::from_slice(words).unwrap()
     }
 
@@ -678,7 +734,15 @@ mod tests {
 
     #[test]
     fn checks_where_the_phone_says_to_push() {
-        let direct = PushTarget { token: "ab12".into(), topic: "tech.app".into(), team: "TEAM".into(), sandbox: false, finished: None, relay: None, language: None };
+        let direct = PushTarget {
+            token: "ab12".into(),
+            topic: "tech.app".into(),
+            team: "TEAM".into(),
+            sandbox: false,
+            finished: None,
+            relay: None,
+            language: None,
+        };
         check_target(&direct).unwrap();
         assert!(check_target(&PushTarget { token: String::new(), ..direct.clone() }).is_err());
         let key = data_encoding::BASE64.encode(&[7u8; 32]);
@@ -705,8 +769,14 @@ mod tests {
         // The phone registers its token with the relay for this machine.
         let client = aeon_apns::client().unwrap();
         let register = async || {
-            let response = client.post(format!("{relay}/v1/register")).body(json!({"token": token, "hosts": [host]}).to_string()).send().await.unwrap();
-            let registered: aeon_proto::push::Registered = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+            let response = client
+                .post(format!("{relay}/v1/register"))
+                .body(json!({"token": token, "hosts": [host]}).to_string())
+                .send()
+                .await
+                .unwrap();
+            let registered: aeon_proto::push::Registered =
+                serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
             registered.handles[0].handle.clone()
         };
         let key = [7u8; 32];
@@ -721,7 +791,12 @@ mod tests {
         };
         let home = std::env::temp_dir().join(format!("aeond-push-{}", std::process::id()));
         let pusher = Pusher::new(&home, secret).unwrap();
-        let alert = Alert { title: "Почини падение".into(), body: Words::new("Allow the command: ls", "Разрешить команду: ls"), session: "abc".into(), kind: Kind::Decision };
+        let alert = Alert {
+            title: "Почини падение".into(),
+            body: Words::new("Allow the command: ls", "Разрешить команду: ls"),
+            session: "abc".into(),
+            kind: Kind::Decision,
+        };
 
         let target = target(register().await);
         check_target(&target).unwrap();
@@ -745,9 +820,14 @@ mod tests {
         apns.answer(200, "");
 
         // Another machine with this machine's handle gets nowhere.
-        let target = PushTarget { relay: Some(PushRelay { handle: register().await, ..target.relay.clone().unwrap() }), ..target };
+        let target = PushTarget {
+            relay: Some(PushRelay { handle: register().await, ..target.relay.clone().unwrap() }),
+            ..target
+        };
         let thief = Pusher::new(&home, SecretKey::generate()).unwrap();
-        let Err(Unsent::Failed(e)) = thief.send_one(None, &target, &host, &alert).await else { panic!("the relay took another machine's push") };
+        let Err(Unsent::Failed(e)) = thief.send_one(None, &target, &host, &alert).await else {
+            panic!("the relay took another machine's push")
+        };
         assert!(e.to_string().contains("401"), "{e:#}");
         pusher.send_one(None, &target, &host, &alert).await.unwrap();
     }

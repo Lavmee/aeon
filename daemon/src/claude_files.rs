@@ -10,8 +10,10 @@ use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aeon_proto::{
+    ClaudeEntry, ClaudeFile, ClaudeInventory, ClaudePlugin, ClaudeProject, PluginInstall, PluginResult, PluginSource,
+};
 use anyhow::{Context, Result, bail};
-use aeon_proto::{ClaudeEntry, ClaudeFile, ClaudeInventory, ClaudePlugin, ClaudeProject, PluginInstall, PluginResult, PluginSource};
 use data_encoding::BASE64;
 use serde_json::{Map, Value};
 
@@ -69,7 +71,12 @@ impl ClaudeFiles {
                 continue;
             }
             if let Some(remote) = git_remote(&clone) {
-                projects.push(ClaudeProject { key, path: Some(clone.to_string_lossy().into_owned()), remote, memory: Vec::new() });
+                projects.push(ClaudeProject {
+                    key,
+                    path: Some(clone.to_string_lossy().into_owned()),
+                    remote,
+                    memory: Vec::new(),
+                });
             }
         }
         if let Ok(bytes) = serde_json::to_vec_pretty(&known) {
@@ -96,7 +103,11 @@ impl ClaudeFiles {
             .iter()
             .map(|(id, on)| {
                 let market = id.rsplit_once('@').map_or("", |(_, m)| m);
-                let source = declared.get(market).or_else(|| added.get(market)).and_then(|m| m.get("source")).and_then(plugin_source);
+                let source = declared
+                    .get(market)
+                    .or_else(|| added.get(market))
+                    .and_then(|m| m.get("source"))
+                    .and_then(plugin_source);
                 ClaudePlugin { id: id.clone(), enabled: on.as_bool().unwrap_or(false), source }
             })
             .collect();
@@ -141,7 +152,10 @@ impl ClaudeFiles {
     }
 
     fn settings(&self) -> Map<String, Value> {
-        std::fs::read(self.root.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(self.root.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     /// A project's memory file (`projects/<key>/memory/<name>`) or a skill's
@@ -186,7 +200,8 @@ async fn claude_plugin(claude: &Path, args: &[&str]) -> Result<(bool, String)> {
     let mut command = tokio::process::Command::new(claude);
     command.arg("plugin").args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
     let out = tokio::time::timeout(INSTALL_TIMEOUT, command.output()).await.context("took too long")??;
-    let text = String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).trim().to_string();
+    let text =
+        String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).trim().to_string();
     Ok((out.status.success(), text))
 }
 
@@ -226,7 +241,10 @@ fn listing(folder: &Path, prefix: &str) -> Vec<ClaudeEntry> {
         .flatten()
         .flatten()
         .filter(|e| e.path().is_file() && !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| ClaudeEntry { path: format!("{prefix}/{}", e.file_name().to_string_lossy()), mtime_ms: mtime_ms(&e.path()) })
+        .map(|e| ClaudeEntry {
+            path: format!("{prefix}/{}", e.file_name().to_string_lossy()),
+            mtime_ms: mtime_ms(&e.path()),
+        })
         .collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
@@ -305,7 +323,8 @@ pub fn git_remote(dir: &Path) -> Option<String> {
         let pointer = std::fs::read_to_string(&dot).ok()?;
         let gitdir = PathBuf::from(pointer.trim().strip_prefix("gitdir:")?.trim());
         let gitdir = if gitdir.is_relative() { dir.join(gitdir) } else { gitdir };
-        let common = std::fs::read_to_string(gitdir.join("commondir")).ok().map_or(gitdir.clone(), |c| gitdir.join(c.trim()));
+        let common =
+            std::fs::read_to_string(gitdir.join("commondir")).ok().map_or(gitdir.clone(), |c| gitdir.join(c.trim()));
         common.join("config")
     };
     origin_url(&std::fs::read_to_string(config).ok()?).and_then(|url| normalize_remote(&url))
@@ -354,8 +373,22 @@ pub fn sanitize(path: &str) -> String {
 /// Clones under `roots` that Claude Code has no folder for yet: where a phone may bring a
 /// project's memory before its first session there.
 fn clones(roots: &[PathBuf]) -> Vec<PathBuf> {
-    const SKIP: [&str; 14] =
-        ["node_modules", "target", "dist", "build", "venv", "go", "proc", "sys", "snap", "tmp", "cache", "Library", "vendor", "site-packages"];
+    const SKIP: [&str; 14] = [
+        "node_modules",
+        "target",
+        "dist",
+        "build",
+        "venv",
+        "go",
+        "proc",
+        "sys",
+        "snap",
+        "tmp",
+        "cache",
+        "Library",
+        "vendor",
+        "site-packages",
+    ];
     fn search(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         let entries: Vec<_> = entries.flatten().collect();
@@ -391,7 +424,11 @@ mod tests {
 
     #[test]
     fn remotes_are_told_apart_by_host_and_path() {
-        for url in ["git@github.com:Lavmee/aeon.git", "https://github.com/Lavmee/aeon", "ssh://git@GitHub.com:22/Lavmee/aeon.git/"] {
+        for url in [
+            "git@github.com:Lavmee/aeon.git",
+            "https://github.com/Lavmee/aeon",
+            "ssh://git@GitHub.com:22/Lavmee/aeon.git/",
+        ] {
             assert_eq!(normalize_remote(url).as_deref(), Some("github.com/Lavmee/aeon"), "{url}");
         }
         assert_eq!(normalize_remote("/srv/git/repo.git"), None);
@@ -411,7 +448,11 @@ mod tests {
         std::fs::write(repo.join(".git/config"), "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n").unwrap();
         let key = sanitize(&repo.to_string_lossy());
         std::fs::create_dir_all(root.join(format!("projects/{key}/memory"))).unwrap();
-        std::fs::write(root.join(format!("projects/{key}/s.jsonl")), format!("{{\"type\":\"user\",\"cwd\":{:?}}}\n", repo.to_string_lossy())).unwrap();
+        std::fs::write(
+            root.join(format!("projects/{key}/s.jsonl")),
+            format!("{{\"type\":\"user\",\"cwd\":{:?}}}\n", repo.to_string_lossy()),
+        )
+        .unwrap();
         std::fs::write(root.join(format!("projects/{key}/memory/MEMORY.md")), "- [A](a.md)\n").unwrap();
         std::fs::create_dir_all(root.join("skills/mine/refs")).unwrap();
         std::fs::write(root.join("skills/mine/SKILL.md"), "skill").unwrap();
@@ -427,7 +468,11 @@ mod tests {
         let mut files = ClaudeFiles::new(root.clone(), &dir);
         files.clone_roots = vec![dir.join("clones")];
         std::fs::create_dir_all(dir.join("clones/other/.git")).unwrap();
-        std::fs::write(dir.join("clones/other/.git/config"), "[remote \"origin\"]\n\turl = git@github.com:o/other.git\n").unwrap();
+        std::fs::write(
+            dir.join("clones/other/.git/config"),
+            "[remote \"origin\"]\n\turl = git@github.com:o/other.git\n",
+        )
+        .unwrap();
         let inventory = files.inventory();
         assert_eq!(inventory.projects.len(), 2, "{:?}", inventory.projects);
         assert_eq!(inventory.projects[0].remote, "github.com/o/r");
@@ -436,17 +481,32 @@ mod tests {
         assert!(inventory.projects[1].memory.is_empty() && inventory.projects[1].key.ends_with("-clones-other"));
         assert_eq!(inventory.projects[0].memory[0].path, format!("projects/{key}/memory/MEMORY.md"));
         let skills: Vec<_> = inventory.skills.iter().map(|e| e.path.as_str()).collect();
-        assert!(skills.contains(&"skills/mine/SKILL.md") && skills.contains(&"skills/mine/refs/more.md") && skills.len() == 2, "{skills:?}");
+        assert!(
+            skills.contains(&"skills/mine/SKILL.md")
+                && skills.contains(&"skills/mine/refs/more.md")
+                && skills.len() == 2,
+            "{skills:?}"
+        );
         assert_eq!(inventory.plugins[0].source.as_ref().map(|s| s.value.as_str()), Some("o/m"));
         assert!(inventory.settings.contains_key("theme") && !inventory.settings.contains_key("enabledPlugins"));
 
         let read = files.read(&[format!("projects/{key}/memory/MEMORY.md")]).unwrap();
         assert_eq!(BASE64.decode(read[0].data.as_bytes()).unwrap(), b"- [A](a.md)\n");
-        for bad in ["settings.json", "skills/synced/x/SKILL.md", "projects/k/memory/../../../etc", "projects/k/s.jsonl", "skills/mine"] {
+        for bad in [
+            "settings.json",
+            "skills/synced/x/SKILL.md",
+            "projects/k/memory/../../../etc",
+            "projects/k/s.jsonl",
+            "skills/mine",
+        ] {
             assert!(files.read(&[bad.to_string()]).is_err(), "{bad}");
         }
 
-        let written = ClaudeFile { path: format!("projects/{key}/memory/b.md"), data: BASE64.encode(b"b"), mtime_ms: 1_700_000_000_000 };
+        let written = ClaudeFile {
+            path: format!("projects/{key}/memory/b.md"),
+            data: BASE64.encode(b"b"),
+            mtime_ms: 1_700_000_000_000,
+        };
         let mut settings = Map::new();
         settings.insert("attribution".into(), serde_json::json!({"commit": ""}));
         files.write(&[written], &settings).unwrap();

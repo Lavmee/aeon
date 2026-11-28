@@ -22,7 +22,13 @@ impl Mac {
 
     /// A push request as the Mac signs it.
     fn notify(&self, handle: &str, at: u64) -> (Vec<u8>, String) {
-        let request = Notify { handle: handle.into(), kind: Kind::Decision, collapse: Some("c0ffee".into()), sealed: "c2VhbGVk".into(), at };
+        let request = Notify {
+            handle: handle.into(),
+            kind: Kind::Decision,
+            collapse: Some("c0ffee".into()),
+            sealed: "c2VhbGVk".into(),
+            at,
+        };
         let body = serde_json::to_vec(&request).unwrap();
         let signature = data_encoding::BASE64.encode(self.0.sign(&body).as_ref());
         (body, signature)
@@ -116,7 +122,8 @@ async fn a_revoked_handle_stops_until_the_phone_registers_again() {
     assert_eq!(push(&relay, &mac, &handle).await.0, StatusCode::GONE);
     assert_eq!(push(&relay, &mac, &older).await.0, StatusCode::GONE, "the ones made before too");
     // It holds across a restart.
-    let saved: HashMap<String, u64> = serde_json::from_slice(&std::fs::read(relay.config.home.join("revoked.json")).unwrap()).unwrap();
+    let saved: HashMap<String, u64> =
+        serde_json::from_slice(&std::fs::read(relay.config.home.join("revoked.json")).unwrap()).unwrap();
     assert_eq!(saved.len(), 1);
     assert!(!saved.keys().next().unwrap().contains(TOKEN));
     std::thread::sleep(Duration::from_millis(2));
@@ -177,7 +184,11 @@ async fn refuses_what_is_not_a_handle_or_a_push() {
     let mac = Mac::new();
     let register = |value: Value| relay.register(&serde_json::to_vec(&value).unwrap()).0;
     assert_eq!(register(json!({"token": "xyz", "hosts": [mac.id()]})), StatusCode::BAD_REQUEST);
-    assert_eq!(register(json!({"token": "abcd", "hosts": [mac.id()]})), StatusCode::BAD_REQUEST, "too short for a token");
+    assert_eq!(
+        register(json!({"token": "abcd", "hosts": [mac.id()]})),
+        StatusCode::BAD_REQUEST,
+        "too short for a token"
+    );
     assert_eq!(register(json!({"token": TOKEN, "hosts": []})), StatusCode::BAD_REQUEST);
     assert_eq!(register(json!({"token": TOKEN, "hosts": vec![mac.id(); 17]})), StatusCode::BAD_REQUEST);
     assert_eq!(register(json!({"token": TOKEN, "hosts": ["abcd"]})), StatusCode::BAD_REQUEST);
@@ -218,7 +229,8 @@ async fn speaks_http() {
     assert_eq!(response.status(), 200);
     let registered: Registered = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
     let (body, signature) = mac.notify(&registered.handles[0].handle, now());
-    let response = client.post(format!("{url}/v1/notify")).header(SIGNATURE_HEADER, signature).body(body).send().await.unwrap();
+    let response =
+        client.post(format!("{url}/v1/notify")).header(SIGNATURE_HEADER, signature).body(body).send().await.unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(apns.received().len(), 1);
     assert_eq!(client.get(format!("{url}/v1/notify")).send().await.unwrap().status(), 404);
@@ -229,10 +241,8 @@ async fn speaks_http() {
 
 #[test]
 fn reads_the_client_address_from_the_proxy() {
-    let relay = Relay {
-        config: Config { client_ip_header: Some("x-forwarded-for".into()), ..test_config() },
-        ..test_relay()
-    };
+    let relay =
+        Relay { config: Config { client_ip_header: Some("x-forwarded-for".into()), ..test_config() }, ..test_relay() };
     let mut headers = HeaderMap::new();
     assert_eq!(relay.client_ip(&headers), None);
     headers.insert("x-forwarded-for", "203.0.113.7, 10.0.0.1".parse().unwrap());
@@ -242,7 +252,13 @@ fn reads_the_client_address_from_the_proxy() {
 }
 
 fn test_config() -> Config {
-    Config { home: testing::home(), team: testing::TEAM.into(), topic: TOPIC.into(), client_ip_header: None, apns_server: None }
+    Config {
+        home: testing::home(),
+        team: testing::TEAM.into(),
+        topic: TOPIC.into(),
+        client_ip_header: None,
+        apns_server: None,
+    }
 }
 
 fn test_relay() -> Relay {

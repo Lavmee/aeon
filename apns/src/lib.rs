@@ -125,13 +125,19 @@ impl Apns {
         if let Some(collapse) = push.collapse {
             request = request.header("apns-collapse-id", truncate(collapse, MAX_COLLAPSE_BYTES));
         }
-        let response = request.body(push.payload.to_string()).send().await.map_err(|e| Error::Failed(anyhow!(e).context("reaching APNs")))?;
+        let response = request
+            .body(push.payload.to_string())
+            .send()
+            .await
+            .map_err(|e| Error::Failed(anyhow!(e).context("reaching APNs")))?;
         let status = response.status();
         if status.is_success() {
             return Ok(());
         }
         let reason = reason(response).await;
-        if status.as_u16() == 410 || matches!(reason.as_str(), "BadDeviceToken" | "Unregistered" | "DeviceTokenNotForTopic") {
+        if status.as_u16() == 410
+            || matches!(reason.as_str(), "BadDeviceToken" | "Unregistered" | "DeviceTokenNotForTopic")
+        {
             return Err(Error::Gone(if reason.is_empty() { status.to_string() } else { reason }));
         }
         if matches!(reason.as_str(), "ExpiredProviderToken" | "InvalidProviderToken") {
@@ -184,7 +190,8 @@ pub fn sign_token(pem: &str, team: &str, key_id: &str, now_secs: u64) -> anyhow:
     let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).map(str::trim).collect();
     let der = data_encoding::BASE64.decode(b64.as_bytes()).context("the key is not base64 PEM")?;
     let rng = ring::rand::SystemRandom::new();
-    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &rng).map_err(|e| anyhow!("not a P-256 key: {e}"))?;
+    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &rng)
+        .map_err(|e| anyhow!("not a P-256 key: {e}"))?;
     let url = |bytes: &[u8]| data_encoding::BASE64URL_NOPAD.encode(bytes);
     let header = url(json!({ "alg": "ES256", "kid": key_id }).to_string().as_bytes());
     let claims = url(json!({ "iss": team, "iat": now_secs }).to_string().as_bytes());
@@ -196,7 +203,8 @@ pub fn sign_token(pem: &str, team: &str, key_id: &str, now_secs: u64) -> anyhow:
 /// A fresh P-256 key as Apple's developer site gives one (PKCS#8 in PEM), for tests.
 pub fn test_key_pem() -> String {
     use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
-    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &ring::rand::SystemRandom::new()).expect("a P-256 key");
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &ring::rand::SystemRandom::new())
+        .expect("a P-256 key");
     let body = data_encoding::BASE64.encode(pkcs8.as_ref());
     let lines: Vec<&str> = body.as_bytes().chunks(64).map(|c| std::str::from_utf8(c).unwrap()).collect();
     format!("-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", lines.join("\n"))
@@ -208,7 +216,9 @@ mod tests {
 
     #[test]
     fn signs_a_token_apns_reads() {
-        use ring::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, UnparsedPublicKey};
+        use ring::signature::{
+            ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, UnparsedPublicKey,
+        };
         let pem = test_key_pem();
         let token = sign_token(&pem, "TEAM123456", "KEY1234567", 1_800_000_000).unwrap();
         let parts: Vec<&str> = token.split('.').collect();
@@ -220,7 +230,8 @@ mod tests {
         assert_eq!(claims, json!({"iss": "TEAM123456", "iat": 1_800_000_000u64}));
         let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
         let der = data_encoding::BASE64.decode(b64.as_bytes()).unwrap();
-        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &ring::rand::SystemRandom::new()).unwrap();
+        let key =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &ring::rand::SystemRandom::new()).unwrap();
         let public = UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key.public_key().as_ref().to_vec());
         public.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &decode(parts[2])).unwrap();
     }

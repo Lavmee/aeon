@@ -43,7 +43,9 @@ impl Sealer {
         data.push(contents.sandbox as u8);
         data.extend_from_slice(&contents.host);
         data.extend_from_slice(&contents.token);
-        self.key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from([VERSION]), &mut data).expect("sealing");
+        self.key
+            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from([VERSION]), &mut data)
+            .expect("sealing");
         let mut out = Vec::with_capacity(1 + NONCE_LEN + data.len());
         out.push(VERSION);
         out.extend_from_slice(&nonce);

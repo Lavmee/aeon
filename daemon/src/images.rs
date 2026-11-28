@@ -7,8 +7,8 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::MAX_UPLOAD_BYTES;
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use crate::index::Index;
@@ -37,12 +37,12 @@ pub fn of_line(index: &Index, transcript: &Path, line: u64, picture: u32) -> Res
 /// The `n`-th picture of a line, counted as the protocol says: the blocks of its message (or of
 /// a message sent while Claude worked), and a tool result's own blocks where the result is.
 fn nth(line: &Value, n: u32) -> Option<Picture> {
-    let blocks = line
-        .pointer("/message/content")
-        .or_else(|| line.pointer("/attachment/prompt"))
-        .and_then(Value::as_array)?;
+    let blocks =
+        line.pointer("/message/content").or_else(|| line.pointer("/attachment/prompt")).and_then(Value::as_array)?;
     let pictures = blocks.iter().flat_map(|block| match block.get("type").and_then(Value::as_str) {
-        Some("tool_result") => block.get("content").and_then(Value::as_array).map(|inner| inner.iter().collect()).unwrap_or_default(),
+        Some("tool_result") => {
+            block.get("content").and_then(Value::as_array).map(|inner| inner.iter().collect()).unwrap_or_default()
+        }
         _ => vec![block],
     });
     let image = pictures.filter(|b| b.get("type").and_then(Value::as_str) == Some("image")).nth(n as usize)?;
@@ -211,7 +211,10 @@ mod tests {
     fn finds_the_picture_of_a_transcript_line() {
         let dir = scratch("line");
         let path = dir.join("s.jsonl");
-        let lines = [json!({"type": "user", "message": {"content": "привет"}}), json!({"type": "user", "message": {"content": [image("XYZ")]}})];
+        let lines = [
+            json!({"type": "user", "message": {"content": "привет"}}),
+            json!({"type": "user", "message": {"content": [image("XYZ")]}}),
+        ];
         std::fs::write(&path, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
         let index = Index::default();
         assert_eq!(of_line(&index, &path, 1, 0).unwrap().data, "XYZ");

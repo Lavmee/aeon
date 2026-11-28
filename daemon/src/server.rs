@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
 use aeon_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
+use anyhow::{Context, Result, bail};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::changes::Changes;
+use crate::commands::Commands;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
 use crate::images;
 use crate::index::Index;
-use crate::commands::Commands;
 use crate::limits::Limits;
 use crate::models::Models;
 use crate::push::Pusher;
@@ -239,7 +239,9 @@ async fn dispatch(
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
         }
-        Request::ListCommands { cwd } => write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await,
+        Request::ListCommands { cwd } => {
+            write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await
+        }
         Request::ListModels => {
             let models = daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await;
             write_frame(send, &Response::Models { models }).await
@@ -569,7 +571,8 @@ async fn watch_sessions(
     write_frame(send, &Response::Sessions { sessions, more }).await?;
     let reading = limits.borrow_and_update().clone();
     if let Some(reading) = reading {
-        write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms }).await?;
+        write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms })
+            .await?;
     }
     loop {
         tokio::select! {
@@ -605,7 +608,9 @@ async fn watch_sessions(
         let on_page: std::collections::HashSet<&str> = page.iter().map(|s| s.id.as_str()).collect();
         let removed: Vec<String> = sent
             .keys()
-            .filter(|id| !on_page.contains(id.as_str()) && sessions::find_session_file(&daemon.projects_dir, id).is_err())
+            .filter(|id| {
+                !on_page.contains(id.as_str()) && sessions::find_session_file(&daemon.projects_dir, id).is_err()
+            })
             .cloned()
             .collect();
         if changed.is_empty() && removed.is_empty() {
@@ -623,7 +628,13 @@ async fn watch_sessions(
 
 fn desktop_state(presence: Option<DesktopPresence>) -> Response {
     match presence {
-        Some(p) => Response::DesktopState { open: true, busy: p.busy, surface: p.surface, compacts: p.compacts, settings: p.settings },
+        Some(p) => Response::DesktopState {
+            open: true,
+            busy: p.busy,
+            surface: p.surface,
+            compacts: p.compacts,
+            settings: p.settings,
+        },
         None => Response::DesktopState { open: false, busy: false, surface: None, compacts: false, settings: None },
     }
 }
