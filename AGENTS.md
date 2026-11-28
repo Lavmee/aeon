@@ -4,6 +4,18 @@ Notes for agents working in this repository. What aeon is, how it is built and h
 [README.md](README.md); here is what you need to change the code without breaking a working
 installation.
 
+## Skills
+
+Procedures are skills in `.agents/skills/` (Claude Code finds them through the `.claude` link to
+`.agents`). Use the one that matches before you act:
+
+- `check`: what to run for a change before saying "done", committing or opening a pull request;
+- `commit`: commit messages, in Conventional Commits;
+- `pr`: pull requests;
+- `style`: code, comments, tests, and where each text's Russian goes;
+- `prose`: README, AGENTS and the skills;
+- `release`: getting a change to the owner's Mac, the Linux server, the push relay and TestFlight.
+
 ## What it is made of
 
 | Folder | What it is | Language |
@@ -40,51 +52,6 @@ change all three. New fields are optional (`#[serde(default,
 skip_serializing_if = "Option::is_none")]`): an old daemon and an old phone app must understand
 new ones.
 
-## Building and checking
-
-```bash
-cargo test --workspace                     # Rust: proto, daemon, cli
-cargo clippy --workspace --all-targets
-scripts/build-ios-core.sh                  # the xcframework for AeonCore (gitignored; build before iOS)
-tsc -p plugin                              # the mod: types
-claude plugin validate plugin              # the mod: the engine's check
-scripts/licenses.py                        # the app's Licenses screen: after a change to Cargo.lock
-scripts/build-app.sh                       # dist/Aeon.app (the daemon and the menu bar app)
-```
-
-The Swift core is tested on the simulator only: the xcframework has no macOS slice, and `swift
-test` won't build. The package has two libraries (`AeonCore`, and `AeonPush` for the notification
-service extension), so its tests are in the shared `AeonCore-Package` scheme, not the `AeonCore`
-scheme. The tests expect the English texts whatever language the simulator speaks: hence
-`-testLanguage en`.
-
-```bash
-cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -testLanguage en -testRegion US test
-cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
-```
-
-By name alone `xcodebuild` looks for the device on the newest iOS in Xcode, which may have no
-iPhone 17 Pro (iOS 27 has its own models): then add the version, `name=iPhone 17 Pro,OS=26.5`.
-
-Before saying "done", build the app with no warnings in your files, and run `cargo test
---workspace` if you touched Rust.
-
-Without a Mac (an agent on a Linux server), Swift is checked by a GitHub Actions runner on the
-owner's Mac: `scripts/setup-mac-runner.sh` installs it as a login agent (LaunchAgent, label
-`aeon-ios`), and the `iOS` workflow (`.github/workflows/ios.yml`), on a push to `main` that touches
-iOS, the core or the protocol, builds the core, runs `AeonCore`'s tests and builds the app. To run
-it by hand: `gh workflow run iOS` (on a branch: `--ref <branch>`); to follow: `gh run watch`; the
-errors: `gh run view --log-failed`. Xcode on that Mac keeps DerivedData, the compilation cache and
-archives on an external disk (`/Volumes/LVM/Xcode`) the login agent can't write to: the workflow
-gives `xcodebuild` places of its own (`-derivedDataPath`, `-IDECustomCompilationCacheLocation=…`),
-and the TestFlight archive needs an `-archivePath` of its own. The runner needs the login keychain
-(the git password for the private ForeskoChatSDK, signing): the script takes `SessionCreate` off
-the plist the runner installs itself. A TestFlight build is `gh workflow run TestFlight`
-(`.github/workflows/testflight.yml`): signing and the upload go through the App Store Connect API
-key in the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY`, and the build number is the time
-(`YYYYMMDD.HHMM` in UTC). The key has the Admin role: App Manager isn't let near cloud distribution
-certificates, and without them there is no App Store profile.
-
 ## What not to do
 
 - Don't change `DEVELOPMENT_TEAM`, `AEON_BUNDLE_ID`, `PRODUCT_BUNDLE_IDENTIFIER` or
@@ -113,68 +80,13 @@ certificates, and without them there is no App Store profile.
   (Settings › Licenses): `scripts/licenses.py` writes it from `Cargo.lock` and the texts the crates
   ship (a license with no text comes from `scripts/license-texts/`), and the "Licenses" step of the
   iOS workflow fails while the file lags behind `Cargo.lock`.
+- Don't add an interface text without its Russian: the `style` skill says where it goes, and the
+  iOS workflow fails without it.
 - Don't pass off `total_cost_usd` from `result` as a turn's price: it is the price of the whole
   session from its start at API rates (with `--resume` Claude Code continues the count from the
   `cost-state` record in the transcript). A subscription doesn't pay per turn: at the end of a turn
   the phone shows how far the turn moved the five-hour limit (`limitShare` in `TurnSummary`, from
   the turn's `rate_limit_event`), and dollars only to an account without limits.
-
-## How changes reach the working installation
-
-- `scripts/build-app.sh` builds only `dist/Aeon.app`. The copy that runs is in
-  `/Applications/Aeon.app`: the daemon `aeond serve --exit-with-stdin` is its child process. A
-  change to the daemon takes effect only once the copy from `dist` is in `/Applications` and the
-  app restarted.
-- The menu bar image is the template `mac/Resources/aeonTemplate.png` (and `@2x`): the menu bar
-  paints its alpha itself, white or black. `build-app.sh` puts it in `Contents/Resources`, and the
-  app takes it by name and draws the state over it: a dim helmet, the daemon is stopped; a dot, a
-  phone is connected; on an error, a triangle in place of the helmet.
-- `osascript -e 'quit app "Aeon"'` doesn't close it; `kill -TERM` of the `AeonMenu` process does,
-  and the daemon goes with it. Then `open "/Applications/Aeon.app"`.
-- Before a restart, check that the daemon has no `claude` children: runs started from the phone
-  would be cut off. That the new daemon runs shows in its start time in `ps`.
-- The `aeon` mod is installed from the folder marketplace at the repository's root and read
-  straight from `plugin/` (`claude plugin update aeon@aeon` says as much: "read from its folder").
-  A change to the mod takes effect in sessions started after it, or after `/reload-plugins`. A
-  session that has loaded the plugin-authoring skill even once also loads
-  `~/.claude/dev-mods/<session id>/`, and a mod of the same name there overrides the installed one,
-  in that session only. Which mod talks to the daemon shows in the log: "desktop session opened …
-  compacts=false" is a mod older than 0.2.0.
-- The Linux server (`scripts/install-linux.sh`): a copy of the repository on the server, built
-  there (`nice`, the server does other work too), the binaries in `/usr/local/bin`, the systemd
-  service `aeond`. To update: send the files again and run the script, which rebuilds and restarts
-  the service. The daemon tells its platform in the pairing link (`os` in `pair_uri`), and the phone
-  keeps it in `PairedHost.os`: no field means a Mac. In the app's texts a server goes by its own
-  name (`PairedHost.word`, "can't reach Annex"), and the daemon's place in its push words is `here()`
-  in `daemon/src/push.rs` ("on the Mac" / "on the server"). "Nobody uses it" on a server is the time since the last input in its terminals
-  (`/dev/pts`, `idle_time` in `daemon/src/push.rs`). The mod finds the daemon's home by
-  `$.session.info().platform`.
-- The owner's push relay (`https://push.aeon.annexflow.tech`, its host in `AEON_PUSH_RELAY_HOST`)
-  runs on the Linux server in Docker: `/opt/aeon-push/compose.yaml`, the image built from the copy
-  of the repository in `/home/aeon` (`push-relay/Dockerfile`), its home `/opt/aeon-push/data` (the
-  APNs key, a copy of `aeond`'s from `/root/.config/aeond`, and `handle.key`: a new one voids every
-  handle). Caddy serves it outside (the `caddy` container, `/opt/caddy/Caddyfile`, a site of its
-  own with a certificate of its own: the `*.annexflow.tech` wildcard doesn't reach a second level;
-  it sets `X-Real-IP` itself). To update: `git pull` in `/home/aeon`, then `docker compose up -d
-  --build` in `/opt/aeon-push`. An app build with this host pushes only through daemons that know
-  the push relay: before installing such a build, update `aeond` on every Mac and server, or the
-  phone asks to update them.
-- Syncing Claude Code between computers is the phone's business: the daemon only gives its list
-  (`ClaudeInventory`: projects with a git remote and memory files, skills, mods with their
-  marketplace source, `settings.json` without the mods' keys), reads and writes files
-  (`daemon/src/claude_files.rs`, only `projects/<key>/memory/<file>` and `skills/<name>/…`, not
-  `synced`) and installs mods through `claude plugin`. The plan is `ClaudeSyncPlan` in `AeonCore`
-  (with tests), the screen `Settings/ClaudeSyncScreen.swift`, the choice for a pair
-  `ClaudeSyncSetup`. The daemon takes a project's folder from its transcripts: the `cwd` that
-  matches the folder's key (a session may have started in another folder and moved), and the
-  remote from `.git/config` itself, without git; the last one known is in `claude-remotes.json` in
-  the daemon's folder, for projects on a disk not mounted. On a Mac, clones without sessions aren't
-  looked for: walking the home folder would ask for access to Documents.
-- The phone app keeps transcript lines in SQLite (`Shared/LocalStore.swift`). If the daemon starts
-  giving lines differently, raise `linesFormat`: the cache is dropped once.
-
-Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
-`~/Library/Logs/Claude/main.log`.
 
 ## What to know about Claude on the Mac
 
@@ -351,6 +263,41 @@ Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
   folder. On the phone `TranscriptParser` counts the numbers by the same rule; change one, change
   both. The image cache is `Shared/Pictures.swift` (memory and Caches).
 
+## The menu bar app
+
+- The menu bar image is the template `mac/Resources/aeonTemplate.png` (and `@2x`): the menu bar
+  paints its alpha itself, white or black. `build-app.sh` puts it in `Contents/Resources`, and the
+  app takes it by name and draws the state over it: a dim helmet, the daemon is stopped; a dot, a
+  phone is connected; on an error, a triangle in place of the helmet.
+- The logs: the daemon's is `~/Library/Logs/aeond.log`, the Claude desktop app's
+  `~/Library/Logs/Claude/main.log`.
+
+## The daemon on a Linux server
+
+- The daemon also runs on Linux (`scripts/install-linux.sh`, the systemd service `aeond`). It tells
+  its platform in the pairing link (`os` in `pair_uri`), and the phone keeps it in
+  `PairedHost.os`: no field means a Mac.
+- In the app's texts a server goes by its own name (`PairedHost.word`, "can't reach Annex"), and
+  the daemon's place in its push words is `here()` in `daemon/src/push.rs` ("on the Mac" / "on the
+  server").
+- "Nobody uses it" on a server is the time since the last input in its terminals (`/dev/pts`,
+  `idle_time` in `daemon/src/push.rs`).
+- The mod finds the daemon's home by `$.session.info().platform`.
+
+## Syncing Claude Code between computers
+
+It is the phone's business: the daemon only gives its list
+(`ClaudeInventory`: projects with a git remote and memory files, skills, mods with their
+marketplace source, `settings.json` without the mods' keys), reads and writes files
+(`daemon/src/claude_files.rs`, only `projects/<key>/memory/<file>` and `skills/<name>/…`, not
+`synced`) and installs mods through `claude plugin`. The plan is `ClaudeSyncPlan` in `AeonCore`
+(with tests), the screen `Settings/ClaudeSyncScreen.swift`, the choice for a pair
+`ClaudeSyncSetup`. The daemon takes a project's folder from its transcripts: the `cwd` that
+matches the folder's key (a session may have started in another folder and moved), and the
+remote from `.git/config` itself, without git; the last one known is in `claude-remotes.json` in
+the daemon's folder, for projects on a disk not mounted. On a Mac, clones without sessions aren't
+looked for: walking the home folder would ask for access to Documents.
+
 ## The iOS app
 
 - The chat is the `ios/AeonChat` package, and the app imports only it (`import AeonChat`). With
@@ -380,28 +327,7 @@ Logs: the daemon, `~/Library/Logs/aeond.log`; the Claude desktop app,
 - The chat lies in a drawer (`Sessions/SessionDrawer.swift`): the session list slides out on the
   left, and the open session's panel on the right (`Session/SessionPanel.swift`). Both sides are one
   `DrawerState` and one gesture.
+- The phone app keeps transcript lines in SQLite (`Shared/LocalStore.swift`). If the daemon starts
+  giving lines differently, raise `linesFormat`: the cache is dropped once.
 - New `.swift` files join the project by themselves (synchronized groups: the app's `Aeon/`, the
   extension's `Notifications/`); no need to touch `project.pbxproj`.
-
-## Style
-
-- The interface speaks briefly and plainly: "Claude hasn't changed anything yet", not "No changes
-  present". English is the development language of every text, and each has its Russian; a new text
-  needs its Russian too. Comments and names in code are in English. Where the Russian lives:
-  - the iOS app: `ios/Aeon/Aeon/Localizable.xcstrings` (and `InfoPlist.xcstrings` for Info.plist's
-    texts), keys being the English literals with `%@`/`%lld` for what is interpolated; a `String`
-    value goes through `String(localized:)`, and counts are plural variations, not glued words. The
-    keys `push.decision`, `push.finished`, `push.test` are the push relay's placeholder words (its
-    `loc-key`), used by name. The "Translations" step of the iOS workflow reads the strings the
-    compiler extracted in both builds (`.stringsdata` in DerivedData) and fails on any without
-    Russian in its catalog (`scripts/check-translations.py`);
-  - `AeonCore` and `AeonChat`: their own catalogs in `Sources/*/Resources`, with
-    `String(localized:bundle: .module)`;
-  - the menu bar app: `mac/Resources/ru.lproj/Localizable.strings` (SwiftPM builds it, and
-    `build-app.sh` copies the folder into the bundle);
-  - the daemon's push words: `Words` in `daemon/src/push.rs`, English and Russian, picked by the
-    phone's `PushTarget.language`; the mod's words on the Mac's screen: `say()` in
-    `plugin/hooks/register.tsx`, by the session's locale. What the mod says to Claude is English.
-- A comment explains in full sentences why the code is as it is; it doesn't retell what it does.
-- Check new features in the simulator (iPhone 17 Pro) on real data, and remove temporary demo
-  flags after checking.

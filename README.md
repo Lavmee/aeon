@@ -471,7 +471,10 @@ without a person) are not taken into the project, even if they work. Forks answe
 
 Pull requests are welcome. Before sending one: `cargo test --workspace` and
 `cargo clippy --workspace --all-targets`; how it all works and what is easy to break is in
-[AGENTS.md](AGENTS.md). Code, comments and docs are in English; the interface is in English, with
+[AGENTS.md](AGENTS.md), and what to check for each part is in
+[`.agents/skills/check`](.agents/skills/check/SKILL.md). Commit messages and pull request titles
+follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(daemon): ...`, with the
+scopes in [`.agents/skills/commit`](.agents/skills/commit/SKILL.md). Code, comments and docs are in English; the interface is in English, with
 a Russian translation. No real Claude is needed for testing: `scripts/fake-claude.py` stands in.
 
 Everything builds, the iOS app included: only the official build's chat is closed, and without it

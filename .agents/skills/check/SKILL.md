@@ -1,0 +1,93 @@
+---
+name: check
+description: Always use this skill to verify a change in the Aeon repository before saying it is done, committing or opening a pull request
+---
+
+# Checking a change
+
+Run what matches the parts you changed. In the reply or the PR, say what you ran and what you
+couldn't run.
+
+## Rust: proto, daemon, cli, apns, push-relay, mobile
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
+
+- Clippy has no warnings; keep it that way. `cargo fmt` isn't used: the code isn't in its format,
+  and a run would rewrite every file.
+- The daemon and the protocol are tested against `scripts/fake-claude.py`, never the real Claude:
+  it would spend the owner's limits and write into their sessions. The message
+  "background [seconds]" makes the stand-in leave work in the background.
+- A change to the protocol is a change in its three places (AGENTS.md, "What it is made of"). New
+  fields are optional: check that the other side, at its old version, still reads the new frames.
+- After a change to `Cargo.lock`, run `scripts/licenses.py`: it writes the app's Licenses screen
+  (`ios/Aeon/Aeon/Settings/Licenses.json`) again; CI runs `scripts/licenses.py --check`. A new
+  dependency must be under a license compatible with both MIT and Apache-2.0.
+- The push relay: `cargo test -p aeon-push`. After a change to its `Dockerfile`, run
+  `docker build -f push-relay/Dockerfile .` from the repository's root.
+
+## The mod: plugin/
+
+```sh
+tsc -p plugin
+claude plugin validate plugin
+```
+
+`claude plugin validate` only reads the folder; it doesn't start a session.
+
+## Swift: ios/, mac/
+
+On a Mac:
+
+```sh
+scripts/build-ios-core.sh   # the xcframework AeonCore links (gitignored): first, and after a change to mobile/ or proto/
+cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -testLanguage en -testRegion US test
+cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+scripts/build-app.sh        # dist/Aeon.app: the daemon and the menu bar app
+```
+
+- The core is tested on the simulator only: the xcframework has no macOS slice, and `swift test`
+  won't build. The package has two libraries (`AeonCore`, and `AeonPush` for the notification
+  service extension), so its tests are in the shared `AeonCore-Package` scheme. They expect the
+  English texts whatever language the simulator speaks: hence `-testLanguage en`.
+- By name alone `xcodebuild` looks for the device on the newest iOS in Xcode, which may have no
+  iPhone 17 Pro (iOS 27 has its own models): then add the version, `name=iPhone 17 Pro,OS=26.5`.
+- The build has no warnings in the files you touched.
+- Every new text has its Russian (the `style` skill says where), or the Translations step fails.
+- A new ForeskoChatSDK call in the app has its twin in the open chat
+  (`ios/AeonChat/Sources/AeonChat/Open`), or the open build fails. Without access to the SDK you
+  build the open chat, which is the default.
+- A new feature is checked in the simulator (iPhone 17 Pro) on real data, and temporary demo flags
+  are removed afterwards. The app there is connected to a real Mac: don't press Stop or write into
+  other people's sessions.
+
+Without a Mac (an agent on the Linux server), Swift is checked by the `iOS` workflow
+(`.github/workflows/ios.yml`) on the owner's Mac. It runs by itself on a push to `main` that
+touches iOS, the core, the protocol, `Cargo.lock` or the menu bar app. For a branch, start it by
+hand:
+
+```sh
+gh workflow run iOS --ref <branch>
+gh run watch <id>
+gh run view <id> --log-failed
+```
+
+Its steps:
+
+- the Rust core for iOS;
+- Licenses: `Licenses.json` against `Cargo.lock`;
+- AeonCore tests;
+- Signing settings: the owner's signing is untouched (AGENTS.md, "What not to do");
+- App (official chat) and App (open chat): each checks which chat went into the build;
+- Translations: `scripts/check-translations.py` over the strings the compiler extracted in both
+  builds;
+- the menu bar app.
+
+Pull requests don't start it: the runner is the owner's Mac.
+
+## Docs
+
+After a change to README, AGENTS or a skill, check that the paths, commands and names it gives
+still exist. `git grep` the ones you renamed or removed.

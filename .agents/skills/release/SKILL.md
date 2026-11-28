@@ -1,0 +1,98 @@
+---
+name: release
+description: Always use this skill before installing a build on the owner's Mac or Linux server, updating the push relay, or starting a TestFlight build in the Aeon repository
+---
+
+# Getting a change to the working installation
+
+Each step here is the owner's call: an agent takes one only when asked, and then says which step
+comes next.
+
+## Order
+
+The protocol's new fields are optional, so the phone, the daemons and the push relay can usually
+be updated in any order. Two cases need an order:
+
+- An app build with the push relay's host pushes only through daemons that know the relay.
+  `aeond` on every Mac and server is updated before such a build is installed, or the phone asks
+  for the update.
+- If the relay starts sending a placeholder key (`push.decision`, `push.finished`, `push.test`)
+  the installed app's catalog doesn't have, the app build with that key goes first, then the
+  relay.
+
+Find any other dependency like these in the diff since the last release, and say it before
+starting.
+
+## The Mac: Aeon.app and aeond
+
+- `scripts/build-app.sh` builds only `dist/Aeon.app`. The copy that runs is
+  `/Applications/Aeon.app`, and the daemon `aeond serve --exit-with-stdin` is its child process. A
+  change to the daemon takes effect once the copy from `dist` is in `/Applications` and the app is
+  restarted.
+- Before the restart, check that the daemon has no `claude` children (`pgrep -l -P <aeond pid>`):
+  runs started from the phone would be cut off.
+- `osascript -e 'quit app "Aeon"'` doesn't close the app. `kill -TERM` of the `AeonMenu` process
+  does, and the daemon goes with it. Then run `open /Applications/Aeon.app`. The new daemon's start
+  time in `ps` shows that it runs.
+
+## The mod
+
+- It is installed from the folder marketplace at the repository's root and read straight from
+  `plugin/`: there is nothing to build or install. A change takes effect in sessions started after
+  it, or after `/reload-plugins`.
+- A session that has loaded the plugin-authoring skill even once also loads
+  `~/.claude/dev-mods/<session id>/`. A mod of the same name there overrides the installed one, in
+  that session only.
+- The daemon's log shows which mod talks to it: "desktop session opened … compacts=false" is a mod
+  older than 0.2.0.
+
+## The Linux server
+
+- `scripts/install-linux.sh` runs on the server, in the repository's copy there. It builds under
+  `nice`, as the server does other work too, puts the binaries in `/usr/local/bin` and restarts the
+  systemd service `aeond`. To update, bring the copy up to date and run the script again.
+- An agent may itself be running under that `aeond`: a session started from the phone is its
+  child. Walk up the process tree (`ps -o ppid= -p <pid>`) before a restart. From inside such a
+  session, leave the restart to the owner.
+
+## The push relay
+
+- The owner's relay is `https://push.aeon.annexflow.tech`; its host is `AEON_PUSH_RELAY_HOST` in
+  `ios/Aeon/Signing.xcconfig`. It runs on the Linux server in Docker:
+  - the service is `/opt/aeon-push/compose.yaml`;
+  - the image is built from the repository's copy in `/home/aeon` (`push-relay/Dockerfile`);
+  - its home is `/opt/aeon-push/data`: the APNs key (a copy of `aeond`'s from
+    `/root/.config/aeond`) and `handle.key`.
+- A new `handle.key` voids every handle: never remove or replace it.
+- Caddy serves the relay outside: the `caddy` container and `/opt/caddy/Caddyfile`. The relay is a
+  site of its own with a certificate of its own, because the `*.annexflow.tech` wildcard doesn't
+  reach a second level. Caddy sets `X-Real-IP` itself.
+- To update: `git pull` in `/home/aeon`, then `docker compose up -d --build` in `/opt/aeon-push`.
+  `docker compose logs` there shows the start.
+- The APNs key is the owner's secret: don't read it, don't copy it anywhere else, and don't put it
+  in the repository.
+
+## TestFlight
+
+- `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build
+  (`AEON_CHAT_SDK=1`) on the owner's Mac and uploads it to App Store Connect. Start it only when
+  the owner asks for a TestFlight build in so many words.
+- Before it, the `iOS` workflow is green on the same commit.
+- Signing and the upload go through the App Store Connect API key in the secrets `ASC_KEY_ID`,
+  `ASC_ISSUER_ID` and `ASC_KEY`. The key has the Admin role: App Manager isn't let near cloud
+  distribution certificates, and without them there is no App Store profile.
+- The build number is the time: `YYYYMMDD.HHMM` in UTC.
+- The runner doesn't clean its folder between runs, so the workflow removes
+  `Signing.local.xcconfig` before archiving. It also checks that ForeskoChatSDK went into the
+  build.
+
+## The Mac runner
+
+- `scripts/setup-mac-runner.sh` installs the GitHub Actions runner on the owner's Mac as a login
+  agent (LaunchAgent, label `aeon-ios`).
+- The runner needs the login keychain, for the git password of the private ForeskoChatSDK and for
+  signing. So the script takes `SessionCreate` off the plist the runner installs itself.
+- Xcode on that Mac keeps DerivedData, the compilation cache and archives on an external disk
+  (`/Volumes/LVM/Xcode`) that the login agent can't write to. The workflows give `xcodebuild`
+  places of their own: `-derivedDataPath`, `-IDECustomCompilationCacheLocation=…` and
+  `-archivePath`.

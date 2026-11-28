@@ -17,5 +17,10 @@ node_modules/
 # A build of your own: its signing (see ios/Aeon/Signing.local.example.xcconfig)
 /ios/Aeon/Signing.local.xcconfig
 
+# What Claude Code writes into the project's .claude, a link to .agents: one's own permissions,
+# worktrees
+/.agents/settings.local.json
+/.agents/worktrees/
+
 # The push relay's home when run from push-relay/compose.yaml: the APNs key and the relay's own
 /push-relay/data/
