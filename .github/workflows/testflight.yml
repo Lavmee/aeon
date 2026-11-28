@@ -53,6 +53,9 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
             CURRENT_PROJECT_VERSION="$BUILD" archive
+          # Declared in the project, so that no build waits in TestFlight for the export question.
+          plist="$ARCHIVE/Products/Applications/Aeon.app/Info.plist"
+          echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"
 
       - name: Upload to TestFlight
         run: |

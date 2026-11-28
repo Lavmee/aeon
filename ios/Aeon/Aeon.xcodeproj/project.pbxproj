@@ -201,6 +201,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы отсканировать QR-код подключения с Mac и снять фото для Claude.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon соединяется с вашим Mac напрямую, когда он в той же сети.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -234,6 +235,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы отсканировать QR-код подключения с Mac и снять фото для Claude.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon соединяется с вашим Mac напрямую, когда он в той же сети.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
