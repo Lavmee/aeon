@@ -5,7 +5,10 @@ let package = Package(
     name: "AeonCore",
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
-        .library(name: "AeonCore", targets: ["AeonCore"])
+        .library(name: "AeonCore", targets: ["AeonCore"]),
+        // What the notification service extension needs, without the Rust core: it opens pushes
+        // that came through the push relay, in the little memory iOS gives an extension.
+        .library(name: "AeonPush", targets: ["AeonPush"]),
     ],
     targets: [
         // Rust core built by scripts/build-ios-core.sh.
@@ -26,6 +29,7 @@ let package = Package(
         ),
         // Protocol types and a Swift-friendly API over the Rust client.
         .target(name: "AeonCore", dependencies: ["AeonFFI"], path: "Sources/AeonCore"),
-        .testTarget(name: "AeonCoreTests", dependencies: ["AeonCore"], path: "Tests/AeonCoreTests"),
+        .target(name: "AeonPush", path: "Sources/AeonPush"),
+        .testTarget(name: "AeonCoreTests", dependencies: ["AeonCore", "AeonPush"], path: "Tests/AeonCoreTests"),
     ]
 )

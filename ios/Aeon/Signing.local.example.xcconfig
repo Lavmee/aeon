@@ -3,8 +3,12 @@
 
 // Your team's id: Xcode › Settings › Accounts, or developer.apple.com › Membership.
 DEVELOPMENT_TEAM = YOURTEAMID
-// Any bundle id of yours; the app's Keychain, pairings and pushes are its own.
-PRODUCT_BUNDLE_IDENTIFIER = com.example.aeon
+// Any bundle id of yours; the app's Keychain, pairings and pushes are its own. The notification
+// service extension's follows it.
+AEON_BUNDLE_ID = com.example.aeon
+// The author's push relay pushes only to the author's app: leave this empty, and each Mac pushes
+// with your APNs key, or put the host of a relay of your own.
+AEON_PUSH_RELAY_HOST =
 
 // A free Apple account (Personal Team) can't sign an app that takes push notifications: sign it
 // without them. With a paid membership leave this out, and the Mac pushes with your APNs key.

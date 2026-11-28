@@ -9,6 +9,14 @@
 	     team's key. -->
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
+	<!-- The push relay this build registers with (AEON_PUSH_RELAY_HOST in Signing.xcconfig); empty,
+	     and each Mac pushes with its own APNs key. -->
+	<key>AeonPushRelayHost</key>
+	<string>$(AEON_PUSH_RELAY_HOST)</string>
+	<!-- The keychain group with the keys that open pushes from the relay, shared with the
+	     notification service extension. -->
+	<key>AeonPushKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(AEON_BUNDLE_ID).push</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

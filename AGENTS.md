@@ -16,6 +16,7 @@
 | `push-relay/` | `aeon-push`: сервер пушей для приложения из App Store | Rust |
 | `ios/AeonCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
 | `ios/Aeon/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
+| `ios/Aeon/Notifications/` | расширение уведомлений: открывает пуши сервера пушей | Swift |
 | `mac/` | Aeon — приложение в строке меню, запускает демон | Swift |
 | `plugin/` | мод `aeon` для Claude Code: сессии, открытые на Mac | TypeScript |
 | `scripts/` | сборка ядра для iOS и приложения для Mac, заглушка Claude | bash, Python |
@@ -79,12 +80,15 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
 
 ## Чего не делать
 
-- Не меняйте `DEVELOPMENT_TEAM`, `PRODUCT_BUNDLE_IDENTIFIER` и `CODE_SIGN_ENTITLEMENTS` в
-  `ios/Aeon/Signing.xcconfig` и не возвращайте их в `project.pbxproj` (настройки цели перекрыли бы
-  xcconfig): это подпись владельца, а bundle id — ещё и сопряжения, кэш и пуши на телефоне. Своя
-  подпись — в `Signing.local.xcconfig` (в `.gitignore`, образец — `Signing.local.example.xcconfig`).
-  Шаг «Signing settings» в workflow iOS проверяет и то и другое; раннер не чистит папку между
-  запусками, поэтому TestFlight перед архивом удаляет `Signing.local.xcconfig`.
+- Не меняйте `DEVELOPMENT_TEAM`, `AEON_BUNDLE_ID`, `PRODUCT_BUNDLE_IDENTIFIER` и
+  `CODE_SIGN_ENTITLEMENTS` в `ios/Aeon/Signing.xcconfig` и не возвращайте их в настройки цели
+  приложения в `project.pbxproj` (они перекрыли бы xcconfig): это подпись владельца, а bundle id —
+  ещё и сопряжения, кэш и пуши на телефоне. Расширение уведомлений берёт bundle id
+  `$(AEON_BUNDLE_ID).notifications` и свои права в настройках своей цели, версию оба берут из
+  настроек проекта: у расширения она должна быть та же, что у приложения. Своя подпись — в
+  `Signing.local.xcconfig` (в `.gitignore`, образец — `Signing.local.example.xcconfig`). Шаг
+  «Signing settings» в workflow iOS проверяет и то и другое для обеих целей; раннер не чистит
+  папку между запусками, поэтому TestFlight перед архивом удаляет `Signing.local.xcconfig`.
 - Не запускайте настоящий Claude ради проверки: это тратит лимиты владельца и пишет в его
   сессии. Для протокола и демона есть `scripts/fake-claude.py`.
 - Не нажимайте «Стоп» и не пишите в чужие сессии в симуляторе: приложение там подключено к
@@ -268,10 +272,22 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
   проверяет подпись по id Mac из ручки, сам пишет текст-заглушку по `kind` и ставит
   `mutable-content` — настоящий текст открывает расширение уведомлений на телефоне. Тестовый
   вектор шифрования — `seals_as_cryptokit_opens` в `daemon/src/push.rs`, телефон должен
-  открывать его же. На 410 от сервера Mac забывает адрес (`Store::forget_push`), как на «нет
-  такого токена» от APNs. Телефонная часть (регистрация, отзыв при разрыве пары, расширение
-  уведомлений) ещё не сделана. Старый демон адрес без `token` не примет: телефон должен
-  объяснить это, а не молчать.
+  открывать его же (`PushRelayTests` в `AeonCore`). На 410 от сервера Mac забывает адрес
+  (`Store::forget_push`), как на «нет такого токена» от APNs.
+- Телефон идёт через сервер пушей, только если в сборке есть его адрес: `AEON_PUSH_RELAY_HOST` в
+  `Signing.xcconfig` (хост без `https://`: `//` в xcconfig — комментарий) → `AeonPushRelayHost` в
+  `Info.plist` → `PushNotifications.relay`; без адреса всё как раньше, токен каждому Mac.
+  Ручки (`PushRelayClient` в `AeonCore`) хранятся в `UserDefaults` (`push.relayHandles`) с токеном
+  и временем и берутся заново для Mac без ручки, при новом токене и раз в сутки; `forget(hostId:)`
+  в `AppModel` и выключение уведомлений их отзывают, а «Прислать пробное», получив «is gone»,
+  берёт новые сразу (`renew`). Ключи для Mac — `PushKeys` в библиотеке `AeonPush` (пакет `AeonCore`,
+  без Rust-ядра: её берёт и расширение) в группе Keychain `TEAMID.<AEON_BUNDLE_ID>.push`, общей с
+  расширением (`keychain-access-groups` в обоих entitlements). У приложения в списке групп первой
+  стоит своя: первая группа — куда пишутся новые записи, и `Keychain.swift` пишет туда же, где всегда.
+  Расширение (`ios/Aeon/Notifications`, цель `Notifications`) подставляет открытые слова, тред и
+  `session` в `userInfo`, чтобы нажатие открыло сессию; чего не открыло — показывает как прислал
+  сервер. Старый демон адрес без `token` не разберёт и закроет поток: телефон тогда пишет «Обновите
+  Aeon на Mac» (`expectDone` в `RemoteHost`).
 - Slash-команды для меню в поле ввода перечисляет сам Claude Code: мод шлёт `$.command.list()`
   (`/v1/commands`) при старте сессии и после хода, если список изменился, а запуски демона —
   ответом на `initialize` и `commands_changed`. Демон хранит последний список каждой папки в
@@ -329,8 +345,8 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
 - Чат лежит в шторке (`Sessions/SessionDrawer.swift`): слева выезжает список сессий, справа —
   панель открытой сессии (`Session/SessionPanel.swift`). Обе стороны — одно состояние
   `DrawerState` и один жест.
-- Новые `.swift` файлы попадают в проект сами (synchronized groups), `project.pbxproj` трогать
-  не нужно.
+- Новые `.swift` файлы попадают в проект сами (synchronized groups, у приложения — `Aeon/`, у
+  расширения — `Notifications/`), `project.pbxproj` трогать не нужно.
 
 ## Стиль
 

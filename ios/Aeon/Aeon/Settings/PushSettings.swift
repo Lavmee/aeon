@@ -71,15 +71,32 @@ struct PushSettingsSection: View {
             try await remote.testPush()
             testResult = "Отправлено с «\(model.host?.name ?? "Mac")» — придёт через пару секунд."
         } catch {
-            testResult = reason(error.localizedDescription)
+            let message = error.localizedDescription
+            // The relay no longer takes the handle the Mac had (revoked, or its key changed): the
+            // Macs get new ones at once, rather than the next day.
+            if PushNotifications.relay != nil, message.contains("is gone") {
+                await push.renew()
+                testResult = "Адрес для уведомлений обновлён — попробуйте ещё раз."
+            } else {
+                testResult = reason(message)
+            }
         }
     }
 
     private var footer: String {
         guard let host = model.host, !host.isMac else {
-            return "Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. Mac отправляет их через Apple своим ключом APNs."
+            return "Приходят, когда на Mac пару минут никто не работает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда: на Mac их не видно. Пока сессия открыта на телефоне, пушей о ней нет. \(delivery("Mac"))"
         }
-        return "Приходят, когда в терминалах \(host.word) пару минут никто не печатает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда. Пока сессия открыта на телефоне, пушей о ней нет. \(host.word) отправляет их через Apple своим ключом APNs."
+        return "Приходят, когда в терминалах \(host.word) пару минут никто не печатает, а Claude просит разрешения, задаёт вопрос, ждёт утверждения плана или закончил. О конце сессий, начатых с телефона, — всегда. Пока сессия открыта на телефоне, пушей о ней нет. \(delivery(host.word))"
+    }
+
+    /// How the pushes get here: through the push relay, sealed for this phone, or straight from the
+    /// machine with its own key.
+    private func delivery(_ machine: String) -> String {
+        if PushNotifications.relay != nil {
+            return "\(machine) отправляет их через сервер уведомлений Aeon, а текст шифрует для этого iPhone: сервер его не видит."
+        }
+        return "\(machine) отправляет их через Apple своим ключом APNs."
     }
 
     /// The Mac's or the server's reason, in the app's words where it is known.
@@ -90,6 +107,8 @@ struct PushSettingsSection: View {
             return "На \(word) нет ключа APNs: положите AuthKey_….p8 в \(home)."
         }
         if message.contains("push token") { return "\(word) ещё не получил адрес этого iPhone. Подождите пару секунд и попробуйте снова." }
+        if message.contains("reaching the push relay") { return "\(word) не достучался до сервера уведомлений." }
+        if message.contains("push relay answered 429") { return "Слишком много уведомлений подряд — попробуйте через минуту." }
         return "Не отправлено: \(message)"
     }
 }

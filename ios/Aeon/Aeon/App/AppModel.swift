@@ -180,10 +180,12 @@ final class AppModel {
         }
     }
 
-    /// Forgets a Mac, what the phone kept of it, and its sessions' models.
+    /// Forgets a Mac, what the phone kept of it, and its sessions' models; a push relay stops
+    /// taking its pushes for this phone.
     func forget(hostId: String) {
         hosts.removeAll { $0.id == hostId }
         saveHosts()
+        PushNotifications.shared.forgot(hostId: hostId)
         for key in sessionModels.keys where key.hasPrefix(hostId + "|") {
             sessionModels[key] = nil
         }

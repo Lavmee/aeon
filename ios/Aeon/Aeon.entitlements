@@ -6,5 +6,13 @@
 	     are signed for production instead. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<!-- First the app's own group, where its keychain items (this phone's key, the paired Macs)
+		     have always been: the first group listed is where new ones go. -->
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<!-- Shared with the notification service extension: the keys that open pushes from the relay. -->
+		<string>$(AppIdentifierPrefix)$(AEON_BUNDLE_ID).push</string>
+	</array>
 </dict>
 </plist>

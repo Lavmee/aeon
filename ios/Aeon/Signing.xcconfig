@@ -4,7 +4,15 @@
 // To build the app for yourself, copy Signing.local.example.xcconfig to Signing.local.xcconfig
 // (git ignores it) and put your own team and bundle id there: it overrides these.
 DEVELOPMENT_TEAM = 3LDR4J8L74
-PRODUCT_BUNDLE_IDENTIFIER = tech.annexflow.aeon
+// The app's bundle id. Its notification service extension's is this with `.notifications`, and
+// the keychain group the two share this with `.push`.
+AEON_BUNDLE_ID = tech.annexflow.aeon
+PRODUCT_BUNDLE_IDENTIFIER = $(AEON_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS = Aeon.entitlements
+// The push relay (aeon-push) the app registers with, as a host: `push.example.com`, no https://
+// (an xcconfig takes // for a comment). The Macs then push through it with no APNs key of their
+// own. Empty: each Mac pushes with the key put on it. The relay pushes only to its own team's app,
+// so a build of your own needs yours, or none.
+AEON_PUSH_RELAY_HOST =
 
 #include? "Signing.local.xcconfig"

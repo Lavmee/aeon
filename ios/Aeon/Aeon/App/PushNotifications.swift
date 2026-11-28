@@ -1,12 +1,17 @@
 import AeonCore
+import AeonPush
 import SwiftUI
 import UIKit
 import UserNotifications
 
 /// Push notifications from the Macs: a session that waits for a decision (a permission, Claude's
 /// question, a plan) while nobody uses the Mac, and, unless turned off, a turn Claude finished that
-/// nobody saw. The phone asks iOS for them and for its token, and gives every paired Mac the token;
-/// each Mac sends its pushes to Apple itself. A push opens its session.
+/// nobody saw. The phone asks iOS for them and for its token. A push opens its session.
+///
+/// A build with a push relay (`relay`) registers the token there, one handle per Mac, and gives
+/// each Mac only its handle and a key of its own: the Mac pushes through the relay with words sealed
+/// by that key, which the notification service extension opens. A build without one gives every
+/// Mac the token, and each Mac sends its pushes to Apple itself with its own APNs key.
 @MainActor @Observable
 final class PushNotifications {
     static let shared = PushNotifications()
@@ -28,6 +33,32 @@ final class PushNotifications {
     @ObservationIgnored private var token: String?
     private static let onKey = "push.on"
     private static let finishedKey = "push.finished"
+    private static let handlesKey = "push.relayHandles"
+
+    /// The push relay this build registers with (`AEON_PUSH_RELAY_HOST` in `Signing.xcconfig`).
+    static let relay = (Bundle.main.object(forInfoDictionaryKey: "AeonPushRelayHost") as? String).flatMap(PushRelayClient.init(host:))
+    /// The keys the Macs seal the relay's pushes with, in the keychain group the extension shares.
+    private static let keys = (Bundle.main.object(forInfoDictionaryKey: "AeonPushKeychainGroup") as? String).map(PushKeys.init(group:))
+    /// A handle is made again after this long, so that one the relay stopped taking (revoked, or
+    /// its key changed) is replaced the next day the app opens; the relay keeps one 180 days.
+    private static let handleLife: TimeInterval = 24 * 3600
+
+    /// The relay's handle for a Mac, with the token it was made of and when.
+    private struct RelayHandle: Codable {
+        let handle: String
+        let token: String
+        let made: Date
+    }
+
+    /// The handles, by Mac.
+    private var relayHandles: [String: RelayHandle] {
+        get {
+            UserDefaults.standard.data(forKey: Self.handlesKey).flatMap { try? JSONDecoder().decode([String: RelayHandle].self, from: $0) } ?? [:]
+        }
+        set {
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.handlesKey)
+        }
+    }
 
     /// The Macs to tell come from the app.
     func attach(_ app: AppModel) {
@@ -59,13 +90,40 @@ final class PushNotifications {
         return true
     }
 
-    /// Tells every Mac to stop.
+    /// Tells every Mac to stop. The relay takes back this phone's handles too, and the keys go:
+    /// turned on again, every Mac gets new ones.
     func turnOff() async {
         setOn(false)
         problem = nil
         for host in app?.hosts ?? [] {
             try? await app?.remote(for: host.id)?.setPush(nil)
         }
+        let handles = relayHandles
+        relayHandles = [:]
+        Self.keys?.forgetAll()
+        if let relay = Self.relay {
+            for entry in handles.values {
+                try? await relay.revoke(handle: entry.handle)
+            }
+        }
+    }
+
+    /// A Mac unpaired: the relay stops taking its handle for this phone, and the Mac's key goes, so
+    /// that it can push here no more even if it kept them.
+    func forgot(hostId: String) {
+        var handles = relayHandles
+        let entry = handles.removeValue(forKey: hostId)
+        relayHandles = handles
+        Self.keys?.forget(host: hostId)
+        if let relay = Self.relay, let entry {
+            Task { try? await relay.revoke(handle: entry.handle) }
+        }
+    }
+
+    /// The relay's handles made anew and given to every Mac: a Mac said the one it had is gone.
+    func renew() async {
+        relayHandles = [:]
+        await tellMacs()
     }
 
     /// The Macs hear it at once: they decide which pushes go.
@@ -91,12 +149,56 @@ final class PushNotifications {
     }
 
     private func tellMacs(only hostId: String? = nil) async {
-        guard isOn, let token, let target = Self.target(token: token, finished: isFinishedOn), let app else { return }
-        for host in app.hosts where hostId == nil || host.id == hostId {
+        guard isOn, let token, let app else { return }
+        let hosts = app.hosts.filter { hostId == nil || $0.id == hostId }
+        if let relay = Self.relay {
+            await tellThroughRelay(relay, token: token, hosts: hosts, app: app)
+            return
+        }
+        guard let target = Self.target(token: token, finished: isFinishedOn) else { return }
+        for host in hosts {
             do {
                 try await app.remote(for: host.id)?.setPush(target)
             } catch {
                 // A Mac away now hears it the next time the app starts.
+                problem = "«\(host.name)» не получил адрес для уведомлений: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Each Mac gets the relay's handle for it and its own key. Handles are registered for the Macs
+    /// that have none, or one of another token, or one a day old; the rest are given again as kept.
+    private func tellThroughRelay(_ relay: PushRelayClient, token: String, hosts: [PairedHost], app: AppModel) async {
+        guard let keys = Self.keys else { return }
+        var handles = relayHandles
+        let stale = hosts.filter { host in
+            guard let entry = handles[host.id] else { return true }
+            return entry.token != token || -entry.made.timeIntervalSinceNow > Self.handleLife
+        }
+        if !stale.isEmpty {
+            do {
+                let made = try await relay.register(token: token, sandbox: Self.isSandbox, hosts: stale.map(\.id))
+                for host in stale {
+                    if let handle = made[host.id.lowercased()] {
+                        handles[host.id] = RelayHandle(handle: handle, token: token, made: .now)
+                    }
+                }
+                relayHandles = handles
+            } catch {
+                // Handles kept from before still work: the Macs with one keep it.
+                problem = "Сервер уведомлений не ответил: \(error.localizedDescription)"
+            }
+        }
+        for host in hosts {
+            guard let entry = handles[host.id], entry.token == token else { continue }
+            guard let key = keys.makeKey(for: host.id) else {
+                problem = "Ключ для уведомлений не сохранился в Keychain"
+                return
+            }
+            let target = PushTarget(relay: PushRelay(url: relay.url.absoluteString, handle: entry.handle, key: key.base64EncodedString()), finished: isFinishedOn)
+            do {
+                try await app.remote(for: host.id)?.setPush(target)
+            } catch {
                 problem = "«\(host.name)» не получил адрес для уведомлений: \(error.localizedDescription)"
             }
         }

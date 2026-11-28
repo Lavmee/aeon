@@ -66,9 +66,10 @@ jobs:
           xcodebuild -quiet -scheme AeonCore -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
           -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" test
 
-      # Signing comes from Signing.xcconfig (the owner's team, bundle id and push entitlement, as the
-      # TestFlight archive takes them), and a Signing.local.xcconfig of one's own overrides it. The
-      # simulator build below signs nothing, so this is where both are seen to hold.
+      # Signing comes from Signing.xcconfig (the owner's team, bundle ids and entitlements, as the
+      # TestFlight archive takes them), and a Signing.local.xcconfig of one's own overrides it, for
+      # the app and its notification service extension alike. The simulator build below signs
+      # nothing, so this is where both are seen to hold.
       - name: Signing settings
         working-directory: ios/Aeon
         run: |
@@ -76,23 +77,36 @@ jobs:
             xcodebuild -project Aeon.xcodeproj -scheme Aeon -configuration Release -derivedDataPath "$DERIVED/app" \
               -showBuildSettings 2>/dev/null > "$RUNNER_TEMP/settings.txt"
           }
-          value() { sed -nE "s/^ *$1 = ?(.*)$/\1/p" "$RUNNER_TEMP/settings.txt" | head -1; }
+          # A target's setting: the scheme shows the app and the extension, each in a block of its own.
+          value() {
+            awk -v target="$1" -v key="$2" '
+              /^Build settings for action / { current = $NF; sub(/:$/, "", current); next }
+              current == target && $1 == key { sub(/^ *[^=]*= ?/, ""); print; exit }
+            ' "$RUNNER_TEMP/settings.txt"
+          }
           expect() {
-            [ "$(value "$1")" = "$2" ] || { echo "::error::$3: $1 is '$(value "$1")', not '$2'"; exit 1; }
+            [ "$(value "$1" "$2")" = "$3" ] || { echo "::error::$4: $1 $2 is '$(value "$1" "$2")', not '$3'"; exit 1; }
           }
           settings
-          expect DEVELOPMENT_TEAM 3LDR4J8L74 owner
-          expect PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon owner
-          expect CODE_SIGN_ENTITLEMENTS Aeon.entitlements owner
+          expect Aeon DEVELOPMENT_TEAM 3LDR4J8L74 owner
+          expect Aeon PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon owner
+          expect Aeon CODE_SIGN_ENTITLEMENTS Aeon.entitlements owner
+          expect Notifications DEVELOPMENT_TEAM 3LDR4J8L74 owner
+          expect Notifications PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon.notifications owner
+          expect Notifications CODE_SIGN_ENTITLEMENTS Notifications.entitlements owner
+          # One version for both: App Store Connect refuses an extension whose differs from its app's.
+          [ "$(value Aeon MARKETING_VERSION)" = "$(value Notifications MARKETING_VERSION)" ] || { echo "::error::the app and its extension have different versions"; exit 1; }
           # The runner keeps its checkout between runs, and TestFlight archives from it: the copy goes
           # whatever happens.
           trap 'rm -f Signing.local.xcconfig' EXIT
-          printf '%s\n' 'DEVELOPMENT_TEAM = ABCDE12345' 'PRODUCT_BUNDLE_IDENTIFIER = com.example.aeon' 'CODE_SIGN_ENTITLEMENTS =' > Signing.local.xcconfig
+          printf '%s\n' 'DEVELOPMENT_TEAM = ABCDE12345' 'AEON_BUNDLE_ID = com.example.aeon' 'CODE_SIGN_ENTITLEMENTS =' > Signing.local.xcconfig
           settings
-          expect DEVELOPMENT_TEAM ABCDE12345 local
-          expect PRODUCT_BUNDLE_IDENTIFIER com.example.aeon local
-          expect CODE_SIGN_ENTITLEMENTS '' local
-          echo "Signing.xcconfig and its local override both hold"
+          expect Aeon DEVELOPMENT_TEAM ABCDE12345 local
+          expect Aeon PRODUCT_BUNDLE_IDENTIFIER com.example.aeon local
+          expect Aeon CODE_SIGN_ENTITLEMENTS '' local
+          expect Notifications DEVELOPMENT_TEAM ABCDE12345 local
+          expect Notifications PRODUCT_BUNDLE_IDENTIFIER com.example.aeon.notifications local
+          echo "Signing.xcconfig and its local override both hold, for the app and its extension"
 
       - name: App
         working-directory: ios/Aeon
