@@ -1,0 +1,28 @@
+# aeon-push with Docker Compose: `docker compose up -d --build` in this folder, or a copy of this
+# file elsewhere with `context` pointing at the repository.
+#   data/ — the relay's home, owned by uid 10001: the APNs key AuthKey_<key id>.p8, which you put
+#           there, and handle.key and revoked.json, which the relay writes. Not for git.
+# A proxy with TLS in front of it on this machine (Caddy, nginx) sends it the client's address in
+# X-Real-IP; see «Сервер пушей» in README.md.
+services:
+  aeon-push:
+    build:
+      # The repository: the relay is a crate of its workspace.
+      context: ..
+      dockerfile: push-relay/Dockerfile
+    image: aeon-push:local
+    container_name: aeon-push
+    restart: unless-stopped
+    ports:
+      # Only for the proxy on this machine.
+      - "127.0.0.1:8470:8470"
+    environment:
+      AEON_PUSH_TEAM: YOUR_TEAM_ID
+      AEON_PUSH_TOPIC: your.app.bundle.id
+      # Set by the proxy; anyone could send it, so the port is reachable from this machine only.
+      AEON_PUSH_CLIENT_IP_HEADER: x-real-ip
+    volumes:
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

@@ -324,24 +324,36 @@ aeond pair                            # QR-код в терминале
 - Телефон, разорвавший пару, отзывает ручку, и все ручки этого Mac для этого телефона, сделанные
   раньше, перестают работать. Без отзыва ручка живёт 180 дней.
 
-Установка на Linux-сервер (TLS — у прокси перед ним, сам сервис слушает `127.0.0.1:8470`):
+Установка — Docker Compose (`push-relay/compose.yaml`, образ собирается из репозитория по
+`push-relay/Dockerfile`). TLS — у прокси перед ним, сам сервис слушает `127.0.0.1:8470`:
 
 ```bash
-cargo build --release -p aeon-push
-sudo install -m 755 target/release/aeon-push /usr/local/bin/
-sudo useradd --system --home-dir /var/lib/aeon-push --create-home aeon-push
-sudo install -o aeon-push -m 600 AuthKey_<key id>.p8 /var/lib/aeon-push/
-# в push-relay/aeon-push.service — команда и bundle id приложения
-sudo cp push-relay/aeon-push.service /etc/systemd/system/
-sudo systemctl enable --now aeon-push
+cd push-relay
+# в compose.yaml — команда (AEON_PUSH_TEAM) и bundle id приложения (AEON_PUSH_TOPIC)
+mkdir -p data && sudo install -o 10001 -g 10001 -m 600 /path/to/AuthKey_<key id>.p8 data/
+sudo chown 10001:10001 data && sudo chmod 700 data
+docker compose up -d --build
+curl http://127.0.0.1:8470/health   # {}
 ```
 
-Перед сервисом — прокси с TLS, например Caddy: `push.example.com { reverse_proxy 127.0.0.1:8470 }`.
-`AEON_PUSH_CLIENT_IP_HEADER` нужен, только когда перед сервисом стоит прокси, который ставит этот
-заголовок: иначе лимиты по адресу увидят один адрес прокси. Ключ APNs лучше завести отдельный,
-только для этого сервера, и, если кабинет Apple позволяет, ограничить его одним bundle id. В
-`/var/lib/aeon-push` сервис сам создаёт `handle.key`: новый ключ обнуляет все ручки, и телефоны
-регистрируются заново. Там же лежит `revoked.json` с отзывами, в нём только хэши.
+`data/` — дом сервиса, в git не попадает: ключ APNs, `handle.key`, который сервис создаёт сам
+(новый ключ обнуляет все ручки, и телефоны регистрируются заново), и `revoked.json` с отзывами, в
+нём только хэши. Контейнер работает не от root, с файловой системой только для чтения, кроме `data/`.
+
+Перед сервисом — прокси с TLS, который ставит адрес клиента в `X-Real-IP`, например Caddy:
+
+```
+push.example.com {
+	reverse_proxy 127.0.0.1:8470 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+```
+
+Без этого заголовка лимиты по адресу увидят один адрес прокси; прислать его в обход прокси нельзя,
+потому что порт открыт только на `127.0.0.1`. Ключ APNs лучше завести отдельный, только для этого
+сервера, и, если кабинет Apple позволяет, ограничить его одним bundle id. Обновление — `git pull`
+и снова `docker compose up -d --build`.
 
 Приложение регистрируется в сервере, если в его сборке указан адрес: `AEON_PUSH_RELAY_HOST` в
 `ios/Aeon/Signing.xcconfig` — только хост, `push.example.com`, без `https://` (в xcconfig `//`

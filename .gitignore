@@ -16,3 +16,6 @@ node_modules/
 
 # A build of your own: its signing (see ios/Aeon/Signing.local.example.xcconfig)
 /ios/Aeon/Signing.local.xcconfig
+
+# The push relay's home when run from push-relay/compose.yaml: the APNs key and the relay's own
+/push-relay/data/

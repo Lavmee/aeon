@@ -1,0 +1,10 @@
+# The push relay's image (push-relay/Dockerfile) needs only the Rust workspace.
+target
+dist
+ios
+mac
+plugin
+.git
+**/data
+# A key never goes into an image's context.
+*.p8
