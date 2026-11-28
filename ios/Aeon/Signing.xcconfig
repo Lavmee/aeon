@@ -9,10 +9,11 @@ DEVELOPMENT_TEAM = 3LDR4J8L74
 AEON_BUNDLE_ID = tech.annexflow.aeon
 PRODUCT_BUNDLE_IDENTIFIER = $(AEON_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS = Aeon.entitlements
-// The push relay (aeon-push) the app registers with, as a host: `push.example.com`, no https://
-// (an xcconfig takes // for a comment). The Macs then push through it with no APNs key of their
-// own. Empty: each Mac pushes with the key put on it. The relay pushes only to its own team's app,
-// so a build of your own needs yours, or none.
-AEON_PUSH_RELAY_HOST =
+// The push relay (aeon-push) the app registers with, as a host, no https:// (an xcconfig takes //
+// for a comment). The Macs then push through it with no APNs key of their own; a Mac's aeond must
+// know relays (66a6d8d or later), or the phone asks to update it. Empty: each Mac pushes with the
+// key put on it. The relay pushes only to its own team's app, so a build of your own needs a relay
+// of yours, or none. The owner's runs on the Linux server, /opt/aeon-push (see AGENTS.md).
+AEON_PUSH_RELAY_HOST = push.annexflow.tech
 
 #include? "Signing.local.xcconfig"
