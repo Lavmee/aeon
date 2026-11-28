@@ -24,3 +24,6 @@ node_modules/
 
 # The push relay's home when run from push-relay/compose.yaml: the APNs key and the relay's own
 /push-relay/data/
+
+# Python's caches of the scripts
+__pycache__/

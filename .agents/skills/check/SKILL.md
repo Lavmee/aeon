@@ -67,7 +67,8 @@ scripts/build-app.sh        # dist/Aeon.app: the daemon and the menu bar app
 - By name alone `xcodebuild` looks for the device on the newest iOS in Xcode, which may have no
   iPhone 17 Pro (iOS 27 has its own models): then add the version, `name=iPhone 17 Pro,OS=26.5`.
 - The build has no warnings in the files you touched.
-- Every new text has its Russian (the `style` skill says where), or the Translations step fails.
+- Every new text has all its translations (the `style` skill says which and where), or the
+  Translations step fails.
 - A new ForeskoChatSDK call in the app has its twin in the open chat
   (`ios/AeonChat/Sources/AeonChat/Open`), or the open build fails. Without access to the SDK you
   build the open chat, which is the default.

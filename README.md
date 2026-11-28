@@ -481,8 +481,9 @@ on the pull request); how it all works and what is easy to break is in
 [AGENTS.md](AGENTS.md), and what to check for each part is in
 [`.agents/skills/check`](.agents/skills/check/SKILL.md). Commit messages and pull request titles
 follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(daemon): ...`, with the
-scopes in [`.agents/skills/commit`](.agents/skills/commit/SKILL.md). Code, comments and docs are in English; the interface is in English, with
-a Russian translation. No real Claude is needed for testing: `scripts/fake-claude.py` stands in.
+scopes in [`.agents/skills/commit`](.agents/skills/commit/SKILL.md). Code, comments and docs are
+in English; the interface is in English, with translations into the 17 languages of the privacy
+policy. No real Claude is needed for testing: `scripts/fake-claude.py` stands in.
 
 Everything builds, the iOS app included: only the official build's chat is closed, and without it
 the app takes the open one (see "The app's chat").

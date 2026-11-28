@@ -41,11 +41,15 @@ description: Always use this skill before writing or editing code (Rust, Swift, 
 - A rule the daemon and the phone share changes on both sides at once: for example, the numbering
   of images in a transcript line (`daemon/src/images.rs` and `TranscriptParser`).
 
-## Texts and their Russian
+## Texts and their translations
 
 The interface speaks briefly and plainly: "Claude hasn't changed anything yet", not "No changes
-present". English is the development language of every text, and each has its Russian. A new text
-gets its Russian in the same change.
+present". English is the development language of every text, and each is translated into the
+languages of the privacy policy (`site/<language>/privacy/`): Arabic, Chinese (Simplified and
+Traditional), Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish,
+Brazilian Portuguese, Russian, Spanish, Turkish and Ukrainian. A new text gets all of them in the
+same change. The list of languages is the iOS project's `knownRegions`; the Translations step of
+the iOS workflow reads it.
 
 - The iOS app: `ios/Aeon/Aeon/Localizable.xcstrings`, and `InfoPlist.xcstrings` for Info.plist's
   texts.
@@ -54,19 +58,24 @@ gets its Russian in the same change.
     `String(localized:)`, and a helper that takes a title takes `LocalizedStringKey`.
   - A ternary inside `Text(...)` becomes `cond ? Text("a") : Text("b")`, so that each branch is a
     key.
-  - Counts are plural variations in the catalog, not words glued to a number.
-- One key, one Russian. When the same English needs two Russian words, make the keys differ:
-  "Unsend" for a waiting message beside "Cancel" everywhere else.
+  - Counts are plural variations in the catalog, not words glued to a number: each language
+    with its own forms (Arabic six, Polish, Russian and Ukrainian four, Japanese, Korean,
+    Chinese and Indonesian one).
+- One key, one translation per language. When the same English needs two different words in some
+  language, make the keys differ: "Unsend" for a waiting message beside "Cancel" everywhere else.
 - `AeonCore` and `AeonChat` have their own catalogs in `Sources/*/Resources`, used through
   `String(localized: ..., bundle: .module)`.
-- The menu bar app: `mac/Resources/ru.lproj/Localizable.strings`. SwiftPM builds it, and
-  `build-app.sh` copies the folder into the bundle.
+- The menu bar app: `mac/Resources/<language>.lproj/Localizable.strings` (and `InfoPlist.strings`),
+  with every language in `CFBundleLocalizations` in `mac/Info.plist`. SwiftPM builds them, and
+  `build-app.sh` copies the folders into the bundle.
 - The keys `push.decision`, `push.finished` and `push.test` are the push relay's placeholder words
   (its `loc-key`), used by name.
-- The daemon's push words: `Words { en, ru }` in `daemon/src/push.rs`, picked by the phone's
-  `PushTarget.language`.
-- The mod's words on the Mac's screen: `say(en, ru)` in `plugin/hooks/register.tsx`, by the
-  session's locale. What the mod says to Claude is English only.
+- The daemon's push words: `Phrase` and `Lang` in `daemon/src/push/words.rs`, picked by the
+  phone's `PushTarget.language`; a test checks that every language's phrase takes its value.
+- The mod's words on the Mac's screen: `WORDS` at the end of `plugin/hooks/register.tsx`, through
+  `say(phrase, values)`, by the session's locale. What the mod says to Claude is English only.
+- Arabic reads right to left: SwiftUI mirrors the layout by itself; a custom drawing that points
+  somewhere (an arrow, a swipe) checks `layoutDirection`.
 - Data isn't interface: the Russian words by which `PlanOutline` recognizes the parts of Claude's
   plans stay.
 

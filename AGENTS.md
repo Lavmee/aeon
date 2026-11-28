@@ -12,7 +12,7 @@ Procedures are skills in `.agents/skills/` (Claude Code finds them through the `
 - `check`: what to run for a change before saying "done", committing or opening a pull request;
 - `commit`: commit messages, in Conventional Commits;
 - `pr`: pull requests;
-- `style`: code, comments, tests, and where each text's Russian goes;
+- `style`: code, comments, tests, and where each text's translations go;
 - `prose`: README, AGENTS and the skills;
 - `release`: getting a change to the owner's Mac, the Linux server, the push relay and TestFlight.
 
@@ -85,8 +85,9 @@ new ones.
   (Settings › Licenses): `scripts/licenses.py` writes it from `Cargo.lock` and the texts the crates
   ship (a license with no text comes from `scripts/license-texts/`), and the "Licenses" step of the
   iOS workflow fails while the file lags behind `Cargo.lock`.
-- Don't add an interface text without its Russian: the `style` skill says where it goes, and the
-  iOS workflow fails without it.
+- Don't add an interface text without its translations into every language the app speaks (the
+  privacy policy's): the `style` skill says which and where, and the iOS workflow fails without
+  them.
 - Don't pass off `total_cost_usd` from `result` as a turn's price: it is the price of the whole
   session from its start at API rates (with `--resume` Claude Code continues the count from the
   `cost-state` record in the transcript). A subscription doesn't pay per turn: at the end of a turn
@@ -285,8 +286,8 @@ new ones.
   its platform in the pairing link (`os` in `pair_uri`), and the phone keeps it in
   `PairedHost.os`: no field means a Mac.
 - In the app's texts a server goes by its own name (`PairedHost.word`, "can't reach Annex"), and
-  the daemon's place in its push words is `here()` in `daemon/src/push.rs` ("on the Mac" / "on the
-  server").
+  a push that names the computer has a phrase for each (`Phrase::SignedOutMac` /
+  `Phrase::SignedOutServer` in `daemon/src/push/words.rs`).
 - "Nobody uses it" on a server is the time since the last input in its terminals (`/dev/pts`,
   `idle_time` in `daemon/src/push.rs`).
 - The mod finds the daemon's home by `$.session.info().platform`.

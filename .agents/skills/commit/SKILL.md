@@ -39,7 +39,7 @@ Only the header is required.
 | `chat` | `ios/AeonChat/` |
 | `mac` | `mac/`: the menu bar app |
 | `mod` | `plugin/` |
-| `l10n` | translations only: the String Catalogs and `ru.lproj` |
+| `l10n` | translations only: the String Catalogs and the `.lproj` folders |
 | `agents` | `.agents/` and AGENTS.md |
 
 A protocol change goes through `proto/`, AeonCore and `cli/` at once: its scope is `proto`. Leave
@@ -71,7 +71,7 @@ ASCII only: `-` or `--` for a dash, `->` for an arrow, `...` for an ellipsis, st
 ```
 fix(daemon): keep a run's permissions waiting while the phone reconnects
 feat(ios): show the context's breakdown in the session panel
-feat(l10n): translate the sync screen into Russian
-ci: fail when a text has no Russian
+feat(l10n): translate the sync screen into Korean
+ci: fail when a text lacks a language
 docs: describe the push relay's deployment
 ```

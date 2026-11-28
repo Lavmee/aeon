@@ -23,7 +23,8 @@ description: Always use this skill before writing or editing Markdown docs (READ
 
 ## How they are written
 
-- In English. The interface's Russian lives in the String Catalogs and `ru.lproj`, not in docs.
+- In English. The interface's translations live in the String Catalogs and the `.lproj` folders,
+  not in docs.
 - Plainly and briefly, in full sentences: "the phone shows the button", not "button display is
   supported". The concrete case over the general rule.
 - UI names as the English interface has them: "Model & Effort", Settings › Licenses.
