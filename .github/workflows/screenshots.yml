@@ -28,15 +28,20 @@ jobs:
         with:
           clean: false
 
+      # A new device of the kind and iOS the iOS workflow tests on (an iPhone 17 Pro that exists):
+      # the newest iOS may have other models.
       - name: Simulator
         run: |
-          runtime=$(xcrun simctl list runtimes available -j | python3 -c '
+          read -r kind runtime < <(xcrun simctl list devices available -j | python3 -c '
           import json, sys
-          runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
-          print(max(runtimes, key=lambda r: [int(n) for n in r["version"].split(".")])["identifier"] if runtimes else "")
+          phones = [(runtime, d) for runtime, devices in json.load(sys.stdin)["devices"].items()
+                    for d in devices if d["name"] == "iPhone 17 Pro"]
+          if phones:
+              runtime, device = max(phones, key=lambda p: p[0])
+              print(device["deviceTypeIdentifier"], runtime)
           ')
-          [ -n "$runtime" ] || { echo "::error::no iOS runtime on this Mac"; exit 1; }
-          id=$(xcrun simctl create "Aeon Screenshots" "iPhone 17 Pro" "$runtime")
+          [ -n "${runtime:-}" ] || { echo "::error::no iPhone 17 Pro simulator on this Mac"; exit 1; }
+          id=$(xcrun simctl create "Aeon Screenshots" "$kind" "$runtime")
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" >/dev/null
