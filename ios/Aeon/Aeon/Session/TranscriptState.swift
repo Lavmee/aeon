@@ -8,7 +8,9 @@ import Foundation
 ///
 /// The chat takes an append-only history whose messages change in place, so everything is
 /// appended in arrival order, and later news (a tool's result, a prompt's answer) rewrites a
-/// message where it is. The tool calls between two things said are one message, a `StepGroup`.
+/// message where it is. Your message, shown as you send it, alone moves: when its line comes, it
+/// goes after what came in before it. The tool calls between two things said are one message, a
+/// `StepGroup`.
 struct TranscriptState: Sendable {
     private(set) var messages: [ChatMessage] = []
     /// The message each tool call is in: its group's.
@@ -160,7 +162,9 @@ struct TranscriptState: Sendable {
                 nextStep = nil
                 if let pending = pendingOutgoing.firstIndex(where: { $0.text == text }) {
                     // Our own message reached Claude: mark it rather than show a second copy.
-                    setUserState(.delivered, at: pendingOutgoing.remove(at: pending).index)
+                    let index = pendingOutgoing.remove(at: pending).index
+                    setUserState(.delivered, at: index)
+                    settle(at: index)
                 } else {
                     let pictures = pictures.map { LinePicture(line: line, place: $0) }
                     messages.append(.custom(id: id, .outgoing, UserMessage(text: text, state: .delivered, pictures: pictures), date: date))
@@ -291,6 +295,35 @@ struct TranscriptState: Sendable {
                 replyStarted = false
             }
         }
+    }
+
+    /// Puts your message at `index`, whose line has just come, after what came in while it waited
+    /// for it: the transcript has all of that before it, as the session opened anew would show it.
+    /// That is the rest of a turn a message sent during it waited for, or what Claude Code records
+    /// as it resumes a session before taking the message. Your messages after this one, which
+    /// haven't reached Claude yet, stay after it.
+    private mutating func settle(at index: Int) {
+        let later = (index + 1)..<messages.count
+        let yours = later.filter { Self.isYoursUndelivered(messages[$0]) }
+        let earlier = later.filter { !Self.isYoursUndelivered(messages[$0]) }
+        guard !earlier.isEmpty else { return }
+        let order = Array(0..<index) + earlier + [index] + yours
+        // Where each message goes, by where it was: the calls and messages kept by place follow.
+        var moved = Array(messages.indices)
+        for (new, old) in order.enumerated() {
+            moved[old] = new
+        }
+        messages = order.map { messages[$0] }
+        toolMessageIndex = toolMessageIndex.mapValues { moved[$0] }
+        openGroupIndex = openGroupIndex.map { moved[$0] }
+        pendingOutgoing = pendingOutgoing.map { (index: moved[$0.index], text: $0.text) }
+    }
+
+    /// A message of yours the transcript doesn't have yet: one being sent, waiting, kept for when
+    /// the Mac is back, or one that didn't go.
+    private static func isYoursUndelivered(_ message: ChatMessage) -> Bool {
+        guard let user = message.custom?.value(as: UserMessage.self) else { return false }
+        return user.state != .delivered
     }
 
     /// A reply's first piece tells whether Claude thinks first; the pieces after it tell nothing.
