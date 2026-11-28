@@ -21,7 +21,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 iroh = "1"
 iroh-mdns-address-lookup = "0.6.1"
 memchr = "2"
-notify = "8"
+notify = "9"
 qrcode = "0.15.0"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 ring = "0.17"
