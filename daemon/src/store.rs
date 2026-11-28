@@ -1,8 +1,16 @@
-//! Files the daemon keeps in its home directory
-//! (`~/Library/Application Support/aeond` by default):
-//! - `secret.key`  — the endpoint's Ed25519 key; its public half is the address phones dial.
-//! - `devices.json` — paired phones, by endpoint id.
-//! - `pairing.json` — the one pending pairing token, written by `aeond pair`.
+//! The daemon's home (`aeond` in the system's config folder: `~/Library/Application Support/aeond`
+//! on a Mac, `~/.config/aeond` on Linux) and the files this module keeps there:
+//! - `secret.key`: the endpoint's Ed25519 key. Its public half is the address phones dial and the
+//!   key the push relay checks a Mac's requests against: losing it unpairs every phone.
+//! - `devices.json`: paired phones, by endpoint id, with where each takes pushes.
+//! - `pairing.json`: the one pending pairing token, written by `aeond pair`.
+//!
+//! The rest of the home belongs to the code that writes it: `daemon.lock` (one daemon per home)
+//! and `name` (the name a server goes by) in `main.rs`; `status.json` for the menu bar app in
+//! `status.rs`; the mod's `bridge.sock` in `desktop.rs`; `commands.json` in `commands.rs`;
+//! `models.json` in `models.rs`; `claude-remotes.json` in `claude_files.rs`; `uploads/` from
+//! phones in `uploads.rs`; and a developer's own APNs key, `AuthKey_<key id>.p8`, read by
+//! `push.rs`.
 
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};

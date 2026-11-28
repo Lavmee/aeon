@@ -9,7 +9,7 @@
 //! |------------------|----------------------------------------|--------------------------------|
 //! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?}` | `{commands, watched}` |
 //! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused, error?}` | `{}` |
-//! | `/v1/permission` | `{session, tool_name, input, tool_use_id}` | `{decision, message}`, held until answered |
+//! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
 //! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |

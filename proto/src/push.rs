@@ -20,8 +20,10 @@
 //!   made before for the same token and Mac stops working.
 //!
 //! Answers are JSON: `Registered` or `{}`, and `Failure` with an HTTP status otherwise: 400 a bad
-//! request, 401 a signature or a time that doesn't hold, 410 a handle or token no longer good
-//! (the Mac forgets it until the phone gives a new one), 429 too many, 502 APNs refused.
+//! request, 401 a signature or a time that doesn't hold, 404 no such path, 408 a body too slow,
+//! 410 a handle or token no longer good (the Mac forgets it until the phone gives a new one), 413
+//! a body too large, 429 too many, 500 a revocation that couldn't be saved, 502 APNs refused, 503
+//! no room for more revocations.
 
 use serde::{Deserialize, Serialize};
 
