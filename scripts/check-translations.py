@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Checks that every text of the iOS app has its Russian, after a build (the iOS workflow runs it).
+"""Checks that every text of the apps is in every language they speak, after a build (the iOS
+workflow runs it).
 
 The Swift compiler writes each file's localizable strings to a `.stringsdata` file in the build's
 DerivedData: the very keys the app looks up at run time. Each must be in the String Catalog of the
-code it comes from (the app's, AeonCore's, AeonChat's) with a Russian translation. Strings with no
-letters (a lone `%lld`, `%lld%%`) need none, and code that isn't ours (ForeskoChatSDK) has its own.
+code it comes from (the app's, AeonCore's, AeonChat's), translated into every language of the
+project's `knownRegions`. Strings with no letters (a lone `%lld`, `%lld%%`) need none, and code
+that isn't ours (ForeskoChatSDK) has its own. The menu bar app's `.lproj` folders must each have
+every key of the others.
 
     scripts/check-translations.py <DerivedData folder>...
 """
@@ -22,15 +25,40 @@ CATALOGS = {
     "ios/AeonChat/Sources/AeonChat/": "ios/AeonChat/Sources/AeonChat/Resources/Localizable.xcstrings",
 }
 SPECIFIER = re.compile(r"%(\d+\$)?(l{0,2}[diuf@]|%)")
+PROJECT = "ios/Aeon/Aeon.xcodeproj/project.pbxproj"
+MAC_RESOURCES = "mac/Resources"
 
 
-def translated(entry):
-    """Whether a catalog entry has Russian: a string, or every plural form."""
-    ru = entry.get("localizations", {}).get("ru", {})
-    if "stringUnit" in ru:
-        return bool(ru["stringUnit"].get("value", "").strip())
-    forms = ru.get("variations", {}).get("plural", {})
-    return bool(forms) and all(form.get("stringUnit", {}).get("value", "").strip() for form in forms.values())
+def languages():
+    """The languages the app speaks besides English: the project's `knownRegions`."""
+    text = open(os.path.join(ROOT, PROJECT)).read()
+    regions = re.search(r"knownRegions = \(([^)]*)\);", text).group(1)
+    names = [name.strip().strip('"') for name in regions.split(",")]
+    return sorted(name for name in names if name and name not in ("en", "Base"))
+
+
+def translated(entry, language):
+    """Whether a catalog entry has the language: a string, or plural forms with "other"."""
+    unit = entry.get("localizations", {}).get(language, {})
+    if "stringUnit" in unit:
+        return bool(unit["stringUnit"].get("value", "").strip())
+    forms = unit.get("variations", {}).get("plural", {})
+    return "other" in forms and all(form.get("stringUnit", {}).get("value", "").strip() for form in forms.values())
+
+
+def mac_gaps():
+    """Keys some of the menu bar app's `.lproj` files have and others lack."""
+    key = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*=', re.M)
+    tables = {}
+    for folder in sorted(glob.glob(os.path.join(ROOT, MAC_RESOURCES, "*.lproj"))):
+        for path in glob.glob(os.path.join(folder, "*.strings")):
+            tables.setdefault(os.path.basename(path), {})[os.path.basename(folder)] = set(key.findall(open(path).read()))
+    gaps = []
+    for table, by_language in tables.items():
+        every = set().union(*by_language.values())
+        for language, keys in by_language.items():
+            gaps += [f"{language}/{table}: {k!r}" for k in sorted(every - keys)]
+    return gaps
 
 
 def catalog_of(source):
@@ -48,6 +76,7 @@ def main(folders):
     files = [f for folder in folders for f in glob.glob(f"{folder}/**/*.stringsdata", recursive=True)]
     if not files:
         sys.exit("translations: no .stringsdata under " + " ".join(folders) + ": was the app built?")
+    wanted = languages()
     missing, checked = set(), set()
     for path in files:
         data = json.load(open(path))
@@ -67,15 +96,19 @@ def main(folders):
                     continue
                 checked.add((catalog, key))
                 entry = catalogs[catalog].get(key)
-                if entry is None or not translated(entry):
-                    where = os.path.basename(data.get("source", "?"))
-                    missing.add(f"{where}: {key!r} (not in {os.path.basename(os.path.dirname(catalog))}'s catalog)"
-                                if entry is None else f"{where}: {key!r} (no Russian)")
+                where = os.path.basename(data.get("source", "?"))
+                if entry is None:
+                    missing.add(f"{where}: {key!r} is not in {os.path.basename(os.path.dirname(catalog))}'s catalog")
+                    continue
+                lacking = [language for language in wanted if not translated(entry, language)]
+                if lacking:
+                    missing.add(f"{where}: {key!r} has no {', '.join(lacking)}")
+    missing.update(f"the menu bar app's {gap} is missing" for gap in mac_gaps())
     for line in sorted(missing):
-        print(f"::error::no Russian for {line}")
+        print(f"::error::{line}")
     if missing:
-        sys.exit(f"translations: {len(missing)} of {len(checked)} strings have no Russian")
-    print(f"translations: all {len(checked)} strings have their Russian")
+        sys.exit(f"translations: {len(missing)} problems in {len(checked)} strings and {len(wanted)} languages")
+    print(f"translations: all {len(checked)} strings are in all {len(wanted)} languages ({', '.join(wanted)})")
 
 
 if __name__ == "__main__":
