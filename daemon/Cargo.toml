@@ -35,3 +35,6 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 [dev-dependencies]
 aeon-push = { version = "0.1.0", path = "../push-relay", features = ["testing"] }
 tokio = { version = "1.54.1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true
