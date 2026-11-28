@@ -135,7 +135,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/localizations"
           rm -rf "$out"
-          xcodebuild -exportLocalizations -project Aeon.xcodeproj -localizationPath "$out" -exportLanguage ru \
+          xcodebuild -exportLocalizations -project Aeon.xcodeproj -scheme Aeon -localizationPath "$out" -exportLanguage ru \
             -derivedDataPath "$DERIVED/app" > "$RUNNER_TEMP/export.log" 2>&1 || { tail -40 "$RUNNER_TEMP/export.log"; exit 1; }
           python3 ../../scripts/check-translations.py "$out"
 
