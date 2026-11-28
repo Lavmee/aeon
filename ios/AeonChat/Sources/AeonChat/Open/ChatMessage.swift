@@ -19,11 +19,12 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public let id: String
     public var direction: Direction
     public var text: String
-    public var date: Date
+    /// When it was said, where that is known: a transcript line may not say.
+    public var date: Date?
     public var status: Status
     public var custom: ChatCustomContent?
 
-    public init(id: String = UUID().uuidString, _ direction: Direction, _ text: String, date: Date = .now, status: Status = .sent) {
+    public init(id: String = UUID().uuidString, _ direction: Direction, _ text: String, date: Date? = nil, status: Status = .sent) {
         self.id = id
         self.direction = direction
         self.text = text
@@ -32,7 +33,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     }
 
     /// A row the app draws itself, with this value.
-    public static func custom(id: String = UUID().uuidString, _ direction: Direction, _ value: some Hashable, date: Date = .now) -> ChatMessage {
+    public static func custom(id: String = UUID().uuidString, _ direction: Direction, _ value: some Hashable, date: Date? = nil) -> ChatMessage {
         var message = ChatMessage(id: id, direction, "", date: date)
         message.custom = ChatCustomContent(value)
         return message
