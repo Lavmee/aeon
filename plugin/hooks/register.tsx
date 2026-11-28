@@ -148,7 +148,7 @@ async function poll($: EngineInterface): Promise<void> {
     const commands = answer.commands ?? []
     for (const command of commands) {
       if (command.kind === 'message') {
-        $.ui.toast(say('📱 A message from the phone', '📱 Сообщение с телефона'))
+        $.ui.toast(say('message'))
         // Not awaited: it resolves only once the turn starts, and polling must go on.
         void submit($, command.text)
       } else if (command.kind === 'compact') {
@@ -194,11 +194,11 @@ async function submit($: EngineInterface, text: string): Promise<void> {
     }
     const commands = await $.command.list().catch(() => [])
     if (commands.some(c => c.name === name)) {
-      $.ui.toast(say(`📱 /${name} from the phone`, `📱 /${name} с телефона`))
+      $.ui.toast(say('command', { name }))
       await $.command.run({ command: name, args }).catch((e: unknown) => {
         // Said here at least, rather than lost.
         const why = e instanceof Error ? e.message : String(e)
-        $.ui.toast(say(`📱 /${name} didn't run: ${why}`, `📱 /${name} не запустилась: ${why}`))
+        $.ui.toast(say('command_failed', { name, why }))
       })
       return
     }
@@ -346,14 +346,30 @@ async function reportSettings($: EngineInterface): Promise<void> {
 }
 
 /**
- * Whether the mod speaks Russian on the Mac's screen: the session's locale is Russian, as a terminal
- * or the desktop app passes it on. English otherwise. Read once, as the session starts.
+ * The language the mod speaks on the Mac's screen: the session's locale, as a terminal or the
+ * desktop app passes it on, if the app speaks it; English otherwise. Read once, as the session starts.
  */
-let russian = false
+let lang: Lang = 'en'
 
-/** What the mod says on the Mac's screen, in its language. What it says to Claude is English. */
-function say(en: string, ru: string): string {
-  return russian ? ru : en
+/** The language of a locale such as `de_DE.UTF-8`, `zh_TW` or `pt_PT`, as the app names it. */
+function langOf(locale: string): Lang {
+  const parts = (locale.split('.')[0] ?? '').replace('_', '-').toLowerCase().split('-')
+  const language = parts[0] ?? ''
+  if (language === 'zh') {
+    return parts.some((part) => ['hant', 'tw', 'hk', 'mo'].includes(part)) ? 'zh-Hant' : 'zh-Hans'
+  }
+  if (language === 'pt') {
+    return 'pt-BR'
+  }
+  return (LANGS as readonly string[]).includes(language) ? (language as Lang) : 'en'
+}
+
+/**
+ * What the mod says on the Mac's screen, in its language, with `values` in place of `{name}`.
+ * What it says to Claude is English.
+ */
+function say(phrase: Phrase, values: Record<string, string> = {}): string {
+  return WORDS[phrase][lang].replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '')
 }
 
 /** Tells the daemon, for the phone, why what it asked for did not happen. */
@@ -361,13 +377,13 @@ async function refuse($: EngineInterface, error: string): Promise<void> {
   await call($, '/v1/event', { session: sessionId, kind: 'refused', error }).catch(() => undefined)
 }
 
-/** The modes as the phone names them, in English and Russian. */
-const MODE_TITLES: Record<string, [string, string]> = {
-  default: ['Ask', 'Спрашивать'],
-  acceptEdits: ['Accept Edits', 'Принимать правки'],
-  plan: ['Plan', 'План'],
-  auto: ['Auto', 'Авто'],
-  bypassPermissions: ['Bypass Permissions', 'Без разрешений'],
+/** The modes as the phone names them. */
+const MODE_TITLES: Record<string, Phrase> = {
+  default: 'mode_default',
+  acceptEdits: 'mode_acceptEdits',
+  plan: 'mode_plan',
+  auto: 'mode_auto',
+  bypassPermissions: 'mode_bypassPermissions',
 }
 
 /**
@@ -386,10 +402,10 @@ async function setMode($: EngineInterface, mode: string): Promise<void> {
     error = e instanceof Error ? e.message : String(e)
   }
   if (error === undefined) {
-    const [en, ru] = MODE_TITLES[mode] ?? [mode, mode]
-    $.ui.toast(say(`📱 Mode from the phone: ${en}`, `📱 Режим с телефона: ${ru}`))
+    const phrase = MODE_TITLES[mode]
+    $.ui.toast(say('mode', { mode: phrase ? say(phrase) : mode }))
   } else {
-    $.ui.toast(say(`📱 The mode didn't change: ${error}`, `📱 Режим не сменился: ${error}`))
+    $.ui.toast(say('mode_failed', { error }))
     await refuse($, error)
   }
   await reportSettings($)
@@ -401,8 +417,8 @@ async function setOverride($: EngineInterface, override: Override): Promise<void
   await update($, overridden, () => value)
   const picked = value === null ? '' : (value.title ?? value.model ?? value.effort)
   $.ui.toast(value === null
-    ? say("📱 The model is the Mac's again", '📱 Модель снова как на Mac')
-    : say(`📱 From the phone: ${picked}`, `📱 С телефона: ${picked}`))
+    ? say('model_back')
+    : say('model_picked', { picked: String(picked ?? '') }))
   await reportSettings($)
 }
 
@@ -411,7 +427,7 @@ async function setOverride($: EngineInterface, override: Override): Promise<void
  * when it was typed after `/compact`, and tells the daemon how it went.
  */
 async function compact($: EngineInterface, instructions?: string): Promise<void> {
-  $.ui.toast(say('📱 Compacting the context from the phone', '📱 Сжатие контекста с телефона'))
+  $.ui.toast(say('compacting'))
   let error: string | undefined
   try {
     const result = await $.session.compact(instructions === undefined ? undefined : { instructions })
@@ -447,7 +463,7 @@ async function activate($: EngineInterface): Promise<void> {
     return
   }
   const locale = (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG')) || ''
-  russian = locale.toLowerCase().startsWith('ru')
+  lang = langOf(locale)
   const home = (await $.env.get('AEON_HOME')) ?? (await daemonHome($))
   socket = `${home}/bridge.sock`
   uploads = `${home}/uploads/`
@@ -542,9 +558,9 @@ export const register: Register = on => {
     const title = override.title ?? [override.model, override.effort].filter(Boolean).join(' · ')
     return (
       <Box flexDirection="row" alignItems="center" gap={1}>
-        <Text dimColor>{say('📱 From the phone: ', '📱 С телефона: ')}{title}</Text>
+        <Text dimColor>{say('from_phone')}{title}</Text>
         <Button key="aeon-override-off" dimColor onPress={() => setOverride($, {})}>
-          {say('As in the Menu', 'Как в меню')}
+          {say('as_in_menu')}
         </Button>
       </Box>
     )
@@ -583,7 +599,7 @@ export const register: Register = on => {
     if (socket === undefined || !isWatched) {
       return next(e)
     }
-    const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, say('📱 A question waits for an answer on the phone', '📱 Вопрос ждёт ответа на телефоне'))
+    const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, say('question_waits'))
     if (answer?.decision === 'allow') {
       const answers = answer.updated_input?.answers
       if (typeof answers === 'object' && answers !== null) {
@@ -600,12 +616,12 @@ export const register: Register = on => {
       return next(e)
     }
     const plan = (e as { plan?: unknown }).plan
-    const answer = await askPhone($, 'ExitPlanMode', { plan }, e.tool_use_id, say('📱 A plan waits for an answer on the phone', '📱 План ждёт ответа на телефоне'))
+    const answer = await askPhone($, 'ExitPlanMode', { plan }, e.tool_use_id, say('plan_waits'))
     if (answer?.decision === 'deny') {
       return { deny: answer.message ?? 'Revise the plan.' }
     }
     if (answer?.decision === 'allow') {
-      $.ui.toast(say('You can start on the plan here, on the Mac', 'Начать по плану можно здесь, на Mac'))
+      $.ui.toast(say('start_plan_here'))
     }
     return next(e)
   })
@@ -618,7 +634,7 @@ export const register: Register = on => {
       return next(e)
     }
     const toolUseId = lastAsk?.tool === e.tool_name ? lastAsk.toolUseId : undefined
-    const answer = await askPhone($, e.tool_name, e.tool_input, toolUseId, say('📱 A permission waits for an answer on the phone', '📱 Разрешение ждёт ответа на телефоне'))
+    const answer = await askPhone($, e.tool_name, e.tool_input, toolUseId, say('permission_waits'))
     if (answer?.decision === 'allow') {
       const decision: Allow = { behavior: 'allow' }
       if (answer.updated_input) {
@@ -672,3 +688,395 @@ function isUpload(tool: string, input: unknown): boolean {
   const path = (input as { file_path?: unknown }).file_path
   return typeof path === 'string' && path.startsWith(uploads) && !path.split('/').includes('..')
 }
+
+/** The languages the mod speaks on the Mac's screen: those of the app, as it names them. */
+const LANGS = ['en', 'ar', 'de', 'es', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'tr', 'uk', 'zh-Hans', 'zh-Hant'] as const
+type Lang = (typeof LANGS)[number]
+
+/**
+ * What the mod says on the Mac's screen, in every language the app speaks; `{name}` is where a
+ * value goes. The mode names are the phone's own.
+ */
+const WORDS = {
+  message: {
+    en: '📱 A message from the phone',
+    ar: '📱 رسالة من الهاتف',
+    de: '📱 Eine Nachricht vom Telefon',
+    es: '📱 Un mensaje desde el teléfono',
+    fr: '📱 Un message du téléphone',
+    hi: '📱 फ़ोन से एक संदेश',
+    id: '📱 Pesan dari ponsel',
+    it: '📱 Un messaggio dal telefono',
+    ja: '📱 iPhoneからのメッセージ',
+    ko: '📱 iPhone에서 보낸 메시지',
+    nl: '📱 Een bericht van de telefoon',
+    pl: '📱 Wiadomość z telefonu',
+    'pt-BR': '📱 Uma mensagem do celular',
+    ru: '📱 Сообщение с телефона',
+    tr: '📱 Telefondan bir mesaj',
+    uk: '📱 Повідомлення з телефону',
+    'zh-Hans': '📱 来自手机的消息',
+    'zh-Hant': '📱 來自手機的訊息',
+  },
+  command: {
+    en: '📱 /{name} from the phone',
+    ar: '📱 /{name} من الهاتف',
+    de: '📱 /{name} vom Telefon',
+    es: '📱 /{name} desde el teléfono',
+    fr: '📱 /{name} depuis le téléphone',
+    hi: '📱 फ़ोन से /{name}',
+    id: '📱 /{name} dari ponsel',
+    it: '📱 /{name} dal telefono',
+    ja: '📱 iPhoneからの/{name}',
+    ko: '📱 iPhone에서 보낸 /{name}',
+    nl: '📱 /{name} van de telefoon',
+    pl: '📱 /{name} z telefonu',
+    'pt-BR': '📱 /{name} do celular',
+    ru: '📱 /{name} с телефона',
+    tr: '📱 Telefondan /{name}',
+    uk: '📱 /{name} з телефону',
+    'zh-Hans': '📱 来自手机的/{name}',
+    'zh-Hant': '📱 來自手機的/{name}',
+  },
+  command_failed: {
+    en: '📱 /{name} didn\'t run: {why}',
+    ar: '📱 لم يُنفَّذ /{name}: {why}',
+    de: '📱 /{name} wurde nicht ausgeführt: {why}',
+    es: '📱 /{name} no se ejecutó: {why}',
+    fr: '📱 /{name} n’a pas été exécutée : {why}',
+    hi: '📱 /{name} नहीं चली: {why}',
+    id: '📱 /{name} tidak berjalan: {why}',
+    it: '📱 /{name} non è stato eseguito: {why}',
+    ja: '📱 /{name}を実行できませんでした：{why}',
+    ko: '📱 /{name} 실행 실패: {why}',
+    nl: '📱 /{name} is niet uitgevoerd: {why}',
+    pl: '📱 Nie udało się uruchomić /{name}: {why}',
+    'pt-BR': '📱 /{name} não foi executado: {why}',
+    ru: '📱 /{name} не запустилась: {why}',
+    tr: '📱 /{name} çalışmadı: {why}',
+    uk: '📱 Не вдалося запустити /{name}: {why}',
+    'zh-Hans': '📱 /{name}未能运行：{why}',
+    'zh-Hant': '📱 /{name}未能執行：{why}',
+  },
+  mode: {
+    en: '📱 Mode from the phone: {mode}',
+    ar: '📱 الوضع من الهاتف: {mode}',
+    de: '📱 Modus vom Telefon: {mode}',
+    es: '📱 Modo desde el teléfono: {mode}',
+    fr: '📱 Mode depuis le téléphone : {mode}',
+    hi: '📱 फ़ोन से मोड: {mode}',
+    id: '📱 Mode dari ponsel: {mode}',
+    it: '📱 Modalità dal telefono: {mode}',
+    ja: '📱 iPhoneから設定したモード：{mode}',
+    ko: '📱 iPhone에서 설정한 모드: {mode}',
+    nl: '📱 Modus van de telefoon: {mode}',
+    pl: '📱 Tryb z telefonu: {mode}',
+    'pt-BR': '📱 Modo do celular: {mode}',
+    ru: '📱 Режим с телефона: {mode}',
+    tr: '📱 Telefondan seçilen mod: {mode}',
+    uk: '📱 Режим із телефону: {mode}',
+    'zh-Hans': '📱 来自手机的模式：{mode}',
+    'zh-Hant': '📱 來自手機的模式：{mode}',
+  },
+  mode_failed: {
+    en: '📱 The mode didn\'t change: {error}',
+    ar: '📱 لم يتغيّر الوضع: {error}',
+    de: '📱 Der Modus wurde nicht geändert: {error}',
+    es: '📱 El modo no cambió: {error}',
+    fr: '📱 Le mode n’a pas changé : {error}',
+    hi: '📱 मोड नहीं बदला: {error}',
+    id: '📱 Mode tidak berubah: {error}',
+    it: '📱 La modalità non è cambiata: {error}',
+    ja: '📱 モードが変更されませんでした：{error}',
+    ko: '📱 모드가 변경되지 않았습니다: {error}',
+    nl: '📱 De modus is niet gewijzigd: {error}',
+    pl: '📱 Tryb się nie zmienił: {error}',
+    'pt-BR': '📱 O modo não mudou: {error}',
+    ru: '📱 Режим не сменился: {error}',
+    tr: '📱 Mod değişmedi: {error}',
+    uk: '📱 Режим не змінився: {error}',
+    'zh-Hans': '📱 模式未更改：{error}',
+    'zh-Hant': '📱 模式未變更：{error}',
+  },
+  model_back: {
+    en: '📱 The model is the Mac\'s again',
+    ar: '📱 عاد النموذج كما على Mac',
+    de: '📱 Wieder das Modell des Macs',
+    es: '📱 El modelo vuelve a ser el del Mac',
+    fr: '📱 Le modèle est de nouveau celui du Mac',
+    hi: '📱 मॉडल फिर से Mac वाला है',
+    id: '📱 Model kembali seperti di Mac',
+    it: '📱 Il modello è di nuovo quello del Mac',
+    ja: '📱 モデルをMacの設定に戻しました',
+    ko: '📱 모델이 다시 Mac 설정을 따릅니다',
+    nl: '📱 Weer het model van de Mac',
+    pl: '📱 Model znów jak na Macu',
+    'pt-BR': '📱 O modelo voltou a ser o do Mac',
+    ru: '📱 Модель снова как на Mac',
+    tr: '📱 Model yine Mac\'teki gibi',
+    uk: '📱 Модель знову як на Mac',
+    'zh-Hans': '📱 模型已恢复为Mac上的选择',
+    'zh-Hant': '📱 模型已恢復為Mac上的選擇',
+  },
+  model_picked: {
+    en: '📱 From the phone: {picked}',
+    ar: '📱 من الهاتف: {picked}',
+    de: '📱 Vom Telefon: {picked}',
+    es: '📱 Desde el teléfono: {picked}',
+    fr: '📱 Depuis le téléphone : {picked}',
+    hi: '📱 फ़ोन से: {picked}',
+    id: '📱 Dari ponsel: {picked}',
+    it: '📱 Dal telefono: {picked}',
+    ja: '📱 iPhoneから：{picked}',
+    ko: '📱 iPhone에서: {picked}',
+    nl: '📱 Van de telefoon: {picked}',
+    pl: '📱 Z telefonu: {picked}',
+    'pt-BR': '📱 Do celular: {picked}',
+    ru: '📱 С телефона: {picked}',
+    tr: '📱 Telefondan: {picked}',
+    uk: '📱 З телефону: {picked}',
+    'zh-Hans': '📱 来自手机：{picked}',
+    'zh-Hant': '📱 來自手機：{picked}',
+  },
+  compacting: {
+    en: '📱 Compacting the context from the phone',
+    ar: '📱 جارٍ ضغط السياق من الهاتف',
+    de: '📱 Kontext wird vom Telefon aus komprimiert',
+    es: '📱 Compactando el contexto desde el teléfono',
+    fr: '📱 Compactage du contexte depuis le téléphone',
+    hi: '📱 फ़ोन से कॉन्टेक्स्ट कॉम्पैक्ट हो रहा है',
+    id: '📱 Meringkas konteks dari ponsel',
+    it: '📱 Compattazione del contesto dal telefono',
+    ja: '📱 iPhoneからコンテキストを圧縮しています',
+    ko: '📱 iPhone에서 컨텍스트 압축 중',
+    nl: '📱 Context wordt vanaf de telefoon gecomprimeerd',
+    pl: '📱 Kompresja kontekstu z telefonu',
+    'pt-BR': '📱 Compactando o contexto pelo celular',
+    ru: '📱 Сжатие контекста с телефона',
+    tr: '📱 Bağlam telefondan sıkıştırılıyor',
+    uk: '📱 Стискання контексту з телефону',
+    'zh-Hans': '📱 正在压缩上下文（来自手机）',
+    'zh-Hant': '📱 正在壓縮上下文（來自手機）',
+  },
+  from_phone: {
+    en: '📱 From the phone: ',
+    ar: '📱 من الهاتف: ',
+    de: '📱 Vom Telefon: ',
+    es: '📱 Desde el teléfono: ',
+    fr: '📱 Depuis le téléphone : ',
+    hi: '📱 फ़ोन से: ',
+    id: '📱 Dari ponsel: ',
+    it: '📱 Dal telefono: ',
+    ja: '📱 iPhoneから： ',
+    ko: '📱 iPhone에서: ',
+    nl: '📱 Van de telefoon: ',
+    pl: '📱 Z telefonu: ',
+    'pt-BR': '📱 Do celular: ',
+    ru: '📱 С телефона: ',
+    tr: '📱 Telefondan: ',
+    uk: '📱 З телефону: ',
+    'zh-Hans': '📱 来自手机： ',
+    'zh-Hant': '📱 來自手機： ',
+  },
+  as_in_menu: {
+    en: 'As in the Menu',
+    ar: 'كما في القائمة',
+    de: 'Wie im Menü',
+    es: 'Como en el menú',
+    fr: 'Comme dans le menu',
+    hi: 'मेनू जैसा',
+    id: 'Seperti di Menu',
+    it: 'Come nel menu',
+    ja: 'メニューに合わせる',
+    ko: '메뉴에 맞추기',
+    nl: 'Zoals in het menu',
+    pl: 'Jak w menu',
+    'pt-BR': 'Como no Menu',
+    ru: 'Как в меню',
+    tr: 'Menüdeki Gibi',
+    uk: 'Як у меню',
+    'zh-Hans': '与菜单相同',
+    'zh-Hant': '與選單相同',
+  },
+  question_waits: {
+    en: '📱 A question waits for an answer on the phone',
+    ar: '📱 سؤال بانتظار الإجابة على الهاتف',
+    de: '📱 Eine Frage wartet auf dem Telefon auf Antwort',
+    es: '📱 Una pregunta espera respuesta en el teléfono',
+    fr: '📱 Une question attend une réponse sur le téléphone',
+    hi: '📱 एक सवाल फ़ोन पर जवाब का इंतज़ार कर रहा है',
+    id: '📱 Pertanyaan menunggu jawaban di ponsel',
+    it: '📱 Una domanda attende risposta sul telefono',
+    ja: '📱 質問がiPhoneでの回答を待っています',
+    ko: '📱 질문이 iPhone에서 답변을 기다리고 있습니다',
+    nl: '📱 Een vraag wacht op antwoord op de telefoon',
+    pl: '📱 Pytanie czeka na odpowiedź na telefonie',
+    'pt-BR': '📱 Uma pergunta aguarda resposta no celular',
+    ru: '📱 Вопрос ждёт ответа на телефоне',
+    tr: '📱 Bir soru telefonda yanıt bekliyor',
+    uk: '📱 Запитання чекає на відповідь на телефоні',
+    'zh-Hans': '📱 有问题在手机上等待回答',
+    'zh-Hant': '📱 有問題在手機上等待回答',
+  },
+  plan_waits: {
+    en: '📱 A plan waits for an answer on the phone',
+    ar: '📱 خطة بانتظار الإجابة على الهاتف',
+    de: '📱 Ein Plan wartet auf dem Telefon auf Antwort',
+    es: '📱 Un plan espera respuesta en el teléfono',
+    fr: '📱 Un plan attend une réponse sur le téléphone',
+    hi: '📱 एक योजना फ़ोन पर जवाब का इंतज़ार कर रही है',
+    id: '📱 Rencana menunggu jawaban di ponsel',
+    it: '📱 Un piano attende risposta sul telefono',
+    ja: '📱 プランがiPhoneでの回答を待っています',
+    ko: '📱 계획이 iPhone에서 답변을 기다리고 있습니다',
+    nl: '📱 Een plan wacht op antwoord op de telefoon',
+    pl: '📱 Plan czeka na odpowiedź na telefonie',
+    'pt-BR': '📱 Um plano aguarda resposta no celular',
+    ru: '📱 План ждёт ответа на телефоне',
+    tr: '📱 Bir plan telefonda yanıt bekliyor',
+    uk: '📱 План чекає на відповідь на телефоні',
+    'zh-Hans': '📱 有计划在手机上等待回复',
+    'zh-Hant': '📱 有計畫在手機上等待回覆',
+  },
+  start_plan_here: {
+    en: 'You can start on the plan here, on the Mac',
+    ar: 'يمكنك البدء وفق الخطة هنا، على Mac',
+    de: 'Den Plan kannst du hier auf dem Mac starten',
+    es: 'Puedes empezar con el plan aquí, en el Mac',
+    fr: 'Vous pouvez lancer le plan ici, sur le Mac',
+    hi: 'योजना पर काम यहीं, Mac पर शुरू किया जा सकता है',
+    id: 'Anda dapat memulai rencana di sini, di Mac',
+    it: 'Puoi avviare il piano qui, sul Mac',
+    ja: 'プランの開始はここ、Macで行えます',
+    ko: '계획 시작은 여기 Mac에서 할 수 있습니다',
+    nl: 'Je kunt het plan hier op de Mac starten',
+    pl: 'Rozpocząć według planu możesz tutaj, na Macu',
+    'pt-BR': 'Você pode começar o plano aqui, no Mac',
+    ru: 'Начать по плану можно здесь, на Mac',
+    tr: 'Plana göre burada, Mac\'te başlayabilirsiniz',
+    uk: 'Почати за планом можна тут, на Mac',
+    'zh-Hans': '你可以在这里（Mac上）开始执行计划',
+    'zh-Hant': '你可以在這裡（Mac上）開始執行計畫',
+  },
+  permission_waits: {
+    en: '📱 A permission waits for an answer on the phone',
+    ar: '📱 طلب إذن بانتظار الإجابة على الهاتف',
+    de: '📱 Eine Berechtigungsanfrage wartet auf dem Telefon auf Antwort',
+    es: '📱 Un permiso espera respuesta en el teléfono',
+    fr: '📱 Une autorisation attend une réponse sur le téléphone',
+    hi: '📱 एक अनुमति फ़ोन पर जवाब का इंतज़ार कर रही है',
+    id: '📱 Izin menunggu jawaban di ponsel',
+    it: '📱 Un’autorizzazione attende risposta sul telefono',
+    ja: '📱 許可リクエストがiPhoneでの回答を待っています',
+    ko: '📱 권한 요청이 iPhone에서 답변을 기다리고 있습니다',
+    nl: '📱 Een toestemmingsverzoek wacht op antwoord op de telefoon',
+    pl: '📱 Prośba o pozwolenie czeka na odpowiedź na telefonie',
+    'pt-BR': '📱 Uma permissão aguarda resposta no celular',
+    ru: '📱 Разрешение ждёт ответа на телефоне',
+    tr: '📱 Bir izin isteği telefonda yanıt bekliyor',
+    uk: '📱 Запит на дозвіл чекає на відповідь на телефоні',
+    'zh-Hans': '📱 有权限请求在手机上等待回复',
+    'zh-Hant': '📱 有權限請求在手機上等待回覆',
+  },
+  mode_default: {
+    en: 'Ask',
+    ar: 'طلب الإذن',
+    de: 'Nachfragen',
+    es: 'Preguntar',
+    fr: 'Demander',
+    hi: 'पूछें',
+    id: 'Tanya',
+    it: 'Chiedi',
+    ja: '確認',
+    ko: '묻기',
+    nl: 'Eerst vragen',
+    pl: 'Pytaj',
+    'pt-BR': 'Perguntar',
+    ru: 'Спрашивать',
+    tr: 'Sor',
+    uk: 'Запитувати',
+    'zh-Hans': '询问',
+    'zh-Hant': '詢問',
+  },
+  mode_acceptEdits: {
+    en: 'Accept Edits',
+    ar: 'قبول التعديلات',
+    de: 'Änderungen annehmen',
+    es: 'Aceptar ediciones',
+    fr: 'Accepter les modifications',
+    hi: 'संपादन स्वीकारें',
+    id: 'Terima Edit',
+    it: 'Accetta modifiche',
+    ja: '編集を承認',
+    ko: '편집 수락',
+    nl: 'Wijzigingen accepteren',
+    pl: 'Akceptuj edycje',
+    'pt-BR': 'Aceitar Edições',
+    ru: 'Принимать правки',
+    tr: 'Düzenlemeleri Kabul Et',
+    uk: 'Приймати редагування',
+    'zh-Hans': '接受修改',
+    'zh-Hant': '接受修改',
+  },
+  mode_plan: {
+    en: 'Plan',
+    ar: 'الخطة',
+    de: 'Plan',
+    es: 'Plan',
+    fr: 'Plan',
+    hi: 'योजना',
+    id: 'Rencana',
+    it: 'Piano',
+    ja: 'プラン',
+    ko: '계획',
+    nl: 'Plan',
+    pl: 'Plan',
+    'pt-BR': 'Plano',
+    ru: 'План',
+    tr: 'Plan',
+    uk: 'План',
+    'zh-Hans': '计划',
+    'zh-Hant': '計畫',
+  },
+  mode_auto: {
+    en: 'Auto',
+    ar: 'تلقائي',
+    de: 'Auto',
+    es: 'Auto',
+    fr: 'Auto',
+    hi: 'ऑटो',
+    id: 'Otomatis',
+    it: 'Auto',
+    ja: '自動',
+    ko: '자동',
+    nl: 'Auto',
+    pl: 'Auto',
+    'pt-BR': 'Auto',
+    ru: 'Авто',
+    tr: 'Otomatik',
+    uk: 'Авто',
+    'zh-Hans': '自动',
+    'zh-Hant': '自動',
+  },
+  mode_bypassPermissions: {
+    en: 'Bypass Permissions',
+    ar: 'تجاوز الأذونات',
+    de: 'Berechtigungen umgehen',
+    es: 'Omitir permisos',
+    fr: 'Sans autorisations',
+    hi: 'अनुमतियाँ बायपास करें',
+    id: 'Lewati Izin',
+    it: 'Senza autorizzazioni',
+    ja: '許可をスキップ',
+    ko: '권한 건너뛰기',
+    nl: 'Toestemmingen omzeilen',
+    pl: 'Pomijaj uprawnienia',
+    'pt-BR': 'Ignorar Permissões',
+    ru: 'Без разрешений',
+    tr: 'İzinleri Atla',
+    uk: 'Без дозволів',
+    'zh-Hans': '跳过权限',
+    'zh-Hant': '略過權限',
+  },
+} satisfies Record<string, Record<Lang, string>>
+type Phrase = keyof typeof WORDS
