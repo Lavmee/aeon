@@ -1,4 +1,4 @@
-import ForeskoChatSDK
+import AeonChat
 import SwiftUI
 
 @main

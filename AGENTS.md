@@ -17,6 +17,7 @@
 | `ios/AeonCore/` | Swift-пакет: протокол, соединение, `RemoteHost`, `RunChannel` | Swift |
 | `ios/Aeon/` | iOS-приложение (SwiftUI, iOS 26) | Swift |
 | `ios/Aeon/Notifications/` | расширение уведомлений: открывает пуши сервера пушей | Swift |
+| `ios/AeonChat/` | чат: открытый, а с `AEON_CHAT_SDK=1` — закрытый ForeskoChatSDK | Swift |
 | `mac/` | Aeon — приложение в строке меню, запускает демон | Swift |
 | `plugin/` | мод `aeon` для Claude Code: сессии, открытые на Mac | TypeScript |
 | `scripts/` | сборка ядра для iOS и приложения для Mac, заглушка Claude | bash, Python |
@@ -335,7 +336,15 @@ workflow даёт `xcodebuild` свои места (`-derivedDataPath`, `-IDECus
 
 ## iOS-приложение
 
-- Чат — `ForeskoChatSDK` (`ChatView`). История дописывается в конец, сообщения меняются на
+- Чат — пакет `ios/AeonChat`, приложение импортирует только его (`import AeonChat`). С
+  `AEON_CHAT_SDK=1` при чтении его манифеста он отдаёт закрытый `ForeskoChatSDK` (официальная
+  сборка: TestFlight, шаг «App (official chat)»; SDK нельзя открыть, в README так и сказано), без
+  неё — открытый чат с теми же именами (`Sources/AeonChat/Open`). Новый вызов SDK в приложении
+  требует того же в открытом чате: шаг «App (open chat)» иначе не соберётся. Оба шага проверяют по
+  самой сборке, какой чат в неё попал, TestFlight — тоже; закреплённая версия SDK — в
+  `Package.resolved` проекта, открытая сборка его не трогает (шаг возвращает файл). В Xcode SDK
+  берётся после `launchctl setenv AEON_CHAT_SDK 1` и перезапуска.
+- В SDK история дописывается в конец, сообщения меняются на
   месте, а страница ранних может встать сверху: SDK (с 0.4.15) узнаёт её по тому, что последнее
   сообщение то же, а сообщения окна сдвинулись на число добавленных, и держит место. Поэтому
   у сообщений стабильные id (`строка.номер`), и подгрузка ранних (`SessionModel.loadEarlier`)

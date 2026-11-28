@@ -1,5 +1,5 @@
+import AeonChat
 import AeonCore
-import ForeskoChatSDK
 import Foundation
 import Observation
 

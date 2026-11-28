@@ -1,4 +1,4 @@
-import ForeskoChatSDK
+import AeonChat
 import SwiftUI
 
 /// The session as a chat: transcript, tool cards, permission prompts and the composer.

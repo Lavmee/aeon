@@ -44,7 +44,10 @@ jobs:
       - name: Build number
         run: echo "BUILD=$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))" >> "$GITHUB_ENV"
 
+      # The official app, with its chat: the private ForeskoChatSDK, not the open one of ios/AeonChat.
       - name: Archive
+        env:
+          AEON_CHAT_SDK: "1"
         run: |
           # The owner's signing only: a Signing.local.xcconfig left in the runner's checkout would
           # sign for someone else.
@@ -56,6 +59,8 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
             CURRENT_PROJECT_VERSION="$BUILD" archive
+          grep -rqa ForeskoChatSDK "$ARCHIVE/Products/Applications/Aeon.app" \
+            || { echo "::error::the archive has the open chat, not ForeskoChatSDK"; exit 1; }
           # Declared in the project, so that no build waits in TestFlight for the export question.
           plist="$ARCHIVE/Products/Applications/Aeon.app/Info.plist"
           echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"

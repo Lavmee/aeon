@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000014 /* AeonCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000012 /* AeonCore */; };
-		A10000000000000000000015 /* ForeskoChatSDK in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000013 /* ForeskoChatSDK */; };
+		A1000000000000000000002B /* AeonChat in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000002A /* AeonChat */; };
 		A10000000000000000000022 /* AeonPush in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000021 /* AeonPush */; };
 		A10000000000000000000024 /* AeonPush in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000023 /* AeonPush */; };
 		A10000000000000000000026 /* Notifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* Notifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -64,7 +64,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000014 /* AeonCore in Frameworks */,
-				A10000000000000000000015 /* ForeskoChatSDK in Frameworks */,
+				A1000000000000000000002B /* AeonChat in Frameworks */,
 				A10000000000000000000024 /* AeonPush in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -123,7 +123,7 @@
 			name = Aeon;
 			packageProductDependencies = (
 				A10000000000000000000012 /* AeonCore */,
-				A10000000000000000000013 /* ForeskoChatSDK */,
+				A1000000000000000000002A /* AeonChat */,
 				A10000000000000000000023 /* AeonPush */,
 			);
 			productName = Aeon;
@@ -183,7 +183,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000010 /* XCLocalSwiftPackageReference "../AeonCore" */,
-				A10000000000000000000011 /* XCRemoteSwiftPackageReference "ForeskoChatSDK" */,
+				A10000000000000000000029 /* XCLocalSwiftPackageReference "../AeonChat" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000003 /* Products */;
@@ -435,18 +435,11 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../AeonCore;
 		};
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		A10000000000000000000011 /* XCRemoteSwiftPackageReference "ForeskoChatSDK" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Foresko/ForeskoChatSDK.git";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.4.15;
-			};
+		A10000000000000000000029 /* XCLocalSwiftPackageReference "../AeonChat" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../AeonChat;
 		};
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000012 /* AeonCore */ = {
@@ -454,10 +447,10 @@
 			package = A10000000000000000000010 /* XCLocalSwiftPackageReference "../AeonCore" */;
 			productName = AeonCore;
 		};
-		A10000000000000000000013 /* ForeskoChatSDK */ = {
+		A1000000000000000000002A /* AeonChat */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = A10000000000000000000011 /* XCRemoteSwiftPackageReference "ForeskoChatSDK" */;
-			productName = ForeskoChatSDK;
+			package = A10000000000000000000029 /* XCLocalSwiftPackageReference "../AeonChat" */;
+			productName = AeonChat;
 		};
 		A10000000000000000000021 /* AeonPush */ = {
 			isa = XCSwiftPackageProductDependency;

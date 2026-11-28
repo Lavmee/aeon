@@ -1,5 +1,5 @@
+import AeonChat
 import AeonCore
-import ForeskoChatSDK
 import SwiftUI
 
 /// A new session: where Claude works, the folders recent sessions were in to pick from, and the

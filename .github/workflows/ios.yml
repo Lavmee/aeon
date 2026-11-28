@@ -72,6 +72,8 @@ jobs:
       # nothing, so this is where both are seen to hold.
       - name: Signing settings
         working-directory: ios/Aeon
+        env:
+          AEON_CHAT_SDK: "1"
         run: |
           settings() {
             xcodebuild -project Aeon.xcodeproj -scheme Aeon -configuration Release -derivedDataPath "$DERIVED/app" \
@@ -108,9 +110,29 @@ jobs:
           expect Notifications PRODUCT_BUNDLE_IDENTIFIER com.example.aeon.notifications local
           echo "Signing.xcconfig and its local override both hold, for the app and its extension"
 
-      - name: App
+      # The official app's chat is the private ForeskoChatSDK (AEON_CHAT_SDK=1, as TestFlight builds
+      # it); without it the app builds with the open chat of ios/AeonChat, under the same names. Both
+      # are built, so that neither drifts from what the app's code calls.
+      - name: App (official chat)
         working-directory: ios/Aeon
-        run: >-
-          xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "$DESTINATION"
-          -derivedDataPath "$DERIVED/app" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex"
-          CODE_SIGNING_ALLOWED=NO build
+        env:
+          AEON_CHAT_SDK: "1"
+        run: |
+          xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED/app" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            CODE_SIGNING_ALLOWED=NO build
+          # The whole app: a debug build keeps its code in Aeon.debug.dylib, next to a stub.
+          grep -rqa ForeskoChatSDK "$DERIVED/app/Build/Products/Debug-iphonesimulator/Aeon.app" \
+            || { echo "::error::the official build has the open chat, not ForeskoChatSDK"; exit 1; }
+
+      - name: App (open chat)
+        working-directory: ios/Aeon
+        run: |
+          # Resolved without the SDK, the packages lose its pin: put back, as the official builds want it.
+          trap 'git checkout -- Aeon.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved' EXIT
+          xcodebuild -quiet -project Aeon.xcodeproj -scheme Aeon -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED/app-open" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            CODE_SIGNING_ALLOWED=NO build
+          if grep -rqa ForeskoChatSDK "$DERIVED/app-open/Build/Products/Debug-iphonesimulator/Aeon.app"; then
+            echo "::error::the open build links ForeskoChatSDK"; exit 1
+          fi

@@ -1,5 +1,5 @@
+import AeonChat
 import AeonCore
-import ForeskoChatSDK
 import Foundation
 
 /// A session's transcript as chat messages, built line by line. A value: a long history is built
