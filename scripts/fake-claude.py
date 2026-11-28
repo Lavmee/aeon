@@ -8,6 +8,10 @@ command running in the background instead: the turn ends at once, and when the c
 ends Claude takes a turn of its own, as Claude Code does. With stdin closed it waits for
 its background work before it exits.
 
+A message that starts with "orphaned" stands for a resumed session whose last process left a
+background command running: as Claude Code does, the stand-in first tells of the command's end
+and gives a `result` for a turn it never took, then answers the rest of the message.
+
 With FAKE_PROJECTS_DIR set, it also writes the session's JSONL transcript the way
 Claude Code does (`<dir>/<project>/<session>.jsonl`), so `subscribe` sees it live."""
 import datetime
@@ -108,6 +112,17 @@ def in_background(text):
     BACKGROUND.append(thread)
 
 
+def orphaned():
+    """The end of a command the session's last process left running, as Claude Code tells it on
+    resuming the session: its notification is only recorded, yet a `result` follows."""
+    out({"type": "system", "subtype": "task_notification", "task_id": "b" + uuid.uuid4().hex[:8],
+         "tool_use_id": "toolu_" + uuid.uuid4().hex[:8], "status": "stopped",
+         "summary": "Background shell command didn't finish before the previous session ended", "output_file": "",
+         "session_id": session})
+    out({"type": "result", "subtype": "success", "is_error": False, "num_turns": 0, "duration_ms": 117,
+         "duration_api_ms": 0, "stop_reason": None, "origin": {"kind": "task-notification"}, "session_id": session})
+
+
 def read():
     line = sys.stdin.readline()
     if not line:
@@ -150,6 +165,9 @@ while True:
         continue
     text = msg["message"]["content"]
     record("user", text)
+    if text.startswith("orphaned"):
+        orphaned()
+        text = text[len("orphaned"):].strip()
     if text.startswith("background"):
         in_background(text)
         continue

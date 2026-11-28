@@ -125,6 +125,16 @@ impl Trail {
     }
 }
 
+/// A `result` for a turn Claude Code never took: on resuming a session whose last process left a
+/// command running in the background, it records the command's end in the transcript without a
+/// turn, and still gives a `result` for it. A turn Claude takes on a notification has steps, and
+/// one that failed tells the error.
+fn ends_no_turn(result: &Value) -> bool {
+    result.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification")
+        && result.get("num_turns").and_then(Value::as_u64) == Some(0)
+        && result.get("is_error").and_then(Value::as_bool) != Some(true)
+}
+
 /// A `result` as the log keeps it: without Claude's last words and the token counts.
 fn turn_end(result: &Value) -> String {
     let mut result = result.clone();
@@ -331,7 +341,14 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
                 };
                 let ends_turn = msg.get("type").and_then(Value::as_str) == Some("result");
                 if ends_turn {
-                    tracing::info!(session = %spec.session_id, before = %trail.take(), result = %turn_end(&msg), "turn ended");
+                    let (before, result) = (trail.take(), turn_end(&msg));
+                    if ends_no_turn(&msg) {
+                        // The turn under way, if any, goes on: neither the run nor the client
+                        // takes this for its end.
+                        tracing::info!(session = %spec.session_id, %before, %result, "a result that ends no turn, left out");
+                        continue;
+                    }
+                    tracing::info!(session = %spec.session_id, %before, %result, "turn ended");
                 } else {
                     trail.note(&msg);
                 }
@@ -902,6 +919,41 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
     }
 
+    /// A resumed session whose last process left a command running in the background: Claude Code
+    /// tells of its end and gives a `result` for a turn it never took. The client hears of the
+    /// command, but of no turn's end until the message's own: a phone would close its side, and
+    /// Claude's questions in that turn would be refused at once.
+    #[tokio::test]
+    async fn a_command_the_last_process_left_ends_no_turn() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.prompt = "orphaned one".into();
+        let (first, mut stream) = client();
+        let (_joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        let mut told = Vec::new();
+        let asked = loop {
+            match next_frame(&mut stream).await {
+                Response::PermissionRequest { request_id, .. } => break request_id,
+                Response::Claude { event } => told.push(event["subtype"].as_str().unwrap_or_default().to_string()),
+                _ => {}
+            }
+            assert!(!told.iter().any(|kind| kind == "success"), "a turn's end before the message's turn: {told:?}");
+        };
+        assert!(told.iter().any(|kind| kind == "task_notification"), "the command's end isn't told: {told:?}");
+        let allow = RunInput::PermissionDecision {
+            request_id: asked,
+            allow: true,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        };
+        stream.said.send(Said::Input(allow)).unwrap();
+        assert!(until_result(&mut stream).await.contains("src/main.rs"), "the message's turn ran");
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none());
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
     /// A client from before `AttachRun` is lost while Claude asks: nobody will answer, so Claude is
     /// told no at once and the run ends with its turn, as it did before runs could be taken over.
     #[tokio::test]
@@ -1010,5 +1062,22 @@ mod tests {
             "result":"Сборка прошла","usage":{"input_tokens":3},"session_id":"s","uuid":"u"});
         let logged: Value = serde_json::from_str(&turn_end(&result)).unwrap();
         assert_eq!(logged, json!({"subtype":"success","is_error":false,"num_turns":0,"duration_ms":4}));
+    }
+
+    /// Only a notification Claude Code recorded without a turn is left out: a turn Claude takes
+    /// on one, one that failed, and a slash command, which calls no model, each end a turn the
+    /// client waits on.
+    #[test]
+    fn only_a_recorded_notification_ends_no_turn() {
+        let notification = json!({"kind":"task-notification"});
+        let recorded =
+            json!({"type":"result","subtype":"success","is_error":false,"num_turns":0,"origin":notification});
+        assert!(ends_no_turn(&recorded));
+        let taken = json!({"type":"result","subtype":"success","is_error":false,"num_turns":2,"origin":notification});
+        let failed = json!({"type":"result","subtype":"success","is_error":true,"num_turns":0,"origin":notification});
+        let command = json!({"type":"result","subtype":"success","is_error":false,"num_turns":0});
+        for turn in [taken, failed, command] {
+            assert!(!ends_no_turn(&turn), "{turn}");
+        }
     }
 }

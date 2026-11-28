@@ -163,8 +163,13 @@ new ones.
   `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
   run. To a `run` in a session where a run is already under way, the daemon answers "already
   running": the phone then takes the run over with `attach_run` and writes there, and to an old
-  daemon that can't, it explains the refusal. In `scripts/fake-claude.py` the message "background
-  [seconds]" starts background work.
+  daemon that can't, it explains the refusal. A session resumed after its process died with a task
+  still running (`aeond` restarted, the process killed) begins with Claude Code recording the task
+  as stopped and giving a `result` for a turn it never took: `origin.kind` `task-notification`,
+  `num_turns` 0. The daemon leaves it out (`ends_no_turn` in `daemon/src/run.rs`), or the phone
+  would take it for the end of its message's turn and close its side. In `scripts/fake-claude.py`
+  the message "background [seconds]" starts background work, and one that starts with "orphaned"
+  begins with such a `result`.
 - A message from the phone during a turn waits on the daemon until the turn ends and goes as a turn
   of its own, one per turn: into a session on the Mac, the mod's queue (`take_deliverable` in
   `daemon/src/desktop.rs`; the mod's prompt waits for a free session anyway); into a daemon run,
