@@ -2,6 +2,7 @@
 name = "aeon-push"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [features]
 # A stand-in for APNs and a relay on a free port, for other crates' tests.

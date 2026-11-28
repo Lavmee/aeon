@@ -6,6 +6,19 @@
 Приложения на iPhone и в строке меню Mac называются Aeon.
 Демон работает и на Linux-сервере (Debian, Ubuntu) — см. «Сервер на Linux».
 
+Aeon бесплатный, с открытым кодом (MIT или Apache-2.0 на выбор, см. «Лицензия»). Это
+неофициальный проект: он не связан с Anthropic и не одобрен ею, а Claude и Claude Code —
+товарные знаки Anthropic. Aeon только запускает Claude Code, который вы сами поставили и в
+который сами вошли, и не касается ваших данных для входа (см. «Как Aeon обращается с Claude»).
+
+> **In English.** Aeon is a free, open-source remote for Claude Code. An iPhone app talks to a
+> small daemon on your Mac or Linux server over [iroh](https://iroh.computer) (peer-to-peer,
+> end-to-end encrypted QUIC), and the daemon drives the `claude` CLI you installed and signed in
+> to yourself. Aeon never reads, stores or sends your Claude credentials and never calls
+> Anthropic's API. It is an unofficial project, not affiliated with or endorsed by Anthropic;
+> Claude and Claude Code are trademarks of Anthropic. Dual-licensed under MIT or Apache-2.0. The
+> rest of this README is in Russian.
+
 ```
 proto/   типы протокола и NDJSON-фрейминг (пойдёт в iOS-клиент через uniffi)
 daemon/  aeond — сервер на Mac
@@ -372,3 +385,60 @@ compacts?, settings?}` (`settings`: `mode`, `model`, `effort`, `override_model`,
 - Пуши приходят, только если на Mac лежит ключ APNs команды разработчика (см. «Уведомления»):
   со стороны телефона сервер пушей ещё не сделан.
 
+## Как Aeon обращается с Claude
+
+Aeon — пульт к Claude Code, который уже стоит у вас. Чтобы оставаться в рамках правил Anthropic
+для сторонних приложений ([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
+[Consumer Terms](https://www.anthropic.com/legal/consumer-terms)), он держится вот чего:
+
+- Запускает только ваш `claude`, как Anthropic его выпустила: Aeon его не встраивает, не
+  поставляет и не меняет. В Claude вы входите сами, обычным входом Anthropic (`/login`).
+- Не читает, не хранит и не передаёт токены и пароли Claude, не предлагает войти в Claude.ai
+  через себя и не обращается к API Anthropic. Лимиты подписки берёт только из событий самого
+  Claude Code (`rate_limit_event`).
+- Тратит вашу подписку или ваш ключ API, как если бы вы работали за Mac. Aeon бесплатный,
+  ничего не продаёт и ни за кого не платит.
+- Каждый ход начинает человек: сообщение, ответ на вопрос или кнопка на телефоне. Запусков по
+  расписанию и автоответов нет.
+- В названии и на иконке нет «Claude» и знаков Anthropic.
+
+Мод и демон опираются на то, что Anthropic сохранять не обещает: API модов Claude Code (ранний
+доступ), инструменты десктопного приложения (`ccd_session_mgmt`, `ccd_turn`) и его файлы сессий,
+которые демон только читает. Обновление Claude может что-то из этого сломать.
+
+Изменения, которые отходят от этих правил (читают токены, ходят в неофициальные API, запускают
+Claude без человека), в проект не принимаются, даже если работают. Форки отвечают за себя сами.
+
+## Приватность
+
+- Телефон и Mac говорят напрямую по iroh: QUIC, зашифрованный ключами самих устройств. Если
+  напрямую не пробиться, пакеты идут через публичные relay-серверы n0 (разработчиков iroh), и те
+  видят только шифротекст. Чтобы телефон нашёл Mac без открытых портов, id Mac и его relay
+  публикуются в DNS-службе n0 (`iroh.link`).
+- В коде Aeon нет аналитики и отчётов о сбоях. Транскрипты остаются на Mac, телефон хранит свой
+  кэш у себя.
+- Пуши идут через Apple: либо прямо с Mac ключом разработчика, либо через сервер пушей. Сервер
+  видит только шифротекст, ручку и вид пуша и не хранит ни токенов, ни текстов (см. «Сервер
+  пушей»). Это единственный сервер проекта, и нужен он только приложению из App Store.
+- Claude Code отправляет запросы в Anthropic, как и без Aeon, по её правилам; Aeon к ним ничего
+  не добавляет.
+
+## Участие
+
+Pull request'ы приветствуются. Перед отправкой — `cargo test --workspace` и
+`cargo clippy --workspace --all-targets`; как всё устроено и что легко сломать, написано в
+[AGENTS.md](AGENTS.md). Интерфейс по-русски, код и комментарии — по-английски. Настоящий Claude
+для проверок не нужен: есть заглушка `scripts/fake-claude.py`.
+
+iOS-приложение пока зависит от приватного `ForeskoChatSDK` (чат), и без доступа к нему его не
+собрать. Демон, мод, CLI, сервер пушей и приложение в строке меню собираются без него.
+
+## Лицензия
+
+На выбор: [MIT](LICENSE-MIT) или [Apache-2.0](LICENSE-APACHE).
+
+Если вы не оговорили иное, всё, что вы присылаете в проект, распространяется на тех же
+условиях: под обеими лицензиями, без дополнительных условий.
+
+`ForeskoChatSDK` в репозиторий не входит, и эти лицензии на него не распространяются. У
+зависимостей свои лицензии, в основном MIT и Apache-2.0, у uniffi — MPL-2.0.
