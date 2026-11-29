@@ -514,8 +514,12 @@ final class AppModel {
         if newPhase == .active {
             Task { await ClaudeSyncAutomation.runIfDue(app: self) }
         }
-        guard newPhase == .active, oldPhase == .background else { return }
-        // Connections rarely survive a suspension; start fresh rather than wait for timeouts.
+        // Back from the background, which iOS passes through `inactive` on the way to `active`.
+        // Connections rarely survive a suspension: a dead one holds the chat's subscription and
+        // the run until QUIC gives up on it, and the chat shows what it had before meanwhile. The
+        // phone may also have changed networks while locked, which iroh can't see from here.
+        guard oldPhase == .background, newPhase != .background else { return }
+        await node?.networkChanged()
         await node?.resetConnections()
     }
 }
