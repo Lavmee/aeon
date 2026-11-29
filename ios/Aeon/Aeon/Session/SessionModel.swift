@@ -232,7 +232,8 @@ final class SessionModel {
         keeping.finish()
     }
 
-    var messages: [ChatMessage] { transcript.messages }
+    /// The chat's rows, your messages on their way to Claude last.
+    var messages: [ChatMessage] { transcript.shownMessages }
 
     var unansweredPrompts: Int { openPrompts.count }
 

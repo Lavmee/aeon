@@ -180,7 +180,10 @@ new ones.
   before the turn's `result`: the phone then doesn't close its side after that `result`
   (`turnFollows` in `SessionModel`), or the daemon would refuse the permissions in the message's
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
-  · Edit · Cancel".
+  · Edit · Cancel". The chat shows the phone's messages on their way to Claude (sending, queued,
+  waiting, sent) last, above only the live row, where they will be once Claude has them
+  (`TranscriptState.shownMessages`); the model keeps them where they were written until the
+  transcript has them (`settle`), or until they are canceled or fail, when they stay where shown.
 - Transcripts are `~/.claude/projects/<folder>/<session>.jsonl`. Records are written by block, and a
   record's time is when its block ended. Messages sent during a turn lie as an `attachment` with
   `queued_command`, not as `user`.

@@ -324,8 +324,12 @@ struct TranscriptState: Sendable {
         let yours = later.filter { Self.isYoursUndelivered(messages[$0]) }
         let earlier = later.filter { !Self.isYoursUndelivered(messages[$0]) }
         guard !earlier.isEmpty else { return }
-        let order = Array(0..<index) + earlier + [index] + yours
-        // Where each message goes, by where it was: the calls and messages kept by place follow.
+        reorder(Array(0..<index) + earlier + [index] + yours)
+    }
+
+    /// Puts the messages in `order`, given as where each was: the calls and messages kept by place
+    /// follow them.
+    private mutating func reorder(_ order: [Int]) {
         var moved = Array(messages.indices)
         for (new, old) in order.enumerated() {
             moved[old] = new
@@ -334,6 +338,22 @@ struct TranscriptState: Sendable {
         toolMessageIndex = toolMessageIndex.mapValues { moved[$0] }
         openGroupIndex = openGroupIndex.map { moved[$0] }
         pendingOutgoing = pendingOutgoing.map { (index: moved[$0.index], text: $0.text) }
+    }
+
+    /// The messages as the chat shows them: yours on their way to Claude come last, where they
+    /// will be once it has them, rather than where you wrote them while it worked.
+    var shownMessages: [ChatMessage] {
+        guard let first = messages.firstIndex(where: Self.isOnItsWay) else { return messages }
+        let rest = messages[first...]
+        guard rest.contains(where: { !Self.isOnItsWay($0) }) else { return messages }
+        return Array(messages[..<first]) + rest.filter { !Self.isOnItsWay($0) } + rest.filter(Self.isOnItsWay)
+    }
+
+    /// A message of yours that goes to Claude when it can: being sent, kept for when the Mac is
+    /// back, waiting for the turn, or given to Claude and not yet in its transcript.
+    private static func isOnItsWay(_ message: ChatMessage) -> Bool {
+        guard let state = message.custom?.value(as: UserMessage.self)?.state else { return false }
+        return [.sending, .queued, .waiting, .sent].contains(state)
     }
 
     /// A message of yours the transcript doesn't have yet: one being sent, waiting, kept for when
@@ -441,8 +461,14 @@ struct TranscriptState: Sendable {
 
     mutating func setUserState(_ state: UserMessage.State, at index: Int) {
         guard messages.indices.contains(index), var message = messages[index].custom?.value(as: UserMessage.self) else { return }
+        let wasOnItsWay = Self.isOnItsWay(messages[index])
         message.state = state
         messages[index].custom = ChatCustomContent(message)
+        if wasOnItsWay, state == .withdrawn || state == .failed {
+            // It won't go: it stays where the chat showed it, and what comes later goes under it.
+            let others = messages.indices.filter { $0 != index }
+            reorder(others.filter { !Self.isOnItsWay(messages[$0]) } + [index] + others.filter { Self.isOnItsWay(messages[$0]) })
+        }
     }
 
     mutating func setEarlier(_ state: EarlierMessages.State) {
