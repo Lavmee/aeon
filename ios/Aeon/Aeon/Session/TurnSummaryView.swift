@@ -12,18 +12,34 @@ struct TurnSummaryView: View {
                 changesCard(changes)
             }
             HStack(spacing: 6) {
-                Image(systemName: summary.succeeded ? "checkmark.circle" : "xmark.circle")
+                Image(systemName: mark)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(summary.succeeded ? Color.success : Color.danger)
+                    .foregroundStyle(markColor)
                     .accessibilityHidden(true)
                 Text(summary.text)
             }
             .font(.footnote)
-            .foregroundStyle(summary.succeeded ? Color.inkSecondary : Color.dangerInk)
+            .foregroundStyle(summary.outcome == .failed ? Color.dangerInk : Color.inkSecondary)
             .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var mark: String {
+        switch summary.outcome {
+        case .done: "checkmark.circle"
+        case .stopped: "stop.circle"
+        case .failed: "xmark.circle"
+        }
+    }
+
+    private var markColor: Color {
+        switch summary.outcome {
+        case .done: .success
+        case .stopped: .inkSecondary
+        case .failed: .danger
+        }
     }
 
     private func changesCard(_ changes: TurnChanges) -> some View {

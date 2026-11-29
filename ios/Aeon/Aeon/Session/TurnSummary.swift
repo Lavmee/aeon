@@ -2,7 +2,7 @@ import Foundation
 
 /// The end of a turn: what it changed, how it ended, how long it took, what it cost.
 struct TurnSummary: Hashable, Sendable {
-    let succeeded: Bool
+    let outcome: Outcome
     let label: String
     let duration: Duration?
     let steps: Int?
@@ -14,9 +14,17 @@ struct TurnSummary: Hashable, Sendable {
     /// The files the turn's edits changed.
     var changes: TurnChanges?
 
-    init(succeeded: Bool, label: String, duration: Duration?, steps: Int?, costUSD: Double?, limitShare: Double? = nil,
+    /// How the turn ended: the line's mark and color.
+    enum Outcome: Hashable, Sendable {
+        case done
+        /// You stopped it: no error, nor the work done.
+        case stopped
+        case failed
+    }
+
+    init(outcome: Outcome, label: String, duration: Duration?, steps: Int?, costUSD: Double?, limitShare: Double? = nil,
          changes: TurnChanges? = nil) {
-        self.succeeded = succeeded
+        self.outcome = outcome
         self.label = label
         self.duration = duration
         self.steps = steps
@@ -25,11 +33,11 @@ struct TurnSummary: Hashable, Sendable {
         self.changes = changes
     }
 
-    /// `Done in 1 min, 48 sec · 3% of limit`, `Stopped with an error · 12 sec`.
+    /// `Done in 1 min, 48 sec · 3% of limit`, `Stopped by an error · 12 sec`.
     var text: String {
         let time = duration?.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         var parts: [String] = []
-        if succeeded {
+        if outcome == .done {
             parts.append(time.map { String(localized: "\(label) in \($0)") } ?? label)
         } else {
             parts.append(label)

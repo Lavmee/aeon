@@ -450,7 +450,9 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         first_line: Option<u64>,
     },
-    /// One raw `stream-json` message from the Claude Code CLI (`Run`).
+    /// One raw `stream-json` message from the Claude Code CLI (`Run`). A `result` also carries
+    /// `aeon_transcript_lines`, how many complete lines the session's transcript had as it came:
+    /// the turn's end goes after them, which the transcript's stream may bring after the result.
     Claude {
         event: Value,
     },

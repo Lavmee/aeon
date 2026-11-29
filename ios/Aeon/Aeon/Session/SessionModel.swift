@@ -163,6 +163,12 @@ final class SessionModel {
     @ObservationIgnored private var rejoining: Task<Void, Never>?
     /// A message that waited went to Claude as the turn ended: another turn follows in the run.
     @ObservationIgnored private var turnFollows = false
+    /// Stop was pressed in this phone's run during the turn: an error it ends with, and Claude's
+    /// exit after it, are the stop's, not failures.
+    @ObservationIgnored private var stopAsked = false
+    /// Turns' ends that wait for the transcript to reach the line the Mac counted as each ended:
+    /// the transcript's stream may bring the turn's last records after the run's `result`.
+    @ObservationIgnored private var endsAwaitingLines: [(summary: TurnSummary, line: UInt64)] = []
     /// The five-hour window of the limits as the turn began, as the first of Claude's requests in
     /// it read it, and as the last did: how far the turn moved it. Other sessions on the account
     /// move it too, meanwhile.
@@ -501,10 +507,15 @@ final class SessionModel {
                 }
             }
             transcript = state
+            showTurnEnds(upTo: transcript.nextLine ?? 0)
         } else {
             // In place, in one go on the main thread: the chat draws once for all of them.
             for line in lines {
                 transcript.apply(line: line.line, entry: line.entry)
+                // A turn's end goes after its last record, before what the next turn said.
+                if !endsAwaitingLines.isEmpty {
+                    showTurnEnds(upTo: line.line + 1)
+                }
             }
         }
         sync()
@@ -907,6 +918,7 @@ final class SessionModel {
     /// background ends.
     private func beginTurn() {
         phase = .working
+        stopAsked = false
         runStartedAt = .now
         measureTurn(from: freshLimit())
     }
@@ -945,6 +957,7 @@ final class SessionModel {
         self.run = run
         runIsClosing = false
         turnFollows = false
+        stopAsked = false
         runTasks = []
         runStartedAt = .now
         // A model with effort thinks as it sees fit: the transcript tells.
@@ -980,14 +993,15 @@ final class SessionModel {
                     runReachedClaude = true
                 case .claude(let event) where event["type"]?.string == "result":
                     let failed = event["is_error"]?.bool == true
-                    if failed {
+                    if failed, !stopAsked {
                         runError = explain(event["result"]?.string ?? String(localized: "Claude ended the turn with an error"))
                     }
-                    transcript.append(.custom(.incoming, turnSummary(of: event, failed: failed)))
+                    showTurnEnd(turnSummary(of: event, failed: failed), atLine: event["aeon_transcript_lines"]?.number.map { UInt64($0) })
                     if turnFollows {
                         // The message that waited is the next turn: the run stays open to answer
                         // what Claude asks in it.
                         turnFollows = false
+                        stopAsked = false
                         runStartedAt = .now
                         measureTurn(from: limitInTurn)
                     } else if !runTasks.isEmpty {
@@ -1011,7 +1025,7 @@ final class SessionModel {
                     runError = explain(message)
                     if !runReachedClaude { markNotSent() }
                 case .finished(_, let exitCode):
-                    if let exitCode, exitCode != 0, runError == nil {
+                    if let exitCode, exitCode != 0, runError == nil, !stopAsked {
                         runError = String(localized: "Claude exited with code \(Int(exitCode))")
                     }
                 case .started, .claude:
@@ -1043,6 +1057,7 @@ final class SessionModel {
         runLost = false
         runIsClosing = false
         turnFollows = false
+        stopAsked = false
         runTasks = []
         runStartedAt = nil
         runThinks = nil
@@ -1160,21 +1175,62 @@ final class SessionModel {
     /// pays nothing per turn, the share of its limit the turn took stands instead.
     private func turnSummary(of event: JSONValue, failed: Bool) -> TurnSummary {
         let label: String
+        let outcome: TurnSummary.Outcome
         switch event["subtype"]?.string {
-        case "error_max_turns": label = String(localized: "Stopped: step limit")
-        case _ where failed: label = String(localized: "Stopped by an error")
-        default: label = String(localized: "Done")
+        // Claude Code ends a stopped turn as failed. One that ended well although Stop was pressed
+        // was over before the stop came: it is done.
+        case _ where failed && stopAsked:
+            label = String(localized: "Stopped by you")
+            outcome = .stopped
+        case "error_max_turns":
+            label = String(localized: "Stopped: step limit")
+            outcome = .failed
+        case _ where failed:
+            label = String(localized: "Stopped by an error")
+            outcome = .failed
+        default:
+            label = String(localized: "Done")
+            outcome = .done
         }
         let subscription = limitInTurn != nil || AppModel.keptLimits(host: hostId) != nil
         return TurnSummary(
-            succeeded: !failed,
+            outcome: outcome,
             label: label,
             duration: event["duration_ms"]?.number.map { .milliseconds(Int64($0)) },
             steps: event["num_turns"]?.number.map { Int($0) },
             costUSD: subscription ? nil : event["total_cost_usd"]?.number,
-            limitShare: limitShare(),
-            changes: turnChanges()
+            limitShare: limitShare()
         )
+    }
+
+    /// Puts a turn's end in the chat once the transcript has the turn's last records: those up to
+    /// `line`, the count the Mac took as the turn ended. Shown at once by a Mac that doesn't count,
+    /// and after a few seconds if the records don't come.
+    private func showTurnEnd(_ summary: TurnSummary, atLine line: UInt64?) {
+        guard let line, (transcript.nextLine ?? 0) < line else {
+            appendTurnEnd(summary)
+            return
+        }
+        endsAwaitingLines.append((summary, line))
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            showTurnEnds(upTo: .max)
+        }
+    }
+
+    /// The turns' ends whose records the transcript has up to `next`, the line it awaits.
+    private func showTurnEnds(upTo next: UInt64) {
+        while let end = endsAwaitingLines.first, end.line <= next {
+            endsAwaitingLines.removeFirst()
+            appendTurnEnd(end.summary)
+        }
+    }
+
+    /// The turn's end with what its edits changed, which the transcript has by now.
+    private func appendTurnEnd(_ summary: TurnSummary) {
+        var summary = summary
+        summary.changes = turnChanges()
+        transcript.append(.custom(.incoming, summary))
     }
 
     // MARK: The limits a turn takes
@@ -1356,8 +1412,10 @@ final class SessionModel {
 
     func interrupt() {
         if let run {
+            stopAsked = true
             Task { try? await run.interrupt() }
         } else if runLost {
+            stopAsked = true
             // Back from the background before the run is: it stops once taken over.
             Task {
                 await rejoinRun()

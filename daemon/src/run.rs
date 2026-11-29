@@ -55,6 +55,9 @@ pub struct RunSpec {
     pub rejoins: bool,
     /// Phones' messages that wait for the turn to end.
     pub held: std::sync::Arc<crate::held::Held>,
+    /// The projects folder and the index that counts transcripts' lines, for the line each
+    /// `result` came at (`aeon_transcript_lines`). None where there is no transcript to count.
+    pub transcripts: Option<(PathBuf, std::sync::Arc<crate::index::Index>)>,
 }
 
 /// Settings for `--settings` over the Mac's, for this run: thinking on or off, and fast mode,
@@ -133,6 +136,14 @@ fn ends_no_turn(result: &Value) -> bool {
     result.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification")
         && result.get("num_turns").and_then(Value::as_u64) == Some(0)
         && result.get("is_error").and_then(Value::as_bool) != Some(true)
+}
+
+/// How many complete lines the session's transcript has, numbered as phones get them: the line
+/// a `result` came at. The transcript's stream may bring the turn's last records after the run's
+/// `result`, and the phone puts the turn's end after them. Blocking.
+fn transcript_lines(projects: &std::path::Path, index: &crate::index::Index, session: &str) -> Option<u64> {
+    let path = crate::sessions::find_session_file(projects, session).ok()?;
+    index.locate(&path, u64::MAX).ok().map(|(_, count)| count)
 }
 
 /// A `result` as the log keeps it: without Claude's last words and the token counts.
@@ -334,7 +345,7 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
         let until = bridge.unattended_until.filter(|_| unattended);
         tokio::select! {
             msg = stdout.next::<Value>() => {
-                let msg = match msg {
+                let mut msg = match msg {
                     Ok(Some(msg)) => msg,
                     Ok(None) => break,
                     Err(e) => { tracing::warn!("unreadable CLI output: {e:#}"); continue; }
@@ -349,6 +360,13 @@ pub async fn run(spec: RunSpec, client: Client, mut joins: mpsc::UnboundedReceiv
                         continue;
                     }
                     tracing::info!(session = %spec.session_id, %before, %result, "turn ended");
+                    if let Some((projects, index)) = spec.transcripts.clone() {
+                        let session = spec.session_id.clone();
+                        let counted = tokio::task::spawn_blocking(move || transcript_lines(&projects, &index, &session));
+                        if let Ok(Some(lines)) = counted.await {
+                            msg["aeon_transcript_lines"] = lines.into();
+                        }
+                    }
                 } else {
                     trail.note(&msg);
                 }
@@ -718,6 +736,7 @@ mod tests {
             fast: false,
             rejoins: true,
             held,
+            transcripts: None,
         }
     }
 
@@ -1079,5 +1098,20 @@ mod tests {
         for turn in [taken, failed, command] {
             assert!(!ends_no_turn(&turn), "{turn}");
         }
+    }
+
+    /// A `result` counts the transcript's lines as the phone numbers them: a line Claude Code is
+    /// still writing isn't one yet, and a session with no transcript has no count.
+    #[test]
+    fn a_result_counts_the_complete_lines() {
+        let projects = std::env::temp_dir().join(format!("aeon-lines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&projects);
+        std::fs::create_dir_all(projects.join("-home-x")).unwrap();
+        let session = "0e5a9c1e-7f3b-4c2a-9d8e-1a2b3c4d5e6f";
+        std::fs::write(projects.join("-home-x").join(format!("{session}.jsonl")), "{}\n{}\n{}\n{\"type\":").unwrap();
+        let index = crate::index::Index::default();
+        assert_eq!(transcript_lines(&projects, &index, session), Some(3));
+        assert_eq!(transcript_lines(&projects, &index, "11111111-2222-3333-4444-555555555555"), None);
+        std::fs::remove_dir_all(&projects).unwrap();
     }
 }

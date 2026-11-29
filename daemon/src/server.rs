@@ -373,6 +373,7 @@ async fn dispatch(
                 fast: fast == Some(true),
                 rejoins: rejoins == Some(true),
                 held: daemon.held.clone(),
+                transcripts: Some((daemon.projects_dir.clone(), daemon.index.clone())),
             };
             // The run goes on when this stream is lost, until Claude exits: it is no longer
             // running then, whatever became of the stream.
