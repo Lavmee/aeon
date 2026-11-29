@@ -26,6 +26,7 @@ enum TranscriptParser {
                 return userPieces(entry["message"]?["content"], result: entry["toolUseResult"])
             }
         case "assistant":
+            if isNoResponse(entry["message"]) { return [] }
             return assistantPieces(entry["message"]?["content"])
         case "system" where entry["subtype"]?.string == "compact_boundary":
             return [.notice(String(localized: "Context compacted"))]
@@ -130,6 +131,13 @@ enum TranscriptParser {
                 return nil
             }
         }
+    }
+
+    /// The reply Claude Code writes itself for a turn that was stopped, as it takes the next
+    /// message: nobody said it. Its other replies of its own (an API's error, a limit reached)
+    /// tell why a turn ended and stay.
+    private static func isNoResponse(_ message: JSONValue?) -> Bool {
+        message?["model"]?.string == "<synthetic>" && text(of: message?["content"]) == "No response requested."
     }
 
     /// Wrappers Claude Code adds around user turns that nobody typed.
