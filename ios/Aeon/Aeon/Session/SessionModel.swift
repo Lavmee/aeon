@@ -438,6 +438,9 @@ final class SessionModel {
                 if caughtUp {
                     // In place: a copy would copy every tool's input and output for one line.
                     transcript.apply(line: line.line, entry: line.entry)
+                    if !endsAwaitingLines.isEmpty {
+                        showTurnEnds(upTo: line.line + 1)
+                    }
                     sync()
                     keeping.yield([line])
                 } else {
