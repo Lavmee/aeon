@@ -2,7 +2,7 @@ import AeonCore
 import Foundation
 
 /// Lines added and removed by an Edit, MultiEdit or Write call, from its input.
-struct DiffStat: Hashable, Sendable {
+struct DiffStat: Hashable, Sendable, Codable {
     let added: Int
     let removed: Int
 

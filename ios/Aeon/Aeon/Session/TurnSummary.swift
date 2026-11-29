@@ -1,9 +1,8 @@
 import Foundation
 
 /// The end of a turn: what it changed, how it ended, how long it took, what it cost.
-struct TurnSummary: Hashable, Sendable {
+struct TurnSummary: Hashable, Sendable, Codable {
     let outcome: Outcome
-    let label: String
     let duration: Duration?
     let steps: Int?
     /// What Claude Code counts at the API's prices, for an account that pays them; a subscription
@@ -14,23 +13,36 @@ struct TurnSummary: Hashable, Sendable {
     /// The files the turn's edits changed.
     var changes: TurnChanges?
 
-    /// How the turn ended: the line's mark and color.
-    enum Outcome: Hashable, Sendable {
+    /// How the turn ended: the line's words, mark and color.
+    enum Outcome: String, Hashable, Sendable, Codable {
         case done
         /// You stopped it: no error, nor the work done.
         case stopped
+        /// Claude took as many steps as the run allows.
+        case stepLimit
         case failed
+
+        var isFailure: Bool { self == .stepLimit || self == .failed }
     }
 
-    init(outcome: Outcome, label: String, duration: Duration?, steps: Int?, costUSD: Double?, limitShare: Double? = nil,
-         changes: TurnChanges? = nil) {
+    init(outcome: Outcome, duration: Duration?, steps: Int?, costUSD: Double?, limitShare: Double? = nil, changes: TurnChanges? = nil) {
         self.outcome = outcome
-        self.label = label
         self.duration = duration
         self.steps = steps
         self.costUSD = costUSD
         self.limitShare = limitShare
         self.changes = changes
+    }
+
+    /// The outcome's words, in the language the phone speaks now rather than the one it spoke when
+    /// the turn ended: the summary is kept.
+    var label: String {
+        switch outcome {
+        case .done: String(localized: "Done")
+        case .stopped: String(localized: "Stopped by you")
+        case .stepLimit: String(localized: "Stopped: step limit")
+        case .failed: String(localized: "Stopped by an error")
+        }
     }
 
     /// `Done in 1 min, 48 sec · 3% of limit`, `Stopped by an error · 12 sec`.
@@ -57,8 +69,18 @@ struct TurnSummary: Hashable, Sendable {
 }
 
 /// What a turn's edits changed.
-struct TurnChanges: Hashable, Sendable {
+struct TurnChanges: Hashable, Sendable, Codable {
     /// The paths, as the calls gave them, in the order first changed.
     let files: [String]
     let diff: DiffStat
+}
+
+/// A turn's end as the chat keeps it, beside the transcript, which doesn't have it: it goes after
+/// the transcript's lines before `line`, its turn's last records.
+struct TurnEnd: Hashable, Sendable, Codable {
+    /// The chat message's: the same each time the chat is built, so that the chat keeps its place
+    /// when earlier messages go in on top.
+    let id: String
+    let line: UInt64
+    let summary: TurnSummary
 }

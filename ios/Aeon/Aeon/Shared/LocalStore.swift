@@ -3,9 +3,9 @@ import Foundation
 import SQLite3
 
 /// What the phone keeps of each Mac, so that the app opens at once and reads without a
-/// connection: the session list, the transcript lines it has seen, and messages written while the
-/// Mac was away. SQLite in Application Support, left out of backups; one connection, used from
-/// this actor only, off the main thread.
+/// connection: the session list, the transcript lines it has seen, the ends of the turns it ran,
+/// and messages written while the Mac was away. SQLite in Application Support, left out of
+/// backups; one connection, used from this actor only, off the main thread.
 actor LocalStore {
     static let shared = LocalStore()
 
@@ -135,9 +135,33 @@ actor LocalStore {
     /// The transcript was rewritten on the Mac (it got shorter): what is kept no longer matches.
     func forget(host: String, session: String) {
         transaction {
-            execute("DELETE FROM lines WHERE host = ? AND session = ?", [.text(host), .text(session)])
-            execute("DELETE FROM transcripts WHERE host = ? AND session = ?", [.text(host), .text(session)])
+            for table in ["lines", "transcripts", "turn_ends"] {
+                execute("DELETE FROM \(table) WHERE host = ? AND session = ?", [.text(host), .text(session)])
+            }
         }
+    }
+
+    // MARK: Turns' ends
+
+    /// The ends of the turns the phone ran in the session, by their lines, in the order they came.
+    /// They are numbered as the Mac numbers the transcript's lines, so they outlive the kept lines
+    /// when those are fetched again.
+    func turnEnds(host: String, session: String) -> [TurnEnd] {
+        let decoder = JSONDecoder()
+        var out: [TurnEnd] = []
+        query("SELECT json FROM turn_ends WHERE host = ? AND session = ? ORDER BY line, created_ms",
+              [.text(host), .text(session)]) { row in
+            if let end = try? decoder.decode(TurnEnd.self, from: row.blob(0)) {
+                out.append(end)
+            }
+        }
+        return out
+    }
+
+    func keep(_ end: TurnEnd, host: String, session: String) {
+        guard let json = try? JSONEncoder().encode(end) else { return }
+        execute("INSERT OR REPLACE INTO turn_ends(host, session, id, line, created_ms, json) VALUES (?, ?, ?, ?, ?, ?)",
+                [.text(host), .text(session), .text(end.id), .int(Int64(end.line)), .int(Self.nowMs), .blob(json)])
     }
 
     private func touch(host: String, session: String) {
@@ -169,18 +193,25 @@ actor LocalStore {
     /// Everything of a Mac this phone no longer pairs with.
     func forget(host: String) {
         transaction {
-            for table in ["sessions", "lines", "transcripts", "outbox"] {
+            for table in ["sessions", "lines", "transcripts", "turn_ends", "outbox"] {
                 execute("DELETE FROM \(table) WHERE host = ?", [.text(host)])
             }
         }
     }
 
-    /// Drops transcripts not opened for a month.
+    /// Drops transcripts not opened for a month with their turns' ends, and turns' ends a month old
+    /// whose lines the phone no longer has.
     func prune() {
         let before = Self.nowMs - Int64(Self.keep * 1000)
         transaction {
-            execute("DELETE FROM lines WHERE (host, session) IN (SELECT host, session FROM transcripts WHERE opened_ms < ?)", [.int(before)])
+            for table in ["lines", "turn_ends"] {
+                execute("""
+                    DELETE FROM \(table) WHERE (host, session) IN (SELECT host, session FROM transcripts WHERE opened_ms < ?)
+                    """, [.int(before)])
+            }
             execute("DELETE FROM transcripts WHERE opened_ms < ?", [.int(before)])
+            execute("DELETE FROM turn_ends WHERE created_ms < ? AND (host, session) NOT IN (SELECT host, session FROM transcripts)",
+                    [.int(before)])
         }
     }
 
@@ -210,6 +241,8 @@ actor LocalStore {
                 PRIMARY KEY(host, session, line)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS transcripts(host TEXT NOT NULL, session TEXT NOT NULL, first_line INTEGER NOT NULL,
                 next_line INTEGER NOT NULL, opened_ms INTEGER NOT NULL, PRIMARY KEY(host, session)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS turn_ends(host TEXT NOT NULL, session TEXT NOT NULL, id TEXT NOT NULL, line INTEGER NOT NULL,
+                created_ms INTEGER NOT NULL, json BLOB NOT NULL, PRIMARY KEY(host, session, id)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, host TEXT NOT NULL, session TEXT NOT NULL, text TEXT NOT NULL,
                 created_ms INTEGER NOT NULL);
             """

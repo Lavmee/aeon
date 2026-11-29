@@ -19,7 +19,7 @@ struct TurnSummaryView: View {
                 Text(summary.text)
             }
             .font(.footnote)
-            .foregroundStyle(summary.outcome == .failed ? Color.dangerInk : Color.inkSecondary)
+            .foregroundStyle(summary.outcome.isFailure ? Color.dangerInk : Color.inkSecondary)
             .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: 560, alignment: .leading)
@@ -30,7 +30,7 @@ struct TurnSummaryView: View {
         switch summary.outcome {
         case .done: "checkmark.circle"
         case .stopped: "stop.circle"
-        case .failed: "xmark.circle"
+        case .stepLimit, .failed: "xmark.circle"
         }
     }
 
@@ -38,7 +38,7 @@ struct TurnSummaryView: View {
         switch summary.outcome {
         case .done: .success
         case .stopped: .inkSecondary
-        case .failed: .danger
+        case .stepLimit, .failed: .danger
         }
     }
 

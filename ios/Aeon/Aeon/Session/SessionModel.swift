@@ -169,6 +169,9 @@ final class SessionModel {
     /// Turns' ends that wait for the transcript to reach the line the Mac counted as each ended:
     /// the transcript's stream may bring the turn's last records after the run's `result`.
     @ObservationIgnored private var endsAwaitingLines: [(summary: TurnSummary, line: UInt64)] = []
+    /// The ends of the turns the phone ran in the session, kept and shown: the chat built anew
+    /// puts them back among the transcript's lines.
+    @ObservationIgnored private var turnEnds: [TurnEnd] = []
     /// The five-hour window of the limits as the turn began, as the first of Claude's requests in
     /// it read it, and as the last did: how far the turn moved it. Other sessions on the account
     /// move it too, meanwhile.
@@ -395,6 +398,8 @@ final class SessionModel {
 
     /// The kept lines, built into messages off the main thread, and messages queued offline.
     private func openKept() async {
+        let kept = await store.turnEnds(host: hostId, session: sessionId)
+        turnEnds = kept + turnEnds.filter { end in !kept.contains { $0.id == end.id } }
         guard transcript.messages.isEmpty, let span = await store.span(host: hostId, session: sessionId) else {
             await showQueued()
             return
@@ -405,7 +410,8 @@ final class SessionModel {
             await showQueued()
             return
         }
-        let built = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from) }.value
+        let ends = turnEnds
+        let built = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from, turnEnds: ends) }.value
         guard transcript.messages.isEmpty else { return }
         transcript = built
         isLoaded = true
@@ -501,9 +507,11 @@ final class SessionModel {
     /// A batch of lines as one change of the chat.
     private func apply(_ lines: [TranscriptLine], first: UInt64?) {
         if transcript.nextLine == nil {
-            // The first lines: messages the phone had before them (written offline) go after.
-            var state = TranscriptState.build(lines, firstLine: first ?? lines.first?.line, expandsSteps: isDetailed)
-            for message in transcript.messages {
+            // The first lines: messages the phone had before them (written offline) go after, but
+            // for turns' ends, which go among the lines.
+            var state = TranscriptState.build(lines, firstLine: first ?? lines.first?.line, expandsSteps: isDetailed, turnEnds: turnEnds)
+            let built = Set(state.messages.map(\.id))
+            for message in transcript.messages where !built.contains(message.id) {
                 let index = state.append(message)
                 if let user = message.custom?.value(as: UserMessage.self), user.state == .sending {
                     state.pendingOutgoing.append((index, user.text))
@@ -530,6 +538,7 @@ final class SessionModel {
 
     private func startOver() async {
         await store.forget(host: hostId, session: sessionId)
+        turnEnds = []
         transcript = TranscriptState()
         transcript.expandsSteps = isDetailed
         promptRefs = [:]
@@ -579,7 +588,10 @@ final class SessionModel {
     /// above and stays where it is.
     private func rebuild(with lines: [TranscriptLine], from: UInt64) async {
         let expands = isDetailed
-        var state = await Task.detached(priority: .userInitiated) { TranscriptState.build(lines, firstLine: from, expandsSteps: expands) }.value
+        let ends = turnEnds
+        var state = await Task.detached(priority: .userInitiated) {
+            TranscriptState.build(lines, firstLine: from, expandsSteps: expands, turnEnds: ends)
+        }.value
         let carried = transcript.messages.filter { message in
             guard let user = message.custom?.value(as: UserMessage.self) else { return false }
             return user.state != .delivered && user.state != .sent
@@ -1177,28 +1189,17 @@ final class SessionModel {
     /// API's prices from its start, the turns before this run's included: for a subscription, which
     /// pays nothing per turn, the share of its limit the turn took stands instead.
     private func turnSummary(of event: JSONValue, failed: Bool) -> TurnSummary {
-        let label: String
-        let outcome: TurnSummary.Outcome
-        switch event["subtype"]?.string {
+        let outcome: TurnSummary.Outcome = switch event["subtype"]?.string {
         // Claude Code ends a stopped turn as failed. One that ended well although Stop was pressed
         // was over before the stop came: it is done.
-        case _ where failed && stopAsked:
-            label = String(localized: "Stopped by you")
-            outcome = .stopped
-        case "error_max_turns":
-            label = String(localized: "Stopped: step limit")
-            outcome = .failed
-        case _ where failed:
-            label = String(localized: "Stopped by an error")
-            outcome = .failed
-        default:
-            label = String(localized: "Done")
-            outcome = .done
+        case _ where failed && stopAsked: .stopped
+        case "error_max_turns": .stepLimit
+        case _ where failed: .failed
+        default: .done
         }
         let subscription = limitInTurn != nil || AppModel.keptLimits(host: hostId) != nil
         return TurnSummary(
             outcome: outcome,
-            label: label,
             duration: event["duration_ms"]?.number.map { .milliseconds(Int64($0)) },
             steps: event["num_turns"]?.number.map { Int($0) },
             costUSD: subscription ? nil : event["total_cost_usd"]?.number,
@@ -1211,7 +1212,7 @@ final class SessionModel {
     /// and after a few seconds if the records don't come.
     private func showTurnEnd(_ summary: TurnSummary, atLine line: UInt64?) {
         guard let line, (transcript.nextLine ?? 0) < line else {
-            appendTurnEnd(summary)
+            appendTurnEnd(summary, line: line ?? transcript.nextLine ?? 0)
             return
         }
         endsAwaitingLines.append((summary, line))
@@ -1225,15 +1226,20 @@ final class SessionModel {
     private func showTurnEnds(upTo next: UInt64) {
         while let end = endsAwaitingLines.first, end.line <= next {
             endsAwaitingLines.removeFirst()
-            appendTurnEnd(end.summary)
+            appendTurnEnd(end.summary, line: end.line)
         }
     }
 
-    /// The turn's end with what its edits changed, which the transcript has by now.
-    private func appendTurnEnd(_ summary: TurnSummary) {
+    /// The turn's end with what its edits changed, which the transcript has by now, kept to go
+    /// after the transcript's lines before `line` when the chat is built anew.
+    private func appendTurnEnd(_ summary: TurnSummary, line: UInt64) {
         var summary = summary
         summary.changes = turnChanges()
-        transcript.append(.custom(.incoming, summary))
+        let before = turnEnds.count(where: { $0.line == line })
+        let end = TurnEnd(id: before == 0 ? "end.\(line)" : "end.\(line).\(before)", line: line, summary: summary)
+        turnEnds.append(end)
+        transcript.append(end)
+        Task { await store.keep(end, host: hostId, session: sessionId) }
     }
 
     // MARK: The limits a turn takes

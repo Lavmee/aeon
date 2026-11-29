@@ -75,8 +75,11 @@ struct TranscriptState: Sendable {
     /// As much of a tool's output as its details show.
     static let maxOutput = 20_000
 
-    /// The messages of `lines`, with a row offering earlier ones first when the session has more.
-    static func build(_ lines: [TranscriptLine], firstLine: UInt64? = nil, expandsSteps: Bool = false) -> TranscriptState {
+    /// The messages of `lines`, with a row offering earlier ones first when the session has more,
+    /// and the ends of the phone's turns among them, each after its turn's last line. An end whose
+    /// turn ended before the first line, or after the last, isn't shown.
+    static func build(_ lines: [TranscriptLine], firstLine: UInt64? = nil, expandsSteps: Bool = false,
+                      turnEnds: [TurnEnd] = []) -> TranscriptState {
         var state = TranscriptState()
         state.expandsSteps = expandsSteps
         let start = firstLine ?? lines.first?.line
@@ -84,8 +87,22 @@ struct TranscriptState: Sendable {
             state.messages.append(.custom(id: EarlierMessages.id, .incoming, EarlierMessages(state: .idle)))
         }
         state.firstLine = start
+        // In the order they came where several ends share a line.
+        let ends = turnEnds.enumerated()
+            .filter { $0.element.line > (start ?? 0) }
+            .sorted { ($0.element.line, $0.offset) < ($1.element.line, $1.offset) }
+            .map(\.element)
+        var nextEnd = 0
         for line in lines {
+            while nextEnd < ends.count, ends[nextEnd].line <= line.line {
+                state.append(ends[nextEnd])
+                nextEnd += 1
+            }
             state.apply(line: line.line, entry: line.entry)
+        }
+        while nextEnd < ends.count, ends[nextEnd].line <= (state.nextLine ?? 0) {
+            state.append(ends[nextEnd])
+            nextEnd += 1
         }
         return state
     }
@@ -371,6 +388,11 @@ struct TranscriptState: Sendable {
         openGroupIndex = nil
         messages.append(message)
         return messages.count - 1
+    }
+
+    /// The end of a turn of the phone's run, under what the chat has.
+    mutating func append(_ end: TurnEnd) {
+        append(.custom(id: end.id, .incoming, end.summary))
     }
 
     mutating func update(at index: Int, _ change: (inout ChatMessage) -> Void) {

@@ -341,6 +341,9 @@ looked for: walking the home folder would ask for access to Documents.
   left, and the open session's panel on the right (`Session/SessionPanel.swift`). Both sides are one
   `DrawerState` and one gesture.
 - The phone app keeps transcript lines in SQLite (`Shared/LocalStore.swift`). If the daemon starts
-  giving lines differently, raise `linesFormat`: the cache is dropped once.
+  giving lines differently, raise `linesFormat`: the lines are dropped once. Beside them it keeps
+  the ends of the turns it ran (`TurnEnd`), which the transcript doesn't have, by the Mac's number
+  of the line each goes before: they stay when the lines are dropped, and the chat built anew puts
+  them back after their turn's last records.
 - New `.swift` files join the project by themselves (synchronized groups: the app's `Aeon/`, the
   extension's `Notifications/`); no need to touch `project.pbxproj`.
