@@ -1,8 +1,9 @@
 import AeonCore
 import SwiftUI
 
-/// The settings' notifications: on or off, what iOS allows, and a test push from the Mac shown.
-struct PushSettingsSection: View {
+/// The notifications' screen in the settings: on or off, what iOS allows, and a test push from the
+/// Mac shown.
+struct PushSettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     private var push: PushNotifications { .shared }
@@ -11,40 +12,38 @@ struct PushSettingsSection: View {
     @State private var testResult: String?
 
     var body: some View {
-        Section {
-            Toggle("When a Session Needs You", isOn: Binding(get: { push.isOn && !isDenied }, set: turn))
-            if push.isOn, !isDenied {
-                Toggle("When Claude Finishes", isOn: Binding(get: { push.isFinishedOn }, set: { push.setFinishedOn($0) }))
-            }
-            if isDenied {
-                Button("Allow in iPhone Settings") {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        Form {
+            Section {
+                Toggle("When a Session Needs You", isOn: Binding(get: { push.isOn && !isDenied }, set: turn))
+                if push.isOn, !isDenied {
+                    Toggle("When Claude Finishes", isOn: Binding(get: { push.isFinishedOn }, set: { push.setFinishedOn($0) }))
                 }
-            } else if push.isOn {
-                Button {
-                    Task { await test() }
-                } label: {
-                    HStack {
-                        Text("Send a Test")
-                        Spacer()
-                        if isTesting { ProgressView() }
+                if isDenied {
+                    Button("Allow in iPhone Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                     }
+                } else if push.isOn {
+                    Button {
+                        Task { await test() }
+                    } label: {
+                        HStack {
+                            Text("Send a Test")
+                            Spacer()
+                            if isTesting { ProgressView() }
+                        }
+                    }
+                    .disabled(isTesting || model.remote == nil)
                 }
-                .disabled(isTesting || model.remote == nil)
+                if let note = testResult ?? push.problem {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(.inkSecondary)
+                }
+            } footer: {
+                Text(footer)
             }
-            if let note = testResult ?? push.problem {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.inkSecondary)
-            }
-        } header: {
-            Text("Notifications")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.inkSecondary)
-                .textCase(nil)
-        } footer: {
-            Text(footer)
         }
+        .navigationTitle("Notifications")
         .task { await push.refresh() }
     }
 
