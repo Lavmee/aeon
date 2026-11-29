@@ -132,7 +132,7 @@ private struct ThoughtWords: View {
 }
 
 /// What Claude does now, as the chat's last row, as the step under way is shown: thinking, with
-/// its time, or writing, or starting.
+/// its time, or writing, or starting; or the phone getting back to the Mac.
 struct LiveStatusView: View {
     let status: LiveStatus
 
@@ -147,6 +147,8 @@ struct LiveStatusView: View {
                 working(String(localized: "Writing…"))
             case .starting:
                 working(String(localized: "Starting Claude…"))
+            case .reconnecting(let host):
+                working(String(localized: "Reconnecting to \(host)…"))
             }
         }
         .frame(maxWidth: 560, alignment: .leading)

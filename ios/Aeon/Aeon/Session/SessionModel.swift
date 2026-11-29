@@ -117,6 +117,10 @@ final class SessionModel {
     var shownPlan: ShownPlan?
     /// The Mac is being tried again, after "Retry".
     private(set) var isReconnecting = false
+    /// The connection was dropped as the app came back from the background, and the phone hasn't
+    /// heard from the Mac since: what it knows of Claude is how it was as the app left, maybe
+    /// many minutes ago.
+    private(set) var isCatchingUp = false
     /// Requests answered while others still waited: the card counts `2 of 3` through them.
     private(set) var answeredInRow = 0
     /// The questions of the Mac's Claude are left to the person at the Mac, as they come.
@@ -321,7 +325,10 @@ final class SessionModel {
         if phase == .starting { return LiveStatus(kind: .starting, since: nil, excerpt: nil) }
         let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < Self.quietAfter } ?? false
         let busy = phase == .working || desktop?.busy == true || (awaitingClaude && recent)
-        guard busy, currentToolText == nil else { return nil }
+        guard busy else { return nil }
+        // Claude may have finished long ago: a clock counting on from then would say otherwise.
+        if isCatchingUp { return LiveStatus(kind: .reconnecting(to: hostName), since: nil, excerpt: nil) }
+        guard currentToolText == nil else { return nil }
         if phase == .working, liveThoughtSince != nil {
             return LiveStatus(kind: .thinking, since: liveThoughtSince, excerpt: thoughtExcerpt)
         }
@@ -387,6 +394,13 @@ final class SessionModel {
             }
             retriesNow = false
         }
+    }
+
+    /// The app dropped its connections as it came back from the background: until the transcript
+    /// catches up and the run is taken over again, the chat says so instead of showing Claude as
+    /// it was when the app left.
+    func connectionDropped() {
+        isCatchingUp = true
     }
 
     /// Tries the Mac again now rather than when the wait is over.
@@ -478,6 +492,7 @@ final class SessionModel {
                 if runLost || runsOnHost {
                     await rejoinRun()
                 }
+                isCatchingUp = false
                 await sendQueued()
             case .desktop(let presence):
                 setDesktop(presence)
@@ -1596,12 +1611,15 @@ struct ShownPlan: Identifiable, Hashable {
 }
 
 /// What Claude does now, as the chat's last row: thinking (since when, and the latest of its
-/// words when the Mac streams them), writing, or starting.
+/// words when the Mac streams them), writing, or starting; or that the phone is getting back to
+/// the Mac to find out.
 struct LiveStatus: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case thinking
         case writing
         case starting
+        /// Back from the background, the phone doesn't know yet: the Mac's name.
+        case reconnecting(to: String)
     }
 
     static let id = "live-status"

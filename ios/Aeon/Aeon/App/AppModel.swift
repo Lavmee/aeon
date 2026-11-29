@@ -516,9 +516,13 @@ final class AppModel {
         }
         // Back from the background, which iOS passes through `inactive` on the way to `active`.
         // Connections rarely survive a suspension: a dead one holds the chat's subscription and
-        // the run until QUIC gives up on it, and the chat shows what it had before meanwhile. The
-        // phone may also have changed networks while locked, which iroh can't see from here.
+        // the run until QUIC gives up on it. The phone may also have changed networks while
+        // locked, which iroh can't see from here.
         guard oldPhase == .background, newPhase != .background else { return }
+        // What the chats know of Claude is from before: they say so until they catch up.
+        for model in sessionModels.values {
+            model.connectionDropped()
+        }
         await node?.networkChanged()
         await node?.resetConnections()
     }
