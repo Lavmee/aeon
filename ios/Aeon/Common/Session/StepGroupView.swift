@@ -337,9 +337,13 @@ extension View {
     }
 }
 
+/// The light's place is worked out from the time of each frame, not animated with
+/// `repeatForever`: an endless animation begun as the words appear takes along whatever else moves
+/// then (a panel sliding in, the chat settling), and the words would go on moving with it.
 private struct Shimmer: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -0.6
+    /// One pass of the light, left to right.
+    private static let period: TimeInterval = 2.4
 
     func body(content: Content) -> some View {
         content
@@ -349,18 +353,22 @@ private struct Shimmer: ViewModifier {
                     content
                         .foregroundStyle(.ink)
                         .mask {
-                            GeometryReader { proxy in
-                                LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
-                                    .frame(width: proxy.size.width * 0.5)
-                                    .offset(x: phase * proxy.size.width)
+                            TimelineView(.animation) { context in
+                                GeometryReader { proxy in
+                                    LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                                        .frame(width: proxy.size.width * 0.5)
+                                        .offset(x: Self.phase(at: context.date) * proxy.size.width)
+                                }
                             }
                         }
                         .accessibilityHidden(true)
                 }
             }
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { phase = 1.1 }
-            }
+    }
+
+    /// From before the words' start to past their end, as a share of their width.
+    private static func phase(at date: Date) -> CGFloat {
+        let progress = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+        return -0.6 + 1.7 * progress
     }
 }

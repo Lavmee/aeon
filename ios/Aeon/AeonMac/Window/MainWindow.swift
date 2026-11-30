@@ -9,6 +9,9 @@ struct MainWindow: View {
     @State private var pane: Pane?
     @SceneStorage("inspector") private var showsInspector = true
     @State private var isSearching = false
+    /// The sidebar is there from the window's first frame: left to itself, the split view opens
+    /// with it hidden and slides it in.
+    @State private var columns = NavigationSplitViewVisibility.all
     /// A line a search found, for the session it opens to show.
     @State private var focusLine: UInt64?
 
@@ -19,7 +22,7 @@ struct MainWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.macWindow)
             } else {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columns) {
                     Sidebar(pane: $pane) { isSearching = true }
                         .navigationSplitViewColumnWidth(min: 220, ideal: MacMetrics.sidebar, max: 340)
                 } detail: {

@@ -71,6 +71,9 @@ struct MenuBarPanel: View {
         .font(.system(size: 13))
         .padding(14)
         .frame(width: 340)
+        // An answered row folds into its word, and goes once the Mac says it no longer waits.
+        .animation(.smooth(duration: 0.3), value: answered)
+        .animation(.smooth(duration: 0.3), value: app.decisions)
         .onAppear {
             MacApp.openMainWindow = { openWindow(id: "main") }
         }

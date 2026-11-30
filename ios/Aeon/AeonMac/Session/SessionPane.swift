@@ -17,6 +17,9 @@ struct SessionPane: View {
             SessionContent(model: model, title: listed?.displayTitle ?? route.title, showsInspector: $showsInspector,
                            focusLine: focusLine)
                 .id(route)
+                // Outside the session's identity: the panel stays as another session opens and only
+                // what is in it changes, instead of being laid out anew from nothing each time.
+                .modifier(SessionInspector(model: model, showsInspector: $showsInspector))
         } else {
             ContentUnavailableView("\(app.hosts.first { $0.id == route.hostId }?.word ?? "Mac") isn't connected",
                                    systemImage: "laptopcomputer.slash")
@@ -62,7 +65,7 @@ private struct SessionContent: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if model.diffTotal.added + model.diffTotal.removed > 0 {
                         Button {
-                            model.showsChanges = true
+                            withAnimation(.smooth(duration: 0.35)) { model.showsChanges = true }
                         } label: {
                             DiffLabel.text(model.diffTotal)
                                 .font(.system(size: 13, weight: .semibold))
@@ -70,27 +73,10 @@ private struct SessionContent: View {
                         .help("Changes")
                         .accessibilityLabel("Changes: lines added \(model.diffTotal.added), removed \(model.diffTotal.removed)")
                     }
-                    Button("Session Panel", systemImage: "sidebar.right") { showsInspector.toggle() }
-                }
-            }
-            // The panel on the right; the changes slide in in its place.
-            .inspector(isPresented: Binding(get: { showsInspector || model.showsChanges },
-                                            set: { if !$0 { showsInspector = false; model.showsChanges = false } })) {
-                Group {
-                    if model.showsChanges {
-                        NavigationStack {
-                            ChangesView(model: model)
-                                .toolbar {
-                                    ToolbarItem(placement: .cancellationAction) {
-                                        Button("Done") { model.showsChanges = false }
-                                    }
-                                }
-                        }
-                    } else {
-                        SessionPanel(model: model, isShown: showsInspector) { model.showsChanges = true }
+                    Button("Session Panel", systemImage: "sidebar.right") {
+                        withAnimation(.smooth(duration: 0.35)) { showsInspector.toggle() }
                     }
                 }
-                .inspectorColumnWidth(min: 260, ideal: model.showsChanges ? 520 : MacMetrics.inspector, max: 760)
             }
             .sheet(item: $model.selectedTool) { detail in
                 StepSheet(detail: detail)
@@ -116,6 +102,37 @@ private struct SessionContent: View {
                 await model.follow(opening: true)
             }
             .focusedSceneValue(\.sessionModel, model)
+    }
+}
+
+/// The session's panel on the right; the changes slide in in its place.
+private struct SessionInspector: ViewModifier {
+    @Bindable var model: SessionModel
+    @Binding var showsInspector: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .inspector(isPresented: Binding(get: { showsInspector || model.showsChanges },
+                                            set: { if !$0 { showsInspector = false; model.showsChanges = false } })) {
+                Group {
+                    if model.showsChanges {
+                        NavigationStack {
+                            ChangesView(model: model)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button("Done") { withAnimation(.smooth(duration: 0.35)) { model.showsChanges = false } }
+                                    }
+                                }
+                        }
+                    } else {
+                        SessionPanel(model: model, isShown: showsInspector) { model.showsChanges = true }
+                    }
+                }
+                // Each session's own panel, in the same column.
+                .id(model.sessionId)
+                .environment(model)
+                .inspectorColumnWidth(min: 260, ideal: model.showsChanges ? 520 : MacMetrics.inspector, max: 760)
+            }
     }
 }
 
@@ -152,10 +169,10 @@ struct SessionTitleMenu: View {
         Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
             Text("Compact View")
         }
-                Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
+        Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
             Text("Detailed View")
         }
-                Divider()
+        Divider()
         Toggle("Session Panel", isOn: $showsInspector)
         if model.diffTotal.added + model.diffTotal.removed > 0 {
             Button("Changes") { model.showsChanges = true }

@@ -139,6 +139,13 @@ struct DecisionCard: View {
                 // As Claude Code's own "Yes, allow all edits": the session goes on accepting them.
                 link("Allow All Edits") { model.answer(request, allow: true, mode: .acceptEdits) }
             }
+            #if os(macOS)
+            if model.plainPrompts.count > 1 {
+                // Several agents asking at once, as the design's stack has them: ⌥↩ lets them all run.
+                link("Allow All") { model.allowAll() }
+                    .macShortcut(.return, modifiers: .option)
+            }
+            #endif
         }
     }
 

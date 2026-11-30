@@ -18,7 +18,6 @@ struct AeonMacApp: App {
             MainWindow()
                 .environment(model)
                 .frame(minWidth: 760, minHeight: 480)
-                .onOpenURL { model.receive($0) }
                 .alert("Couldn't Connect", isPresented: Binding(
                     get: { model.pairingError != nil },
                     set: { if !$0 { model.pairingError = nil } }
@@ -40,7 +39,7 @@ struct AeonMacApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 800)
-        .commands { AeonCommands() }
+        .commands { AeonCommands(app: model) }
 
         // A session in a window of its own.
         WindowGroup("Session", for: SessionRoute.self) { $route in

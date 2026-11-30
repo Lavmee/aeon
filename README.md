@@ -93,11 +93,12 @@ scripts/build-ios-core.sh — builds the xcframework and the Swift bindings
 
 The Mac app (the `AeonMac` scheme) is a client like the phone, in the App Store's sandbox: it
 drives Claude Code on this Mac and on others. The daemon stays in the menu bar Aeon, which also
-pairs the Mac app with this Mac without a code. In its window: the sessions by what needs you,
-what works and by folder, the chat with Claude's decisions, plans and questions (↩ allows, ⌘⌫
-denies, esc explains), the changes with comments on lines, ⌘K over sessions and messages, a new
-session with the model card. In the menu bar: what waits, with Allow and Deny, and notifications
-with the same buttons.
+pairs the Mac app with this Mac without a code; another Mac or a server it takes by the pairing
+link or its QR code through the camera. In its window: the sessions by what needs you, what works
+and by folder (⌥⌘↑ and ⌥⌘↓ go through them), the chat with Claude's decisions, plans and questions
+(↩ allows, ⌘⌫ denies, esc explains, ⌥↩ allows all that wait at once), the changes with comments on
+lines, ⌘K over sessions and messages, a new session with the model card. In the menu bar: what
+waits, with Allow and Deny, and notifications with the same buttons.
 
 ```bash
 ./scripts/build-ios-core.sh
