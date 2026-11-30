@@ -129,6 +129,21 @@ pub enum Request {
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
     Desktop { session_id: String, action: DesktopAction },
+    /// Sessions and messages with these words, the newest sessions first: `SearchHits` frames as
+    /// they are found, then `SearchEnd`. Sessions match by their name, last prompt, folder or
+    /// branch; messages by what the person or Claude wrote, not tools' input and output. Closing
+    /// the client's side stops it. With `session_id`, only that session; with `before_ms`, the
+    /// sessions that changed before then, as `SearchEnd` says to go on. An older daemon closes
+    /// the stream.
+    Search {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
     /// Gives the daemon's run in the session what its own stream would (`RunInput`), without
     /// taking it over: a decision from a notification or another window. Answered with `Done`, or
     /// `Error` when nothing runs there or the request no longer waits. The client that follows
@@ -571,6 +586,20 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         settled: Vec<DecisionKey>,
     },
+    /// What a `Request::Search` found in one session: the session, with its name or messages
+    /// matching, and those messages.
+    SearchHits {
+        sessions: Vec<SessionInfo>,
+        #[serde(default)]
+        messages: Vec<MessageHit>,
+    },
+    /// A `Request::Search` ended: `more` when it stopped at its limit or its time with sessions
+    /// left, which `before_ms` goes on to.
+    SearchEnd {
+        more: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_ms: Option<u64>,
+    },
     /// `Request::Desktop` was carried out.
     Done,
     /// Where `Request::Upload` put the file on the Mac.
@@ -634,6 +663,23 @@ pub struct Decision {
 pub enum Holder {
     Desktop,
     Run,
+}
+
+/// A message a `Request::Search` found, in a line of its session's transcript: `Subscribe` from a
+/// little before `line` shows it in place.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct MessageHit {
+    pub session_id: String,
+    /// Numbered as `Subscribe` and `History` number lines.
+    pub line: u64,
+    /// Who wrote it: `user` or `assistant`.
+    pub role: String,
+    /// The words around the first match, on one line, with `…` where cut.
+    pub snippet: String,
+    /// Where the query is in `snippet`, as `[start, end)` in UTF-16 code units (`NSRange`).
+    pub ranges: Vec<[u32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
 }
 
 /// A decision by its place: request ids are only unique within their session.
@@ -956,6 +1002,26 @@ mod tests {
         let json = serde_json::to_value(Request::RunInput { session_id: "s".into(), input }).unwrap();
         assert_eq!(json["type"], "run_input");
         assert_eq!(json["input"]["type"], "permission_decision");
+    }
+
+    #[test]
+    fn search_hits_say_where_the_words_are() {
+        let ask = Request::Search { query: "ci".into(), limit: None, before_ms: None, session_id: None };
+        assert_eq!(serde_json::to_string(&ask).unwrap(), r#"{"type":"search","query":"ci"}"#);
+        let end: Response = serde_json::from_str(r#"{"type":"search_end","more":false}"#).unwrap();
+        assert!(matches!(end, Response::SearchEnd { more: false, before_ms: None }));
+        let hit = MessageHit {
+            session_id: "s".into(),
+            line: 3,
+            role: "user".into(),
+            snippet: "fix CI".into(),
+            ranges: vec![[4, 6]],
+            timestamp: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&hit).unwrap(),
+            serde_json::json!({"session_id": "s", "line": 3, "role": "user", "snippet": "fix CI", "ranges": [[4, 6]]})
+        );
     }
 
     #[test]

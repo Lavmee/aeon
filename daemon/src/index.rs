@@ -425,13 +425,13 @@ struct Line {
 }
 
 #[derive(Deserialize)]
-struct Message {
-    content: Option<Content>,
+pub(crate) struct Message {
+    pub content: Option<Content>,
 }
 
 /// A message's content: a string, or blocks. Read straight from the line, not buffered first as
 /// an untagged enum would: a line can be a screenshot megabytes long.
-enum Content {
+pub(crate) enum Content {
     Text(String),
     Blocks(Vec<Block>),
 }
@@ -460,10 +460,25 @@ impl<'de> Deserialize<'de> for Content {
 }
 
 #[derive(Deserialize)]
-struct Block {
+pub(crate) struct Block {
     #[serde(rename = "type")]
-    kind: Option<String>,
-    text: Option<String>,
+    pub kind: Option<String>,
+    pub text: Option<String>,
+}
+
+impl Content {
+    /// The text of it: the string, or its text blocks one under another.
+    pub fn text(&self) -> String {
+        match self {
+            Content::Text(s) => s.clone(),
+            Content::Blocks(blocks) => blocks
+                .iter()
+                .filter(|b| b.kind.as_deref() == Some("text"))
+                .filter_map(|b| b.text.as_deref())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
 }
 
 impl Line {
@@ -472,15 +487,7 @@ impl Line {
         if self.kind.as_deref() != Some("user") || self.is_meta == Some(true) {
             return None;
         }
-        let text = match self.message.as_ref()?.content.as_ref()? {
-            Content::Text(s) => s.clone(),
-            Content::Blocks(blocks) => blocks
-                .iter()
-                .filter(|b| b.kind.as_deref() == Some("text"))
-                .filter_map(|b| b.text.as_deref())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let text = self.message.as_ref()?.content.as_ref()?.text();
         let text = text.trim();
         (!text.is_empty() && !text.starts_with('<')).then(|| text.to_string())
     }

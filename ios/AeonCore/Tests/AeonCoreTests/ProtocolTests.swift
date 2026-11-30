@@ -61,6 +61,26 @@ struct ProtocolTests {
         #expect((answerObject["input"] as? [String: Any])?["type"] as? String == "permission_decision")
     }
 
+    @Test func searchesTheMac() throws {
+        let request = try JSONEncoder().encode(Request.search(query: "сборка", limit: nil, beforeMs: 9, sessionId: nil))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "search" && object["query"] as? String == "сборка")
+        #expect(object["before_ms"] as? Int == 9 && object["limit"] == nil && object["session_id"] == nil)
+
+        // The range is in UTF-16: the emoji before it counts two.
+        let frame = #"{"type":"search_hits","sessions":[{"id":"a","project":"-x","cwd":null,"title":"CI","last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":2,"running":false}],"messages":[{"session_id":"a","line":7,"role":"assistant","snippet":"😀 Сборка падает","ranges":[[3,9]]}]}"#
+        guard case .searchHits(let sessions, let messages) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("search_hits"); return
+        }
+        #expect(sessions.map(\.id) == ["a"])
+        let hit = try #require(messages.first)
+        #expect(hit.line == 7 && hit.isClaude)
+        #expect(hit.highlighted.map { String(hit.snippet[$0]) } == ["Сборка"])
+        guard case .searchEnd(true, 42) = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"search_end","more":true,"before_ms":42}"#.utf8)) else {
+            Issue.record("search_end"); return
+        }
+    }
+
     @Test func takesARunOver() throws {
         let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

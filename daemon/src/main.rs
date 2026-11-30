@@ -15,6 +15,7 @@ mod limits;
 mod models;
 mod push;
 mod run;
+mod search;
 mod server;
 mod sessions;
 mod shape;

@@ -14,6 +14,8 @@ public enum Request: Encodable, Sendable {
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
     case desktop(sessionId: String, action: DesktopAction)
+    /// Sessions and messages with these words; with `sessionId`, in that session only.
+    case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
     /// Input for the Mac's run in the session without taking it over: a notification's answer.
     case runInput(sessionId: String, input: RunInput)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
@@ -41,7 +43,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -97,6 +99,12 @@ public enum Request: Encodable, Sendable {
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(action, forKey: .action)
+        case .search(let query, let limit, let beforeMs, let sessionId):
+            try container.encode("search", forKey: .type)
+            try container.encode(query, forKey: .query)
+            try container.encodeIfPresent(limit, forKey: .limit)
+            try container.encodeIfPresent(beforeMs, forKey: .beforeMs)
+            try container.encodeIfPresent(sessionId, forKey: .sessionId)
         case .runInput(let sessionId, let input):
             try container.encode("run_input", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)

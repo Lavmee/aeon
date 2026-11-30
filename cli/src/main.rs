@@ -45,6 +45,18 @@ enum Command {
         #[arg(long, requires = "watch")]
         decisions: bool,
     },
+    /// Sessions and messages with these words, as the Mac app's search finds them.
+    Search {
+        query: String,
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Go on before this time, as the last search's end said.
+        #[arg(long)]
+        before_ms: Option<u64>,
+        /// Only this session.
+        #[arg(long)]
+        session: Option<String>,
+    },
     /// Answer a decision `ls --watch --decisions` printed, as a notification's buttons do.
     Decide {
         session_id: String,
@@ -403,6 +415,33 @@ async fn main() -> Result<()> {
                 }
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Search { query, limit, before_ms, session } => {
+            let conn = connect(&endpoint, &home).await?;
+            let ask = Request::Search { query, limit, before_ms, session_id: session };
+            // Its side stays open: closing it stops the search.
+            let (_send, mut recv) = request(&conn, &ask).await?;
+            loop {
+                match recv.next::<Response>().await? {
+                    Some(Response::SearchHits { sessions, messages }) => {
+                        for s in &sessions {
+                            println!("{}  {}", s.id, truncate(s.title.as_deref().unwrap_or("(untitled)"), 60));
+                        }
+                        for m in &messages {
+                            println!("    {:>6} {:<9} {}", m.line, m.role, m.snippet);
+                        }
+                    }
+                    Some(Response::SearchEnd { more, before_ms }) => {
+                        if more {
+                            eprintln!("… more before {}", before_ms.unwrap_or_default());
+                        }
+                        break;
+                    }
+                    Some(Response::Error { message }) => bail!(message),
+                    None => bail!("the daemon is older than search"),
+                    other => bail!("{other:?}"),
+                }
             }
         }
         Command::Decide { session_id, request_id, answer, run } => {

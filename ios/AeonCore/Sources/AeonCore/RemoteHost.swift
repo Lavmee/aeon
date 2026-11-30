@@ -155,6 +155,47 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Sessions and messages with the words, the newest sessions first, as the Mac finds them;
+    /// stopping the iteration stops the search there. An older Mac, which can't search, throws
+    /// `outdated`: then only the list at hand can be filtered.
+    public func search(_ query: String, limit: Int? = nil, beforeMs: UInt64? = nil,
+                       sessionId: String? = nil) -> AsyncThrowingStream<SearchEvent, any Error> {
+        let request = Request.search(query: query, limit: limit, beforeMs: beforeMs, sessionId: sessionId)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let stream = try await self.open(request)
+                    try await withTaskCancellationHandler {
+                        var answered = false
+                        while let frame = try await stream.next() {
+                            answered = true
+                            switch frame {
+                            case .searchHits(let sessions, let messages):
+                                for session in sessions {
+                                    continuation.yield(.hits(session, messages.filter { $0.sessionId == session.id }))
+                                }
+                            case .searchEnd(let more, let beforeMs):
+                                continuation.yield(.end(more: more, beforeMs: beforeMs))
+                                continuation.finish()
+                                return
+                            case .error(let message): throw RemoteError(message)
+                            default: break
+                            }
+                        }
+                        // An older Mac closes the stream on a request it doesn't know.
+                        if !answered { throw RemoteError.outdated }
+                    } onCancel: {
+                        stream.cancel()
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     /// Answers a decision from the list of what waits, wherever it waits: in a session open on the
     /// Mac, or in the Mac's own run, which goes on following the client it had. Throws when it no
     /// longer waits; an older Mac, which can't answer a run's from here, throws `outdated`.

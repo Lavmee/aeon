@@ -411,6 +411,9 @@ async fn dispatch(
                 write_frame(send, &Response::RunFinished { session_id: Some(session_id), exit_code: None }).await
             }
         }
+        Request::Search { query, limit, before_ms, session_id } => {
+            search(daemon, query, limit, before_ms, session_id, reader, send).await
+        }
         Request::RunInput { session_id, input } => {
             let (reply, taken) = tokio::sync::oneshot::channel();
             let sent = daemon
@@ -579,16 +582,86 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
         Ok((out, candidates.peek().is_some()))
     })
     .await??;
+    fill_live(daemon, &mut sessions);
+    Ok((sessions, more))
+}
+
+/// What a transcript doesn't say of its session: whether this daemon runs Claude there, whether
+/// it is open on the Mac, and since when it works.
+fn fill_live(daemon: &Daemon, sessions: &mut [SessionInfo]) {
     let desktop = daemon.desktop.presences();
     let busy_since = daemon.desktop.busy_since();
     let running = daemon.running.lock().unwrap();
-    for s in &mut sessions {
+    for s in sessions {
         let run = running.get(&s.id);
         s.running = run.is_some();
         s.desktop = desktop.get(&s.id).cloned();
         s.busy_since_ms = run.map(|r| r.started_at_ms).or_else(|| busy_since.get(&s.id).copied());
     }
-    Ok((sessions, more))
+}
+
+/// Searches the transcripts on a blocking thread, a session's hits at a time, as fast as the
+/// client reads them; the client closing its side stops it.
+#[allow(clippy::too_many_arguments)]
+async fn search(
+    daemon: &Daemon,
+    query: String,
+    limit: Option<usize>,
+    before_ms: Option<u64>,
+    session_id: Option<String>,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    let query = crate::search::Query::new(&query)?;
+    let bounds = crate::search::Bounds::new(limit, session_id.is_some());
+    let files = match &session_id {
+        Some(id) => {
+            let path = sessions::find_session_file(&daemon.projects_dir, id)?;
+            let meta = std::fs::metadata(&path)?;
+            vec![crate::index::FileStat { path, modified: meta.modified()?, len: meta.len() }]
+        }
+        None => {
+            let dir = daemon.projects_dir.clone();
+            let mut files = tokio::task::spawn_blocking(move || Index::files(&dir)).await??;
+            files.retain(|f| before_ms.is_none_or(|b| f.modified_ms() < b));
+            files
+        }
+    };
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Whatever ends this stream, the walk stops with it.
+    struct Stop(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let _stop = Stop(stop.clone());
+    let (found, mut hits) = tokio::sync::mpsc::channel(16);
+    let (index, sidebar) = (daemon.index.clone(), daemon.sidebar.clone());
+    let walking = tokio::task::spawn_blocking(move || {
+        let pinned = sidebar.pinned();
+        crate::search::walk(&index, &files, &query, &bounds, &stop, |mut info, messages| {
+            info.pinned = pinned.get(&info.id).copied();
+            found.blocking_send((info, messages)).is_ok()
+        })
+    });
+    loop {
+        tokio::select! {
+            hit = hits.recv() => {
+                let Some((info, messages)) = hit else { break };
+                let mut sessions = vec![info];
+                fill_live(daemon, &mut sessions);
+                write_frame(send, &Response::SearchHits { sessions, messages }).await?;
+            }
+            frame = reader.next::<Value>() => {
+                if !matches!(frame, Ok(Some(_))) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    let end = walking.await?;
+    write_frame(send, &Response::SearchEnd { more: end.more, before_ms: end.before_ms }).await
 }
 
 /// The decisions waiting now, as news for a client told `sent` before; none when nothing changed.
@@ -797,6 +870,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
         Request::RunInput { .. } => "run_input",
+        Request::Search { .. } => "search",
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
