@@ -292,9 +292,11 @@ impl Desktop {
         use aeon_proto::DesktopAction;
         let mut state = self.state.lock().unwrap();
         if let DesktopAction::Decide { request_id, decision, message, updated_input, updated_permissions } = action {
-            let Some(pending) = state.pending.remove(&request_id).filter(|p| p.session == session) else {
+            // Checked before it is taken: a decision named for another session leaves it waiting.
+            if !state.pending.get(&request_id).is_some_and(|p| p.session == session) {
                 bail!("this permission request is no longer waiting");
-            };
+            }
+            let pending = state.pending.remove(&request_id).expect("checked above");
             drop(state);
             let _ = pending.reply.send(Answer { decision, message, updated_input, updated_permissions });
             self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
@@ -1215,6 +1217,49 @@ mod tests {
         }
         drop(watch);
         assert_eq!(waiting.await.unwrap()["decision"], "ask");
+    }
+
+    #[tokio::test]
+    async fn a_decision_for_another_session_leaves_it_waiting() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let _watch = desktop.watch("s");
+        let mut events = desktop.events();
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move {
+                let body = PermissionBody {
+                    session: "s".into(),
+                    tool_name: "Bash".into(),
+                    input: json!({"command": "ls"}),
+                    tool_use_id: None,
+                    wait_ms: None,
+                };
+                permission(&desktop, body).await
+            }
+        });
+        let request_id = loop {
+            if let DesktopEvent::Permission { ask, .. } = &*events.recv().await.unwrap() {
+                break ask.request_id.clone();
+            }
+        };
+        let decide = |session: &str| {
+            desktop.act(
+                session,
+                DesktopAction::Decide {
+                    request_id: request_id.clone(),
+                    decision: DesktopDecision::Allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                },
+            )
+        };
+        assert!(decide("other").is_err());
+        assert_eq!(desktop.pending("s").len(), 1, "still waits for its own session's answer");
+        assert!(!waiting.is_finished());
+        decide("s").unwrap();
+        assert_eq!(waiting.await.unwrap()["decision"], "allow");
     }
 
     #[tokio::test]
