@@ -12,6 +12,9 @@ A message that starts with "orphaned" stands for a resumed session whose last pr
 background command running: as Claude Code does, the stand-in first tells of the command's end
 and gives a `result` for a turn it never took, then answers the rest of the message.
 
+A message that starts with "agents" (optionally followed by a count, default 3) asks that many
+permissions at once, as parallel agents do, and waits for all of them.
+
 With FAKE_PROJECTS_DIR set, it also writes the session's JSONL transcript the way
 Claude Code does (`<dir>/<project>/<session>.jsonl`), so `subscribe` sees it live."""
 import datetime
@@ -171,37 +174,52 @@ while True:
     if text.startswith("background"):
         in_background(text)
         continue
+    count = 1
+    if text.startswith("agents"):
+        words = text.split()
+        count = int(words[1]) if len(words) > 1 and words[1].isdigit() else 3
     time.sleep(delay)
-    tool_id = "toolu_" + uuid.uuid4().hex[:8]
-    tool_input = {"command": "git status --short", "description": "Show changed files"}
-    content = [
-        {"type": "text", "text": f"Let me see what changed in the repository, to answer “{text}”."},
-        {"type": "tool_use", "id": tool_id, "name": "Bash", "input": tool_input},
-    ]
+    asks = []
+    for part in range(count):
+        tool_input = ({"command": "git status --short", "description": "Show changed files"} if count == 1 else
+                      {"command": f"swift test --filter Part{part + 1}", "description": f"Run part {part + 1} of the tests"})
+        asks.append(("toolu_" + uuid.uuid4().hex[:8], "perm-" + uuid.uuid4().hex[:8], tool_input))
+    intro = (f"Let me see what changed in the repository, to answer “{text}”." if count == 1
+             else f"I'll run the {count} parts of the tests at once, each in its own agent.")
+    content = [{"type": "text", "text": intro}] + [
+        {"type": "tool_use", "id": tool_id, "name": "Bash", "input": tool_input} for tool_id, _, tool_input in asks]
     record("assistant", content)
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": content}})
-    rid = "perm-" + uuid.uuid4().hex[:8]
-    out({"type": "control_request", "request_id": rid, "request": {
-        "subtype": "can_use_tool", "tool_name": "Bash", "input": tool_input, "tool_use_id": tool_id,
-        "description": "Show changed files"}})
-    # Wait for the decision; other lines (e.g. more user messages) are ignored here.
-    while True:
+    for tool_id, rid, tool_input in asks:
+        out({"type": "control_request", "request_id": rid, "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": tool_input, "tool_use_id": tool_id,
+            "description": tool_input["description"]}})
+    # Wait for every decision, in any order; other lines (e.g. more user messages) are ignored here.
+    decisions = {}
+    while len(decisions) < count:
         reply = read()
         if reply is None:
             sys.exit(3)
-        if reply.get("type") == "control_response" and reply["response"]["request_id"] == rid:
-            break
-    decision = reply["response"]["response"]
-    allowed = decision.get("behavior") == "allow"
-    if allowed:
-        assert decision.get("updatedInput") == tool_input, decision
-    output = " M src/main.rs\n?? notes.md" if allowed else "Permission denied: " + decision.get("message", "")
-    result_block = {"type": "tool_result", "tool_use_id": tool_id, "content": output, "is_error": not allowed}
-    record("user", [result_block])
-    out({"type": "user", "session_id": session, "message": {"role": "user", "content": [result_block]}})
+        if reply.get("type") == "control_response" and reply["response"]["request_id"] in [a[1] for a in asks]:
+            decisions[reply["response"]["request_id"]] = reply["response"]["response"]
+    results = []
+    for tool_id, rid, tool_input in asks:
+        decision = decisions[rid]
+        allowed = decision.get("behavior") == "allow"
+        if allowed:
+            assert decision.get("updatedInput") == tool_input, decision
+        passed = " M src/main.rs\n?? notes.md" if count == 1 else "All tests passed."
+        output = passed if allowed else "Permission denied: " + decision.get("message", "")
+        results.append({"type": "tool_result", "tool_use_id": tool_id, "content": output, "is_error": not allowed})
+    record("user", results)
+    out({"type": "user", "session_id": session, "message": {"role": "user", "content": results}})
     time.sleep(delay)
-    answer = ("**src/main.rs** changed, and there is a new file, `notes.md`." if allowed
-              else "All right, I won't run the command.")
+    allowed = sum(not r["is_error"] for r in results)
+    if count == 1:
+        answer = ("**src/main.rs** changed, and there is a new file, `notes.md`." if allowed
+                  else "All right, I won't run the command.")
+    else:
+        answer = f"{allowed} of {count} parts of the tests ran, and they passed."
     record("assistant", [{"type": "text", "text": answer}])
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
     out({"type": "result", "subtype": "success", "session_id": session, "result": answer})

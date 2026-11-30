@@ -184,7 +184,7 @@ AEON_HOME=/tmp/aeon-dev ./target/release/aeond pair --uri-only
 ./target/release/aeon --home /tmp/aeon-cli run "background 5" --cwd /tmp   # leaves work in the background
 ```
 
-- `fake-claude.py` asks to run a Bash command on every message and reports the answer. `FAKE_PROJECTS_DIR` makes it write a transcript; `FAKE_CLAUDE_LOG` and `FAKE_CLAUDE_DELAY` log and slow it.
+- `fake-claude.py` asks to run a Bash command on every message and reports the answer; "agents [count]" asks that many at once, "background [seconds]" leaves work in the background. `FAKE_PROJECTS_DIR` makes it write a transcript; `FAKE_CLAUDE_LOG` and `FAKE_CLAUDE_DELAY` log and slow it.
 - Swift needs a Mac: `scripts/build-ios-core.sh`, then the `AeonCore-Package` tests with `-testLanguage en`, then the `Aeon` scheme. Without a Mac: `gh workflow run iOS --ref <branch>` ([.github/workflows/ios.yml](.github/workflows/ios.yml)).
 - The menu bar app: `scripts/build-app.sh` → `dist/Aeon.app`. A Linux server: `scripts/install-linux.sh --name <name> [--with-mod]` → systemd `aeond` with `--no-mdns`.
 - The mod: `claude plugin marketplace add <repo>`, `claude plugin install aeon@aeon`; it loads from `plugin/` in sessions started after.
