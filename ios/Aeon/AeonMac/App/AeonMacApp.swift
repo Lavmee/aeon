@@ -18,7 +18,6 @@ struct AeonMacApp: App {
             MainWindow()
                 .environment(model)
                 .frame(minWidth: 760, minHeight: 480)
-                .onOpenURL { model.receive($0) }
                 .alert("Couldn't Connect", isPresented: Binding(
                     get: { model.pairingError != nil },
                     set: { if !$0 { model.pairingError = nil } }

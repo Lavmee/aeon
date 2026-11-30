@@ -212,16 +212,21 @@ enum ThisMac {
 
     static var name: String { Host.current().localizedName ?? "Mac" }
 
-    /// Aeon for the menu bar is on this Mac.
-    static var canPair: Bool {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: hostBundleId) != nil
+    /// Aeon for the menu bar: the copy that runs, which runs the daemon. Asking another copy
+    /// (a build beside the installed app) would start it as a second app in the menu bar.
+    static var hostApp: URL? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: hostBundleId).first?.bundleURL
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: hostBundleId)
     }
+
+    /// Aeon for the menu bar is on this Mac.
+    static var canPair: Bool { hostApp != nil }
 
     /// Asks Aeon in the menu bar for a pairing link; the link comes back as a URL the app opens,
     /// and pairs without asking, as its nonce is the app's own. What went wrong, if anything.
     @MainActor
     static func ask(_ app: AppModel) -> String? {
-        guard let host = NSWorkspace.shared.urlForApplication(withBundleIdentifier: hostBundleId) else {
+        guard let host = hostApp else {
             return String(localized: "Aeon for the menu bar isn't on this Mac.")
         }
         var bytes = [UInt8](repeating: 0, count: 16)

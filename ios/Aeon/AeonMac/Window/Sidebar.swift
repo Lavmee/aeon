@@ -56,7 +56,10 @@ struct Sidebar: View {
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let week = app.limits?.windows.first(where: { $0.kind == "seven_day" }) {
+                // Over the list's end: the rows go under it, not through it.
                 WeekLimit(window: week)
+                    .background(.bar)
+                    .overlay(alignment: .top) { Divider() }
             }
         }
     }
