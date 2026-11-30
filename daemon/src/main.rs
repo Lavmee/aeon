@@ -4,6 +4,7 @@
 mod changes;
 mod claude_files;
 mod commands;
+mod decisions;
 mod desktop;
 mod ending;
 mod held;

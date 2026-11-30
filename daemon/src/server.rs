@@ -81,8 +81,11 @@ pub struct RunInfo {
     /// The device whose stream follows the run.
     pub peer: EndpointId,
     pub started_at_ms: u64,
-    /// Where a stream that takes the run over (`AttachRun`) goes.
-    pub joins: tokio::sync::mpsc::UnboundedSender<run::Client>,
+    /// Where a stream that takes the run over (`AttachRun`), and other clients' input
+    /// (`RunInput`), go.
+    pub controls: tokio::sync::mpsc::UnboundedSender<run::Control>,
+    /// What Claude waits on in the run.
+    pub asks: run::Asks,
 }
 
 impl Daemon {
@@ -194,7 +197,9 @@ async fn dispatch(
             let (sessions, more) = list_page(daemon, limit, before_ms).await?;
             write_frame(send, &Response::Sessions { sessions, more }).await
         }
-        Request::WatchSessions { limit } => watch_sessions(daemon, limit, reader, send).await,
+        Request::WatchSessions { limit, decisions } => {
+            watch_sessions(daemon, limit, decisions == Some(true), reader, send).await
+        }
         Request::Subscribe { session_id, from_line, tail, watch } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
@@ -355,8 +360,9 @@ async fn dispatch(
             if !cwd.is_absolute() || !cwd.is_dir() {
                 bail!("working directory {} does not exist", cwd.display());
             }
-            let (joins, joined) = tokio::sync::mpsc::unbounded_channel();
-            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), joins };
+            let (controls, controlled) = tokio::sync::mpsc::unbounded_channel();
+            let asks = run::Asks::default();
+            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), controls, asks: asks.clone() };
             let guard = RunningGuard::claim(daemon, &session_id, info)?;
             let spec = RunSpec {
                 claude_bin: daemon.claude_bin.clone(),
@@ -377,12 +383,13 @@ async fn dispatch(
                 rejoins: rejoins == Some(true),
                 held: daemon.held.clone(),
                 transcripts: Some((daemon.projects_dir.clone(), daemon.index.clone())),
+                asks,
             };
             // The run goes on when this stream is lost, until Claude exits: it is no longer
             // running then, whatever became of the stream.
             let (client, stream) = run::client();
             let claude = async move {
-                let outcome = run::run(spec, client, joined).await;
+                let outcome = run::run(spec, client, controlled).await;
                 drop(guard);
                 outcome
             };
@@ -393,7 +400,7 @@ async fn dispatch(
             let (client, stream) = run::client();
             let found = daemon.running.lock().unwrap().get_mut(&session_id).is_some_and(|info| {
                 info.peer = peer;
-                info.joins.send(client).is_ok()
+                info.controls.send(run::Control::Join(client)).is_ok()
             });
             if found {
                 tracing::info!(peer = %peer.fmt_short(), session = %session_id, "run taken over");
@@ -402,6 +409,23 @@ async fn dispatch(
                 Ok(())
             } else {
                 write_frame(send, &Response::RunFinished { session_id: Some(session_id), exit_code: None }).await
+            }
+        }
+        Request::RunInput { session_id, input } => {
+            let (reply, taken) = tokio::sync::oneshot::channel();
+            let sent = daemon
+                .running
+                .lock()
+                .unwrap()
+                .get(&session_id)
+                .is_some_and(|info| info.controls.send(run::Control::Input(input, reply)).is_ok());
+            if !sent {
+                bail!("Claude isn't running in this session");
+            }
+            match taken.await {
+                Ok(Ok(())) => write_frame(send, &Response::Done).await,
+                Ok(Err(why)) => bail!("{why}"),
+                Err(_) => bail!("Claude has finished in this session"),
             }
         }
     }
@@ -567,19 +591,34 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
     Ok((sessions, more))
 }
 
-/// The newest sessions, then each one that changes, until the phone closes the stream.
+/// The decisions waiting now, as news for a client told `sent` before; none when nothing changed.
+async fn decisions_news(daemon: &Daemon, sent: &mut crate::decisions::Sent) -> Result<Option<Response>> {
+    let asks = crate::decisions::waiting(daemon);
+    let (projects, index) = (daemon.projects_dir.clone(), daemon.index.clone());
+    let now = tokio::task::spawn_blocking(move || crate::decisions::named(&projects, &index, asks)).await?;
+    Ok(sent.news(now))
+}
+
+/// The newest sessions, then each one that changes, until the phone closes the stream; with
+/// `decisions`, what Claude waits on in any session too.
 async fn watch_sessions(
     daemon: &Daemon,
     limit: Option<usize>,
+    decisions: bool,
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
 ) -> Result<()> {
     let mut changes = daemon.changes.subscribe();
     let mut events = daemon.desktop.events();
     let mut limits = daemon.limits.subscribe();
+    let mut runs = daemon.news.subscribe();
     let (sessions, more) = list_page(daemon, limit, None).await?;
     let mut sent: HashMap<String, SessionInfo> = sessions.iter().map(|s| (s.id.clone(), s.clone())).collect();
     write_frame(send, &Response::Sessions { sessions, more }).await?;
+    let mut told = crate::decisions::Sent::default();
+    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+        write_frame(send, &frame).await?;
+    }
     let reading = limits.borrow_and_update().clone();
     if let Some(reading) = reading {
         write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms })
@@ -600,10 +639,31 @@ async fn watch_sessions(
             }
             event = events.recv() => match event {
                 Ok(event) if matches!(*event, DesktopEvent::State { .. }) => {}
+                Ok(event) if matches!(*event, DesktopEvent::Permission { .. } | DesktopEvent::Resolved { .. }) => {
+                    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                        write_frame(send, &frame).await?;
+                    }
+                    continue;
+                }
                 Ok(_) => continue,
-                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Lagged(_)) => {
+                    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                        write_frame(send, &frame).await?;
+                    }
+                }
                 Err(RecvError::Closed) => return Ok(()),
             },
+            news = runs.recv() => {
+                let waiting = match news {
+                    Ok(run::RunNews::Waiting) | Err(RecvError::Lagged(_)) => true,
+                    Ok(_) => false,
+                    Err(RecvError::Closed) => return Ok(()),
+                };
+                if decisions && waiting && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                    write_frame(send, &frame).await?;
+                }
+                continue;
+            }
             frame = reader.next::<Value>() => {
                 if !matches!(frame, Ok(Some(_))) {
                     return Ok(());
@@ -634,6 +694,10 @@ async fn watch_sessions(
             sent.remove(id);
         }
         write_frame(send, &Response::SessionsChanged { sessions: changed, removed }).await?;
+        // A run that ended took what it waited on with it.
+        if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+            write_frame(send, &frame).await?;
+        }
     }
 }
 
@@ -682,7 +746,7 @@ fn permission_request(ask: &PermissionAsk) -> Response {
         tool_name: ask.tool_name.clone(),
         input: ask.input.clone(),
         tool_use_id: ask.tool_use_id.clone(),
-        description: None,
+        description: ask.description.clone(),
     }
 }
 
@@ -732,6 +796,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::History { .. } => "history",
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
+        Request::RunInput { .. } => "run_input",
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",

@@ -70,7 +70,13 @@ pub enum Request {
     /// The newest `limit` sessions as `Sessions`, then `SessionsChanged` with each session that
     /// changed (its transcript, whether it runs, whether it is open on the Mac) until the client
     /// closes the stream: a list that stays current without asking again.
-    WatchSessions { limit: Option<usize> },
+    WatchSessions {
+        limit: Option<usize>,
+        /// Also every decision Claude waits on, in any session, as `Decisions` frames: the first
+        /// right after `Sessions`, then what changes. Following them doesn't watch the sessions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decisions: Option<bool>,
+    },
     /// The transcript lines before `before_line`, at most `limit` of them, as `Entry` frames,
     /// then `HistoryEnd`: older pages of a session already followed with `Subscribe`.
     History { session_id: String, before_line: u64, limit: u64 },
@@ -123,6 +129,11 @@ pub enum Request {
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
     Desktop { session_id: String, action: DesktopAction },
+    /// Gives the daemon's run in the session what its own stream would (`RunInput`), without
+    /// taking it over: a decision from a notification or another window. Answered with `Done`, or
+    /// `Error` when nothing runs there or the request no longer waits. The client that follows
+    /// the run hears `PermissionResolved` for a decision. An older daemon closes the stream.
+    RunInput { session_id: String, input: RunInput },
     /// Puts a file from the phone on the Mac, for a message to name: Claude
     /// reads it from there, images and PDFs included. Answered with `Uploaded`.
     /// A message names each file on a line of its own, `[Attached: <path>]`.
@@ -546,10 +557,19 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    /// A `PermissionRequest` from a `Subscribe` stream is no longer waiting:
-    /// answered (here, by another phone, or at the Mac) or abandoned.
+    /// A `PermissionRequest` is no longer waiting: on a `Subscribe` stream, answered (here, by
+    /// another client, or at the Mac) or abandoned; on a `Run` stream, answered by another client
+    /// (`Request::RunInput`).
     PermissionResolved {
         request_id: String,
+    },
+    /// Decisions Claude waits on across the sessions (`WatchSessions` with `decisions`): those
+    /// that began waiting since the last such frame, and those that no longer wait. The first
+    /// frame has every one, and comes even when there are none.
+    Decisions {
+        waiting: Vec<Decision>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        settled: Vec<DecisionKey>,
     },
     /// `Request::Desktop` was carried out.
     Done,
@@ -584,6 +604,43 @@ pub enum Response {
     Error {
         message: String,
     },
+}
+
+/// A decision Claude waits on (`Response::Decisions`): what a `PermissionRequest` says, and
+/// where it waits.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub session_id: String,
+    pub request_id: String,
+    pub tool_name: String,
+    /// The tool's input, as Claude gave it.
+    pub input: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The session's name, as a push titles it: a notification needs no list for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Who answers it: the session open on the Mac (`DesktopAction::Decide`), or the daemon's
+    /// run (`Request::RunInput`).
+    pub held_by: Holder,
+    /// When Claude asked, in ms since the epoch.
+    pub asked_at_ms: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Holder {
+    Desktop,
+    Run,
+}
+
+/// A decision by its place: request ids are only unique within their session.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DecisionKey {
+    pub session_id: String,
+    pub request_id: String,
 }
 
 /// One window of the subscription's limits.
@@ -875,6 +932,30 @@ mod tests {
         );
         let input: SubscribeInput = serde_json::from_str(r#"{"type":"watch","on":true}"#).unwrap();
         assert_eq!(input, SubscribeInput::Watch { on: true });
+    }
+
+    #[test]
+    fn decisions_are_asked_for_and_told_in_their_own_frames() {
+        // A phone's watch, as before decisions: unchanged on the wire.
+        let phone = Request::WatchSessions { limit: Some(50), decisions: None };
+        assert_eq!(serde_json::to_string(&phone).unwrap(), r#"{"type":"watch_sessions","limit":50}"#);
+        let frame: Response = serde_json::from_str(
+            r#"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r","tool_name":"Bash","input":{},"held_by":"run","asked_at_ms":5}]}"#,
+        )
+        .unwrap();
+        let Response::Decisions { waiting, settled } = frame else { panic!("not decisions") };
+        assert_eq!((waiting[0].held_by, waiting[0].asked_at_ms), (Holder::Run, 5));
+        assert!(settled.is_empty(), "absent when nothing settled");
+        let input = RunInput::PermissionDecision {
+            request_id: "r".into(),
+            allow: true,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        };
+        let json = serde_json::to_value(Request::RunInput { session_id: "s".into(), input }).unwrap();
+        assert_eq!(json["type"], "run_input");
+        assert_eq!(json["input"]["type"], "permission_decision");
     }
 
     #[test]

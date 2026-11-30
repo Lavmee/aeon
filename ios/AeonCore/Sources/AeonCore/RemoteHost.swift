@@ -97,18 +97,20 @@ public final class RemoteHost: Sendable {
     }
 
     /// The newest `limit` sessions, then each one that changes, until the consumer stops: a list
-    /// that stays current without asking again.
-    public func watchSessions(limit: Int = 50) -> AsyncThrowingStream<SessionListEvent, any Error> {
+    /// that stays current without asking again. With `decisions`, also what Claude waits on in
+    /// any session (`.decisions`), without watching them; an older Mac never tells it.
+    public func watchSessions(limit: Int = 50, decisions: Bool = false) -> AsyncThrowingStream<SessionListEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let stream = try await self.open(.watchSessions(limit: limit))
+                    let stream = try await self.open(.watchSessions(limit: limit, decisions: decisions))
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
                             case .sessions(let sessions, let more): continuation.yield(.page(SessionPage(sessions: sessions, more: more)))
                             case .sessionsChanged(let sessions, let removed): continuation.yield(.changed(sessions, removed: removed))
                             case .limits(let limits): continuation.yield(.limits(limits))
+                            case .decisions(let waiting, let settled): continuation.yield(.decisions(waiting: waiting, settled: settled))
                             case .error(let message): throw RemoteError(message)
                             default: break
                             }
@@ -150,6 +152,23 @@ public final class RemoteHost: Sendable {
         case .done: return
         case .error(let message): throw RemoteError(message)
         default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    /// Answers a decision from the list of what waits, wherever it waits: in a session open on the
+    /// Mac, or in the Mac's own run, which goes on following the client it had. Throws when it no
+    /// longer waits; an older Mac, which can't answer a run's from here, throws `outdated`.
+    public func decide(_ decision: WaitingDecision, allow: Bool, message: String? = nil) async throws {
+        switch decision.heldBy {
+        case .desktop:
+            try await desktop(sessionId: decision.sessionId,
+                              .decide(requestId: decision.request.requestId, decision: allow ? .allow : .deny, message: message))
+        case .run:
+            let input = RunInput.permissionDecision(requestId: decision.request.requestId, allow: allow, message: message,
+                                                    updatedInput: nil, updatedPermissions: nil)
+            try await done(.runInput(sessionId: decision.sessionId, input: input))
+        case .unknown:
+            throw RemoteError.outdated
         }
     }
 
@@ -345,6 +364,8 @@ public enum SessionListEvent: Sendable {
     case changed([SessionInfo], removed: [String])
     /// The subscription's limits, when the stream opens and whenever a figure moves.
     case limits(AccountLimits)
+    /// Decisions that began waiting, and those that no longer wait (asked for with `decisions`).
+    case decisions(waiting: [WaitingDecision], settled: [DecisionKey])
 }
 
 /// One transcript line, parsed and as sent.

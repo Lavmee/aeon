@@ -172,6 +172,10 @@ pub struct PermissionAsk {
     pub tool_name: String,
     pub input: Value,
     pub tool_use_id: Option<String>,
+    /// What it is about in a few words, when Claude Code gives them (a run's request does).
+    pub description: Option<String>,
+    /// When Claude asked, in ms since the epoch.
+    pub asked_at_ms: u64,
 }
 
 #[derive(Debug)]
@@ -279,6 +283,12 @@ impl Desktop {
     /// How full the session's context was when its mod last measured it.
     pub fn context(&self, session: &str) -> Option<ContextUsage> {
         self.state.lock().unwrap().contexts.get(session).cloned()
+    }
+
+    /// Every permission request still waiting for an answer, with its session.
+    pub fn waiting(&self) -> Vec<(String, PermissionAsk)> {
+        let state = self.state.lock().unwrap();
+        state.pending.values().map(|p| (p.session.clone(), p.ask.clone())).collect()
     }
 
     /// Permission requests still waiting for an answer in this session.
@@ -627,6 +637,8 @@ impl Desktop {
                 tool_name: body.tool_name,
                 input: body.input,
                 tool_use_id: body.tool_use_id,
+                description: None,
+                asked_at_ms: now_ms(),
             };
             state
                 .pending
@@ -1257,9 +1269,12 @@ mod tests {
         };
         assert!(decide("other").is_err());
         assert_eq!(desktop.pending("s").len(), 1, "still waits for its own session's answer");
+        let listed: Vec<_> = desktop.waiting().into_iter().map(|(session, ask)| (session, ask.request_id)).collect();
+        assert_eq!(listed, [("s".to_string(), request_id.clone())], "listed with its own session");
         assert!(!waiting.is_finished());
         decide("s").unwrap();
         assert_eq!(waiting.await.unwrap()["decision"], "allow");
+        assert!(desktop.waiting().is_empty());
     }
 
     #[tokio::test]

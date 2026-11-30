@@ -36,6 +36,31 @@ struct ProtocolTests {
         #expect(toggleObject["on"] as? Bool == true)
     }
 
+    @Test func followsDecisionsAcrossSessions() throws {
+        let watch = try JSONEncoder().encode(Request.watchSessions(limit: 50, decisions: true))
+        let watchObject = try #require(try JSONSerialization.jsonObject(with: watch) as? [String: Any])
+        #expect(watchObject["decisions"] as? Bool == true)
+        // A phone's list asks as before.
+        let phone = try JSONEncoder().encode(Request.watchSessions(limit: 50))
+        #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["decisions"] == nil)
+
+        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
+        guard case .decisions(let waiting, let settled) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("decisions"); return
+        }
+        #expect(waiting.map(\.request.toolName) == ["Bash", "Edit"])
+        #expect(waiting[0].heldBy == .run && waiting[0].title == "Fix CI" && waiting[0].askedAt.timeIntervalSince1970 == 2)
+        #expect(waiting[1].heldBy == .unknown("tomorrow"), "a holder of a later Mac doesn't break the list")
+        #expect(waiting[0].id != waiting[1].id, "the same request id in two sessions")
+        #expect(settled == [DecisionKey(sessionId: "u", requestId: "r9")])
+
+        let answer = try JSONEncoder().encode(Request.runInput(sessionId: "s", input: .permissionDecision(
+            requestId: "r1", allow: true, message: nil, updatedInput: nil, updatedPermissions: nil)))
+        let answerObject = try #require(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
+        #expect(answerObject["type"] as? String == "run_input")
+        #expect((answerObject["input"] as? [String: Any])?["type"] as? String == "permission_decision")
+    }
+
     @Test func takesARunOver() throws {
         let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

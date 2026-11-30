@@ -1052,6 +1052,11 @@ final class SessionModel {
                     if let index = index(of: id), transcript.messages[index].custom?.value(as: UserMessage.self)?.state == .waiting {
                         transcript.setUserState(.sent, at: index)
                     }
+                case .permissionResolved(let requestId):
+                    // Answered from a notification or another window: it waits no more.
+                    if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
+                        setAnswer(.resolvedOnMac, for: ref)
+                    }
                 case .failure(let message):
                     runError = explain(message)
                     if !runReachedClaude { markNotSent() }

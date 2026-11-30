@@ -26,6 +26,19 @@ final class AppModel {
     private(set) var lastRefreshAt: Date?
     /// The subscription's limits as Claude on the Mac shown last saw them; kept for offline.
     private(set) var limits: AccountLimits?
+    /// What Claude waits on in the shown Mac's sessions, the oldest first, as the Mac tells it to
+    /// the Mac app: its "Needs You", its menu bar and its notifications. Empty on the iPhone, which
+    /// doesn't ask, and with a Mac too old to tell (`knowsDecisions`).
+    private(set) var decisions: [WaitingDecision] = []
+    /// The shown Mac tells what waits in its sessions.
+    private(set) var knowsDecisions = false
+    /// Whether this app follows the decisions of every session: the Mac app does, beside the
+    /// sessions it shows; the iPhone hears of them by push.
+    #if os(macOS)
+    static let followsDecisions = true
+    #else
+    static let followsDecisions = false
+    #endif
     /// A pairing link opened from outside the app, waiting to be used.
     var pendingLink: PairingLink?
     /// Shown when a pairing link for another Mac arrives.
@@ -118,6 +131,8 @@ final class AppModel {
         connection = .idle
         lastRefreshAt = nil
         limits = Self.keptLimits(host: hostId)
+        decisions = []
+        knowsDecisions = false
     }
 
     // MARK: Limits
@@ -184,6 +199,18 @@ final class AppModel {
         }
     }
 
+    /// What the Mac says waits: all of it at a stream's start, then what changed.
+    private func take(waiting: [WaitingDecision], settled: [DecisionKey], all: Bool) {
+        knowsDecisions = true
+        var now = all ? [] : decisions
+        let gone = Set(settled)
+        now.removeAll { gone.contains($0.id) }
+        let known = Set(now.map(\.id))
+        now += waiting.filter { !known.contains($0.id) }
+        now.sort { $0.askedAt < $1.askedAt }
+        if now != decisions { decisions = now }
+    }
+
     /// Forgets a Mac, what the phone kept of it, and its sessions' models; a push relay stops
     /// taking its pushes for this phone.
     func forget(hostId: String) {
@@ -226,7 +253,9 @@ final class AppModel {
             }
             do {
                 if watching {
-                    for try await event in remote.watchSessions(limit: 50) {
+                    // Each stream's first decisions are all of them.
+                    var firstDecisions = true
+                    for try await event in remote.watchSessions(limit: 50, decisions: Self.followsDecisions) {
                         guard currentHostId == hostId else { return }
                         switch event {
                         case .page(let page):
@@ -238,6 +267,9 @@ final class AppModel {
                             apply(changed: changed, removed: removed, hostId: hostId)
                         case .limits(let reading):
                             take(reading, hostId: hostId)
+                        case .decisions(let waiting, let settled):
+                            take(waiting: waiting, settled: settled, all: firstDecisions)
+                            firstDecisions = false
                         }
                     }
                 } else {

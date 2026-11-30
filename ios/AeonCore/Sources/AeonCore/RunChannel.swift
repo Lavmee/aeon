@@ -27,6 +27,8 @@ public final class RunChannel: Sendable {
                                 continuation.yield(.permission(request))
                             case .messageSent(let id):
                                 continuation.yield(.messageSent(id: id))
+                            case .permissionResolved(let id):
+                                continuation.yield(.permissionResolved(requestId: id))
                             case .error(let message):
                                 continuation.yield(.failure(message))
                             case .runFinished(let sessionId, let exitCode):

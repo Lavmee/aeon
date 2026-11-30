@@ -5,7 +5,8 @@ public enum Request: Encodable, Sendable {
     case hello
     case pair(token: String, deviceName: String)
     case listSessions(limit: Int?, beforeMs: UInt64?)
-    case watchSessions(limit: Int?)
+    /// With `decisions`, every decision Claude waits on too, without watching the sessions.
+    case watchSessions(limit: Int?, decisions: Bool = false)
     case history(sessionId: String, beforeLine: UInt64, limit: UInt64)
     /// `watch` false: the stream doesn't watch the session until it says so (`SubscribeInput`).
     case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?, watch: Bool? = nil)
@@ -13,6 +14,8 @@ public enum Request: Encodable, Sendable {
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
     case desktop(sessionId: String, action: DesktopAction)
+    /// Input for the Mac's run in the session without taking it over: a notification's answer.
+    case runInput(sessionId: String, input: RunInput)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
     /// The slash commands a session in `cwd` can run.
@@ -38,7 +41,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins, id, text, rejoins, watch
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -60,9 +63,10 @@ public enum Request: Encodable, Sendable {
             try container.encode("list_sessions", forKey: .type)
             try container.encodeIfPresent(limit, forKey: .limit)
             try container.encodeIfPresent(beforeMs, forKey: .beforeMs)
-        case .watchSessions(let limit):
+        case .watchSessions(let limit, let decisions):
             try container.encode("watch_sessions", forKey: .type)
             try container.encodeIfPresent(limit, forKey: .limit)
+            if decisions { try container.encode(true, forKey: .decisions) }
         case .history(let sessionId, let beforeLine, let limit):
             try container.encode("history", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
@@ -93,6 +97,10 @@ public enum Request: Encodable, Sendable {
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(action, forKey: .action)
+        case .runInput(let sessionId, let input):
+            try container.encode("run_input", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(input, forKey: .input)
         case .upload(let name, let data):
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)

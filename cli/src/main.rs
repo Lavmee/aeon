@@ -41,6 +41,19 @@ enum Command {
         /// Keep the list open and print each session that changes.
         #[arg(long)]
         watch: bool,
+        /// With --watch, also print what Claude waits on in any session, and when it no longer does.
+        #[arg(long, requires = "watch")]
+        decisions: bool,
+    },
+    /// Answer a decision `ls --watch --decisions` printed, as a notification's buttons do.
+    Decide {
+        session_id: String,
+        request_id: String,
+        /// allow | deny
+        answer: String,
+        /// The decision waits in the daemon's run, not in a session open on the Mac.
+        #[arg(long)]
+        run: bool,
     },
     /// Print a session's transcript and follow it.
     Tail {
@@ -183,10 +196,10 @@ async fn main() -> Result<()> {
             println!("{:?}", recv.next::<Response>().await?);
             print_path(&endpoint, &conn).await;
         }
-        Command::Ls { limit, watch } => {
+        Command::Ls { limit, watch, decisions } => {
             let conn = connect(&endpoint, &home).await?;
             let ask = if watch {
-                Request::WatchSessions { limit: Some(limit) }
+                Request::WatchSessions { limit: Some(limit), decisions: decisions.then_some(true) }
             } else {
                 Request::ListSessions { limit: Some(limit), before_ms: None }
             };
@@ -230,6 +243,21 @@ async fn main() -> Result<()> {
                             print(s);
                         });
                         removed.iter().for_each(|id| println!("removed  {id}"));
+                    }
+                    Response::Decisions { waiting, settled } => {
+                        for d in &waiting {
+                            println!(
+                                "waits    {} {} {:?}  {}  {}",
+                                d.session_id,
+                                d.request_id,
+                                d.held_by,
+                                d.tool_name,
+                                truncate(&d.input.to_string(), 60)
+                            );
+                        }
+                        for k in &settled {
+                            println!("settled  {} {}", k.session_id, k.request_id);
+                        }
                     }
                     Response::Error { message } => bail!(message),
                     other => bail!("{other:?}"),
@@ -376,6 +404,42 @@ async fn main() -> Result<()> {
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),
             }
+        }
+        Command::Decide { session_id, request_id, answer, run } => {
+            let allow = match answer.as_str() {
+                "allow" => true,
+                "deny" => false,
+                other => bail!("answer allow or deny, not {other}"),
+            };
+            let conn = connect(&endpoint, &home).await?;
+            if run {
+                let input = RunInput::PermissionDecision {
+                    request_id,
+                    allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                };
+                let (mut send, mut recv) = request(&conn, &Request::RunInput { session_id, input }).await?;
+                send.finish()?;
+                match recv.next::<Response>().await? {
+                    Some(Response::Done) => {}
+                    Some(Response::Error { message }) => bail!(message),
+                    None => bail!("the daemon is older than run_input"),
+                    other => bail!("unexpected answer: {other:?}"),
+                }
+            } else {
+                let decision = if allow { DesktopDecision::Allow } else { DesktopDecision::Deny };
+                let action = DesktopAction::Decide {
+                    request_id,
+                    decision,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                };
+                desktop(&conn, &session_id, action).await?;
+            }
+            println!("{answer} sent");
         }
         Command::Stop { session_id } => {
             let conn = connect(&endpoint, &home).await?;
