@@ -125,7 +125,8 @@ starting.
 
 ## The runners
 
-GitHub's own runners aren't used: the workflows run on the owner's machines.
+The workflows run on the owner's machines, but for the push relay's image, which `CI` builds on
+GitHub's own runner.
 
 ### The Linux runner
 
@@ -136,8 +137,10 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
   anew.
 - The service is niced, with low CPU and I/O weights and `MemoryMax=2200M` (a drop-in,
   `limits.conf`), so that a build yields to the push relay and `aeond` on the same small server.
-- The runner is in the docker group for the relay's image, which is as much as root on the server:
-  the workflows skip pull requests from forks. A fork's pull request runs its own copy of the
+- The runner is kept out of the docker group, which is as much as root on the server, next to the
+  relay's keys and `aeond`'s home; the script takes it out if it is there. Keep it so: a job that
+  needs Docker goes to GitHub's runner.
+- The workflows skip pull requests from forks. A fork's pull request runs its own copy of the
   workflows, though, so what keeps it off the runners is the approval (see "Going public").
 
 ### The Mac runner
@@ -195,8 +198,8 @@ the workflow file, and a fork's pull request runs the workflows as the fork has 
 
 - if it doesn't touch `.github/`, every job is skipped anyway, and the approval runs nothing;
 - if it does, it may have dropped the `if:` or sent a job to `aeon-linux` or `aeon-ios`, and the
-  approval runs its code on the server, as root through docker, next to the relay's APNs key, or
-  on the Mac with its login keychain open.
+  approval runs its code on the server as `aeon-runner`, or on the Mac as its owner, with the login
+  keychain open.
 
 To check a fork's change on the runners, read it, take it into a branch of this repository and
 open a pull request of your own: CI then runs the code you read.

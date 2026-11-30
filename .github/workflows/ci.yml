@@ -1,10 +1,12 @@
 # The Rust workspace on Linux: format, clippy, tests, docs, the dependencies' licenses and
-# advisories, and the push relay's image. On the owner's Linux server, the runner that
-# scripts/setup-linux-runner.sh makes (label aeon-linux); Swift is checked by the iOS workflow on
-# the owner's Mac.
+# advisories on the owner's Linux server, the runner that scripts/setup-linux-runner.sh makes
+# (label aeon-linux); the push relay's image on GitHub's own runner. Swift is checked by the iOS
+# workflow on the owner's Mac.
 #
 # - A self-hosted runner runs what a pull request brings on the server itself: pull requests from
 #   forks are skipped, and the branches of this repository (Dependabot's among them) run.
+# - The server's runner has no Docker: the docker group is as much as root there, next to the
+#   relay's keys and aeond's home. So the relay's image is built on GitHub's runner.
 # - The checkout keeps target/ between runs, as the iOS workflow does: the next run builds only
 #   what changed. Jobs on the one runner take turns.
 # - The compiler and its components come from rust-toolchain.toml; cargo runs with `--locked`.
@@ -109,13 +111,11 @@ jobs:
     if: >-
       github.event_name != 'schedule' && (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, aeon-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      # The server's own Docker, where the relay that runs is built too: the image is checked and
-      # removed, its build cache kept.
-      - run: docker build -f push-relay/Dockerfile --tag aeon-push:ci . && docker image rm aeon-push:ci
+      # Only checked that it builds: the image goes nowhere.
+      - run: docker build -f push-relay/Dockerfile .

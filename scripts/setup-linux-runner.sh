@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes this Linux server the GitHub Actions runner that checks the Rust workspace and the docs
-# (.github/workflows/ci.yml, docs.yml): rustfmt, clippy, the tests, rustdoc, cargo-deny, the push
-# relay's image and the docs' links, on Linux, where code under cfg(target_os = "linux") builds.
+# (.github/workflows/ci.yml, docs.yml): rustfmt, clippy, the tests, rustdoc, cargo-deny and the
+# docs' links, on Linux, where code under cfg(target_os = "linux") builds.
 #
 #   sudo scripts/setup-linux-runner.sh [--token TOKEN] [--name NAME] [--reconfigure]
 #
@@ -12,9 +12,11 @@
 #   --reconfigure   register again, e.g. after the runner was removed on GitHub
 #
 # The runner is a systemd service of a user of its own, aeon-runner, with its own Rust (rustup in
-# its home). It is in the docker group for the relay's image, which is as much as root on this
-# server: the runner takes jobs of this repository only, and the workflows skip pull requests from
-# forks. The service runs niced, with a low CPU and I/O weight and its memory capped, so that a
+# its home). It is kept out of the docker group, which is as much as root on this server, next to
+# the relay's keys and aeond's home: CI builds the relay's image on GitHub's runner. The runner
+# takes jobs of this repository only, and the workflows skip pull requests from forks; what keeps a
+# fork's own copy of the workflows off it is the approval of outside contributors' runs (the release
+# skill, "Going public"). The service runs niced, with a low CPU and I/O weight and its memory capped, so that a
 # build doesn't starve the server's other work. Run it again any time: it only fixes what is missing.
 set -euo pipefail
 
@@ -42,7 +44,7 @@ as_runner() { runuser -u "$USER_NAME" -- env HOME="$HOME_DIR" PATH="$HOME_DIR/.c
 [ "$(uname -s)" = Linux ] || die "this is for Linux"
 [ "$(id -u)" = 0 ] || die "run it with sudo: it adds a user and a systemd service"
 [ "$(uname -m)" = x86_64 ] || die "only x86_64 for now (uname -m says $(uname -m))"
-for tool in curl tar git cc python3 docker systemctl; do
+for tool in curl tar git cc python3 systemctl; do
   command -v "$tool" >/dev/null || die "$tool is missing"
 done
 
@@ -50,7 +52,10 @@ if ! id "$USER_NAME" >/dev/null 2>&1; then
   say "the user $USER_NAME"
   useradd --system --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
 fi
-id -nG "$USER_NAME" | grep -qw docker || usermod -aG docker "$USER_NAME"
+if id -nG "$USER_NAME" | grep -qw docker; then
+  say "$USER_NAME out of the docker group"
+  gpasswd -d "$USER_NAME" docker >/dev/null
+fi
 
 if [ ! -x "$HOME_DIR/.cargo/bin/rustup" ]; then
   say "rustup for $USER_NAME (the toolchain itself comes from rust-toolchain.toml in the jobs)"
