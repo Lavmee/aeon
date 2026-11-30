@@ -5,7 +5,7 @@ import SwiftUI
 
 /// App-wide state: this phone's identity, the Macs it is paired with, and the sessions of the one
 /// shown. The session list comes from what the phone kept at once, then from the Mac, which
-/// sends each change as it happens while the list is on screen.
+/// sends each change as it happens while the app is in front.
 @Observable
 @MainActor
 final class AppModel {
@@ -206,8 +206,9 @@ final class AppModel {
 
     // MARK: Sessions
 
-    /// Keeps the list current while it is on screen: the kept list at once, then the Mac's, then
-    /// each change it sends. Returns when the calling task is cancelled or the Mac shown changes.
+    /// Keeps the list current while the app is in front: the kept list at once, then the Mac's,
+    /// then each change it sends. Returns when the calling task is cancelled or the Mac shown
+    /// changes.
     func watchSessions() async {
         guard let hostId = currentHostId, let remote = remote(for: hostId) else { return }
         await showKept(hostId: hostId)
@@ -251,16 +252,6 @@ final class AppModel {
             failures += 1
             try? await Task.sleep(for: .seconds(min(30, pow(2, Double(failures - 1)))))
         }
-    }
-
-    /// The list for a screen that needs it without showing it: a new session's folders come from
-    /// it, and the app may open on one before the drawer was ever out. The kept list at once, then
-    /// the Mac's newest page unless the list is fresh; the drawer keeps watching it, this doesn't.
-    func loadSessions() async {
-        guard let hostId = currentHostId else { return }
-        await showKept(hostId: hostId)
-        guard currentHostId == hostId, lastRefreshAt.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true else { return }
-        await refresh()
     }
 
     /// What the phone kept of the list, while there is nothing else to show.

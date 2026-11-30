@@ -101,10 +101,6 @@ struct NewSessionScreen: View {
         .onChange(of: model.recentFolders.first) { _, recent in
             if !choice.isPicked { folder = recent }
         }
-        // Only the drawer watches the list: opened before it, this screen would have no folders.
-        .task(id: model.currentHostId) {
-            await model.loadSessions()
-        }
         // The Mac's models, for the composer's menu.
         .task(id: model.currentHostId) {
             guard let hostId = model.currentHostId, let host = model.remote else { return }

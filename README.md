@@ -172,7 +172,7 @@ What the app does:
   Mac (the `rate_limit_event` event in the daemon's runs, and `$.session.usage()` /
   `session.measure` in the mod), so nothing is asked separately; a reading older than 30 minutes
   is marked with its time, and without a connection the last one kept shows.
-- No polling: while the list is on screen, the Mac sends every change itself (`watch_sessions`);
+- No polling: while the app is in front, the Mac sends every change itself (`watch_sessions`);
   a session gets new lines from file system events. In the background the app keeps nothing open:
   the Mac asks its permissions itself again.
 - Notifications (Settings › Notifications): when nobody has touched the Mac's keyboard and mouse

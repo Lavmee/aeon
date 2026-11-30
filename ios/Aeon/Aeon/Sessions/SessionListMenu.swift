@@ -5,8 +5,9 @@ import SwiftUI
 /// those of each folder, a page at a time; at the bottom a new session, the limit when it is near,
 /// and the settings. In a navigation stack of the drawer's, or in the iPad's sidebar.
 ///
-/// While it is on screen and the app is in front, the Mac sends each change of the list; out of
-/// sight it asks for nothing.
+/// While the app is in front, the Mac sends each change of the list, the drawer out or not: a
+/// session started meanwhile is in the list by the time the drawer comes out. In the background it
+/// asks for nothing.
 struct SessionListMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -20,7 +21,7 @@ struct SessionListMenu: View {
 
     /// What the list watches: it starts over when any of it changes.
     private struct Watch: Equatable {
-        let visible: Bool
+        let active: Bool
         let host: String?
     }
 
@@ -153,8 +154,8 @@ struct SessionListMenu: View {
                     }
             }
         }
-        .task(id: Watch(visible: isVisible && scenePhase == .active, host: model.currentHostId)) {
-            guard isVisible, scenePhase == .active else { return }
+        .task(id: Watch(active: scenePhase == .active, host: model.currentHostId)) {
+            guard scenePhase == .active else { return }
             await model.watchSessions()
         }
     }
