@@ -137,8 +137,8 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
 - The service is niced, with low CPU and I/O weights and `MemoryMax=2200M` (a drop-in,
   `limits.conf`), so that a build yields to the push relay and `aeond` on the same small server.
 - The runner is in the docker group for the relay's image, which is as much as root on the server:
-  the workflows skip pull requests from forks. Keep it so; once the repository is public, its runs
-  for outside contributors also wait for approval (see "Going public").
+  the workflows skip pull requests from forks. A fork's pull request runs its own copy of the
+  workflows, though, so what keeps it off the runners is the approval (see "Going public").
 
 ### The Mac runner
 
@@ -153,13 +153,22 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
 
 ## Going public
 
-GitHub takes these settings only for a public repository (a private one answers 403 or 422), so
-they come right after the switch, in this order:
+GitHub takes most of these settings only for a public repository (a private one answers 403 or
+422), so they come right after the switch. Actions are off from just before the switch until the
+approval is in place: no pull request runs under GitHub's default policy in between.
+
+The logs of Actions runs become public too: they show paths on the owner's Mac. Delete old runs
+first if that matters (`gh api -X DELETE repos/Lavmee/aeon/actions/runs/<id>`). Then, in this
+order:
 
 ```sh
 R=repos/Lavmee/aeon
+# Nothing runs until the approval is in place.
+gh api -X PUT $R/actions/permissions -F enabled=false
+gh repo edit Lavmee/aeon --visibility public --accept-visibility-change-consequences
 # Workflows of any outside contributor's pull request wait for the owner's approval.
 gh api -X PUT $R/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+gh api -X PUT $R/actions/permissions -F enabled=true -f allowed_actions=all
 # Vulnerabilities are reported privately (SECURITY.md sends people there).
 gh api -X PUT $R/private-vulnerability-reporting
 # Pushed secrets are found, and a push with one is stopped.
@@ -167,6 +176,8 @@ gh api -X PATCH $R --input - <<'JSON'
 {"security_and_analysis": {"secret_scanning": {"status": "enabled"},
  "secret_scanning_push_protection": {"status": "enabled"}}}
 JSON
+# Dependabot tells of advisories against the dependencies (dependabot.yml only raises versions).
+gh api -X PUT $R/vulnerability-alerts
 # main is never force-pushed or deleted; the owner still pushes to it directly.
 gh api -X PUT $R/branches/main/protection --input - <<'JSON'
 {"required_status_checks": null, "enforce_admins": false, "required_pull_request_reviews": null,
@@ -177,5 +188,21 @@ gh repo edit Lavmee/aeon --homepage https://aeon.annexflow.tech \
   --add-topic claude-code --add-topic ios --add-topic iroh --add-topic rust --add-topic swiftui
 ```
 
-The logs of Actions runs become public too: they show paths on the owner's Mac. Delete old runs
-first if that matters (`gh api -X DELETE $R/actions/runs/<id>`).
+### Pull requests from forks
+
+Don't press "Approve and run" on a pull request from a fork. The `if:` that skips forks lives in
+the workflow file, and a fork's pull request runs the workflows as the fork has them:
+
+- if it doesn't touch `.github/`, every job is skipped anyway, and the approval runs nothing;
+- if it does, it may have dropped the `if:` or sent a job to `aeon-linux` or `aeon-ios`, and the
+  approval runs its code on the server, as root through docker, next to the relay's APNs key, or
+  on the Mac with its login keychain open.
+
+To check a fork's change on the runners, read it, take it into a branch of this repository and
+open a pull request of your own: CI then runs the code you read.
+
+```sh
+gh pr checkout <number> --branch check/<number>
+git push -u origin check/<number>
+gh pr create --fill --head check/<number>
+```

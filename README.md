@@ -496,9 +496,10 @@ without a person) are not taken into the project, even if they work. Forks answe
 
 ## Contributing
 
-Pull requests are welcome. Before sending one: `cargo fmt --all`,
-`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (CI runs them
-on the pull request); how it all works and what is easy to break is in
+Pull requests are welcome. Before sending one, run `cargo fmt --all`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` yourself: CI
+runs on the author's own machines and skips pull requests from forks, so the author runs it for
+yours after reading the change. How it all works and what is easy to break is in
 [AGENTS.md](AGENTS.md), and what to check for each part is in
 [`.agents/skills/check`](.agents/skills/check/SKILL.md). Commit messages and pull request titles
 follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(daemon): ...`, with the
