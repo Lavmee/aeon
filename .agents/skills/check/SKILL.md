@@ -39,7 +39,8 @@ scripts/check-linux.sh             # on a Mac, after a change to code under cfg(
 
 The `CI` workflow (`.github/workflows/ci.yml`) runs all of the above but `check-linux.sh` on the
 owner's Linux server (the runner `aeon-linux`), on a pull request and on a push to `main` that
-touches the Rust build. It also builds the push relay's image, and checks the advisories every day.
+touches the Rust build. It also builds the push relay's image, on GitHub's own runner, and checks
+the advisories every day.
 To run it on a branch without a pull request: `gh workflow run CI --ref <branch>`.
 
 ## The mod: plugin/
@@ -114,6 +115,21 @@ Its steps:
 - the menu bar app.
 
 Pull requests don't start it: the runner is the owner's Mac.
+
+## The installer: scripts/install.sh
+
+```sh
+shellcheck -s sh scripts/install.sh && dash -n scripts/install.sh
+```
+
+- It runs under `sh`, which is `dash` on Debian and Ubuntu: POSIX only, no bash.
+- On Linux, try it as root and as another user in a container with stubs for `systemctl`,
+  `loginctl` and `claude`, and a release given by `AEON_BASE_URL=file:///…` (`SHA256SUMS` next to
+  the files). Not on the owner's server: it restarts the `aeond` there.
+- On a Mac it replaces `/Applications/Aeon.app` and stops the running one: only on the owner's
+  word.
+- `.github/workflows/release.yml` runs on a tag only; a prerelease tag (`v0.2.0-rc.1`) tries it
+  without moving `releases/latest`, on the owner's word.
 
 ## Docs
 

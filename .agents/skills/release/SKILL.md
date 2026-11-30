@@ -34,6 +34,10 @@ starting.
 - `osascript -e 'quit app "Aeon"'` doesn't close the app. `kill -TERM` of the `AeonMenu` process
   does, and the daemon goes with it. Then run `open /Applications/Aeon.app`. The new daemon's start
   time in `ps` shows that it runs.
+- `scripts/install.sh --from dist --no-mod` does all three: it waits for the daemon's `claude`
+  children, stops `AeonMenu` with TERM, puts the copy in `/Applications` and opens it. Without
+  `--no-mod` it also adds the `Lavmee/aeon` marketplace, which the owner's folder one of the same
+  name keeps out.
 
 ## The mod
 
@@ -49,8 +53,9 @@ starting.
 ## The Linux server
 
 - `scripts/install-linux.sh` runs on the server, in the repository's copy there. It builds under
-  `nice`, as the server does other work too, puts the binaries in `/usr/local/bin` and restarts the
-  systemd service `aeond`. To update, bring the copy up to date and run the script again.
+  `nice`, as the server does other work too, and hands the binaries to `scripts/install.sh`, which
+  puts them in `/usr/local/bin` and restarts the systemd service `aeond` once the daemon has no
+  `claude` children. To update, bring the copy up to date and run the script again.
 - On the owner's server that copy is `/root/aeon`, a plain folder, not a clone: the `aeon` mod
   there is installed from it too, so new sessions take a new mod as soon as the copy has it. From
   the clone in `/home/aeon`: `git archive main | tar -x -C /root/aeon`.
@@ -99,6 +104,27 @@ starting.
   Caddy needs no reload for new files. A file removed from `site/` stays there until removed by
   hand.
 
+## Releases
+
+- A release is `aeond`'s version. Raise `version` in `daemon/Cargo.toml`, run `cargo check` so that
+  `Cargo.lock` follows, commit, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`. Tag
+  only when the owner asks for a release in so many words.
+- The `Release` workflow (`.github/workflows/release.yml`) builds it on GitHub's runners into a
+  draft and publishes it when every file is in: `aeond-<arch>-linux.tar.gz` (static, musl, x86_64
+  and aarch64), `Aeon-macos.zip` (universal, Developer ID, notarized and stapled), `install.sh`
+  with the tag written in, and `SHA256SUMS`. A failed job leaves the draft: delete it, and the tag
+  if it changes (`gh release delete v0.2.0 --cleanup-tag`).
+- A tag with a suffix (`v0.2.0-rc.1`) makes a prerelease: `releases/latest`, and so the one-liner,
+  pass it over, and `install.sh --version v0.2.0-rc.1` takes it.
+- Signing: the secrets `DEVELOPER_ID_P12` and `DEVELOPER_ID_PASSWORD`, the "Developer ID
+  Application" certificate with its key, exported from Keychain Access as .p12, in base64
+  (`base64 -i id.p12 | gh secret set DEVELOPER_ID_P12`). Only the team's Account Holder can create
+  that certificate. Notarizing takes TestFlight's App Store Connect API key.
+- `https://aeon.annexflow.tech/install.sh` is a redirect in Caddy, in the `@aeon` handler of
+  `/opt/caddy/Caddyfile`:
+  `redir /install.sh https://github.com/Lavmee/aeon/releases/latest/download/install.sh 302`.
+  GitHub gives a release's files to anyone only while the repository is public.
+
 ## TestFlight
 
 - `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build
@@ -125,7 +151,8 @@ starting.
 
 ## The runners
 
-GitHub's own runners aren't used: the workflows run on the owner's machines.
+The workflows run on the owner's machines, but for the push relay's image (`CI`) and releases
+(`Release`), which run on GitHub's own runners.
 
 ### The Linux runner
 
@@ -136,9 +163,11 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
   anew.
 - The service is niced, with low CPU and I/O weights and `MemoryMax=2200M` (a drop-in,
   `limits.conf`), so that a build yields to the push relay and `aeond` on the same small server.
-- The runner is in the docker group for the relay's image, which is as much as root on the server:
-  the workflows skip pull requests from forks. Keep it so; once the repository is public, its runs
-  for outside contributors also wait for approval (see "Going public").
+- The runner is kept out of the docker group, which is as much as root on the server, next to the
+  relay's keys and `aeond`'s home; the script takes it out if it is there. Keep it so: a job that
+  needs Docker goes to GitHub's runner.
+- The workflows skip pull requests from forks. A fork's pull request runs its own copy of the
+  workflows, though, so what keeps it off the runners is the approval (see "Going public").
 
 ### The Mac runner
 
@@ -153,13 +182,25 @@ GitHub's own runners aren't used: the workflows run on the owner's machines.
 
 ## Going public
 
-GitHub takes these settings only for a public repository (a private one answers 403 or 422), so
-they come right after the switch, in this order:
+GitHub takes most of these settings only for a public repository (a private one answers 403 or
+422), so they come right after the switch. Actions are off from just before the switch until the
+approval is in place: no pull request runs under GitHub's default policy in between.
+
+The runs of Actions become public too, their logs and artifacts with them, and the logs show
+paths on the owner's Mac: so every run made while the repository was private goes first. In this
+order:
 
 ```sh
 R=repos/Lavmee/aeon
+# Every run so far, with its log and artifacts. It can't be undone.
+gh run list -R Lavmee/aeon --limit 1000 --json databaseId --jq '.[].databaseId' |
+  xargs -I{} gh api -X DELETE $R/actions/runs/{}
+# Nothing runs until the approval is in place.
+gh api -X PUT $R/actions/permissions -F enabled=false
+gh repo edit Lavmee/aeon --visibility public --accept-visibility-change-consequences
 # Workflows of any outside contributor's pull request wait for the owner's approval.
 gh api -X PUT $R/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+gh api -X PUT $R/actions/permissions -F enabled=true -f allowed_actions=all
 # Vulnerabilities are reported privately (SECURITY.md sends people there).
 gh api -X PUT $R/private-vulnerability-reporting
 # Pushed secrets are found, and a push with one is stopped.
@@ -167,6 +208,8 @@ gh api -X PATCH $R --input - <<'JSON'
 {"security_and_analysis": {"secret_scanning": {"status": "enabled"},
  "secret_scanning_push_protection": {"status": "enabled"}}}
 JSON
+# Dependabot tells of advisories against the dependencies (dependabot.yml only raises versions).
+gh api -X PUT $R/vulnerability-alerts
 # main is never force-pushed or deleted; the owner still pushes to it directly.
 gh api -X PUT $R/branches/main/protection --input - <<'JSON'
 {"required_status_checks": null, "enforce_admins": false, "required_pull_request_reviews": null,
@@ -177,5 +220,21 @@ gh repo edit Lavmee/aeon --homepage https://aeon.annexflow.tech \
   --add-topic claude-code --add-topic ios --add-topic iroh --add-topic rust --add-topic swiftui
 ```
 
-The logs of Actions runs become public too: they show paths on the owner's Mac. Delete old runs
-first if that matters (`gh api -X DELETE $R/actions/runs/<id>`).
+### Pull requests from forks
+
+Don't press "Approve and run" on a pull request from a fork. The `if:` that skips forks lives in
+the workflow file, and a fork's pull request runs the workflows as the fork has them:
+
+- if it doesn't touch `.github/`, every job is skipped anyway, and the approval runs nothing;
+- if it does, it may have dropped the `if:` or sent a job to `aeon-linux` or `aeon-ios`, and the
+  approval runs its code on the server as `aeon-runner`, or on the Mac as its owner, with the login
+  keychain open.
+
+To check a fork's change on the runners, read it, take it into a branch of this repository and
+open a pull request of your own: CI then runs the code you read.
+
+```sh
+gh pr checkout <number> --branch check/<number>
+git push -u origin check/<number>
+gh pr create --fill --head check/<number>
+```

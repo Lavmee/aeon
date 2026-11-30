@@ -1,0 +1,192 @@
+# A release of the daemon, for scripts/install.sh (https://aeon.annexflow.tech/install.sh sends to
+# the copy of it the latest release carries): aeond and the aeon CLI for Linux (x86_64, aarch64;
+# static, with musl, so that any distribution runs them), and Aeon.app for the Mac (the menu bar app
+# with aeond inside, for Apple silicon and Intel, signed with Developer ID and notarized).
+#
+# - Started by pushing a tag vX.Y.Z, which must be aeond's version (daemon/Cargo.toml). A tag with
+#   a suffix (v0.3.0-rc.1) makes a prerelease, which `releases/latest` passes over.
+# - The release stays a draft until every file is in it: a failed job leaves the draft to delete.
+# - On GitHub's own runners: nothing of a release is built on the owner's machines.
+# - Secrets: DEVELOPER_ID_P12 (the Developer ID Application certificate with its key, .p12 in
+#   base64) and DEVELOPER_ID_PASSWORD for signing; the App Store Connect API key (ASC_KEY_ID,
+#   ASC_ISSUER_ID, ASC_KEY), as for TestFlight, for notarizing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is aeond's version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' daemon/Cargo.toml | head -1)
+          [ "$TAG" = "v$version" ] || { echo "::error::the tag is $TAG, and aeond's version $version"; exit 1; }
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes "${pre[@]}"
+
+  linux:
+    needs: draft
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      ASSET: aeond-${{ matrix.arch }}-linux.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust from rust-toolchain.toml, with musl
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+          rustup toolchain install --no-self-update
+          rustup target add "$TARGET"
+      # ring's C goes through musl's gcc: the target's own compiler, named for cc-rs.
+      - name: Build
+        run: |
+          export "CC_${TARGET//-/_}=musl-gcc"
+          cargo build --release --locked --target "$TARGET" -p aeond -p aeon
+          file "target/$TARGET/release/aeond" | tee /dev/stderr | grep -qE 'static(ally|-pie) linked'
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf "$ASSET" -C "target/$TARGET/release" aeond aeon
+          gh release upload "$TAG" "$ASSET"
+
+  mac:
+    needs: draft
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      # A keychain of the run's own, with only the Developer ID identity, deleted at the end.
+      - name: Developer ID
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/release.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          pass=$(openssl rand -hex 24)
+          security create-keychain -p "$pass" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$pass" "$KEYCHAIN"
+          (umask 077 && printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12")
+          security import "$RUNNER_TEMP/id.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          identity=$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::DEVELOPER_ID_P12 has no Developer ID Application identity"; exit 1; }
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Aeon.app
+        run: scripts/build-app.sh --universal --sign "$IDENTITY"
+
+      - name: Notarize
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          (umask 077 && printf '%s\n' "$ASC_KEY" > "$key")
+          ditto -c -k --keepParent dist/Aeon.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$key" --key-id "$KEY_ID" \
+            --issuer "$ISSUER_ID" --wait --output-format json > "$RUNNER_TEMP/notarized.json"
+          status=$(plutil -extract status raw "$RUNNER_TEMP/notarized.json")
+          if [ "$status" != Accepted ]; then
+            id=$(plutil -extract id raw "$RUNNER_TEMP/notarized.json")
+            xcrun notarytool log "$id" --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER_ID"
+            echo "::error::notarization: $status"
+            exit 1
+          fi
+          xcrun stapler staple dist/Aeon.app
+          spctl --assess --type execute --verbose dist/Aeon.app
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent dist/Aeon.app Aeon-macos.zip
+          gh release upload "$TAG" Aeon-macos.zip
+
+      - name: Forget the keys
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/id.p12"
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+
+  publish:
+    needs: [linux, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The script installs its own release's files, whatever release is the latest by then.
+      - name: install.sh of this release
+        run: |
+          mkdir assets
+          sed "s/^AEON_RELEASE=latest$/AEON_RELEASE=$TAG/" scripts/install.sh > assets/install.sh
+          grep -qx "AEON_RELEASE=$TAG" assets/install.sh
+      - name: Checksums
+        run: |
+          cd assets
+          gh release download "$TAG" --pattern 'aeond-*' --pattern 'Aeon-*'
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" install.sh SHA256SUMS
+      - name: Publish
+        run: |
+          latest=(--latest)
+          case "$TAG" in *-*) latest=() ;; esac
+          gh release edit "$TAG" --draft=false ${latest[@]+"${latest[@]}"}

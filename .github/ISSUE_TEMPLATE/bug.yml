@@ -1,0 +1,45 @@
+name: Something doesn't work
+description: A bug in the iPhone or Mac app, aeond, the menu bar app, the mod or the push relay
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security hole goes to the Security tab, not here: see SECURITY.md.
+        Logs and screenshots may show your sessions, paths and the names of your computers: look them over before attaching.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - iPhone app
+        - Mac app
+        - Menu bar app or aeond on a Mac
+        - aeond on Linux
+        - The mod in Claude Code
+        - The push relay
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The Aeon app's, `aeond --version`, `claude --version`, and iOS or macOS.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines around the problem, from `~/Library/Logs/aeond.log` on a Mac or `journalctl -u aeond` on Linux.
+      render: text
