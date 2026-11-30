@@ -26,6 +26,15 @@ extension View {
         #endif
     }
 
+    /// A path or a name, as typed: no capital letter put in, no word corrected.
+    func typedAsIs() -> some View {
+        #if os(iOS)
+        textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+        autocorrectionDisabled()
+        #endif
+    }
+
     /// A picture of the Mac's over everything, to look at closely: the whole screen on the
     /// iPhone, a sheet on the Mac.
     func pictureViewer(_ key: Binding<PictureKey?>, host: RemoteHost) -> some View {

@@ -2,7 +2,7 @@ import AeonCore
 import Foundation
 
 /// A session to open: which Mac it is on, and which it is.
-struct SessionRoute: Hashable {
+struct SessionRoute: Hashable, Codable {
     let hostId: String
     let sessionId: String
     let title: String

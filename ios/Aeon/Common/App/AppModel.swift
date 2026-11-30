@@ -41,6 +41,9 @@ final class AppModel {
     #endif
     /// A pairing link opened from outside the app, waiting to be used.
     var pendingLink: PairingLink?
+    /// A session asked to be shown from outside the window: a notification, the menu bar, an
+    /// `aeon://session?host=…&id=…` link. The window that shows it takes it.
+    var opening: SessionRoute?
     /// Shown when a pairing link for another Mac arrives.
     var isConfirmingNewHost = false
     var pairingError: String?
@@ -190,6 +193,15 @@ final class AppModel {
     @ObservationIgnored var thisMacNonce: String?
 
     func receive(_ url: URL) {
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false), components.scheme == "aeon",
+           components.host == "session" {
+            let value = { (name: String) in components.queryItems?.first { $0.name == name }?.value }
+            if let hostId = value("host"), let sessionId = value("id"), hosts.contains(where: { $0.id == hostId }) {
+                select(hostId: hostId)
+                opening = SessionRoute(hostId: hostId, sessionId: sessionId, title: "")
+            }
+            return
+        }
         guard let link = PairingLink(url.absoluteString) else { return }
         pendingLink = link
         let asked = link.nonce != nil && link.nonce == thisMacNonce
@@ -418,6 +430,8 @@ final class AppModel {
     /// Sessions that need the person or are busy, from what this phone knows. What the kept list
     /// says of running counts only once the Mac has answered: until then it may be hours old.
     func attention(for session: SessionInfo) -> SessionAttention {
+        // What the Mac says waits, in sessions this app doesn't follow too (the Mac app's).
+        if decisions.contains(where: { $0.sessionId == session.id }) { return .waiting }
         if let hostId = currentHostId, let model = sessionModels[Self.key(hostId, session.id)] {
             if model.unansweredPrompts > 0 { return .waiting }
             if model.phase != .idle || model.desktop?.busy == true { return .running }

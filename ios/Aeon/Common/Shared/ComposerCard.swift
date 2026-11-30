@@ -58,6 +58,18 @@ struct ComposerCard<Leading: View>: View {
                     .lineLimit(1...8)
                     .focused($isFocused)
                     .tint(.accent)
+                    #if os(macOS)
+                    .textFieldStyle(.plain)
+                    // On the Mac ↩ sends, as in the desktop app; ⇧↩ or ⌥↩ starts a new line.
+                    .onKeyPress(.return, phases: .down) { press in
+                        if !press.modifiers.isDisjoint(with: [.shift, .option]) {
+                            text += "\n"
+                        } else if case .send(true) = action {
+                            onSend()
+                        }
+                        return .handled
+                    }
+                    #endif
                 if isFast {
                     // As tall as the field's first line, beside it: the card keeps its height.
                     Image(systemName: "bolt.fill")
@@ -203,6 +215,7 @@ struct RunSettingsButtons: View {
             ComposerMenuLabel(title: mode.title)
         }
         .menuOrder(.fixed)
+        .composerMenu()
         .accessibilityLabel("Permission Mode: \(mode.title)")
         Button {
             // The card grows out of the chip and stands above the whole composer, whatever is
@@ -260,6 +273,7 @@ struct MacSettingsButtons: View {
                 ComposerMenuLabel(title: MacMode.title(mode))
             }
             .menuOrder(.fixed)
+            .composerMenu()
             .accessibilityLabel("Permission Mode on \(model.hostWord): \(MacMode.title(mode))")
         }
         let choice = model.macChoice
@@ -295,5 +309,17 @@ extension View {
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
         }
+    }
+}
+
+extension View {
+    /// A chip of the composer that opens a menu: its label draws its own chevron, which the Mac
+    /// would draw a second time, and its button's bezel.
+    func composerMenu() -> some View {
+        #if os(macOS)
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        #else
+        self
+        #endif
     }
 }

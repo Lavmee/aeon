@@ -72,7 +72,7 @@ struct NewSessionScreen: View {
             }
         }
         .navigationTitle("New Session")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .safeAreaInset(edge: .top) {
             if let errorMessage {
                 ErrorBanner(message: errorMessage) {
@@ -82,8 +82,7 @@ struct NewSessionScreen: View {
         }
         .alert("Folder on \(model.host?.word ?? "Mac")", isPresented: $isTypingFolder) {
             TextField("/Users/…", text: $typedFolder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                .typedAsIs()
             Button("Cancel", role: .cancel) {}
             Button("Choose") {
                 let path = typedFolder.trimmingCharacters(in: .whitespaces)

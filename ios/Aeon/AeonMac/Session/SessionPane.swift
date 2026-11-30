@@ -1,0 +1,175 @@
+import AeonCore
+import SwiftUI
+
+/// A session in the window: its history, the composer under it with Claude's questions, and the
+/// session's panel on the right. The window follows the session while it is open; it watches it
+/// (takes Claude's decisions from its window on the Mac) only while it is in front.
+struct SessionPane: View {
+    let route: SessionRoute
+    @Binding var showsInspector: Bool
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let model = app.sessionModel(for: route) {
+            let listed = route.hostId == app.currentHostId ? app.sessions.first { $0.id == route.sessionId } : nil
+            SessionContent(model: model, title: listed?.displayTitle ?? route.title, showsInspector: $showsInspector)
+                .id(route)
+        } else {
+            ContentUnavailableView("\(app.hosts.first { $0.id == route.hostId }?.word ?? "Mac") isn't connected",
+                                   systemImage: "laptopcomputer.slash")
+        }
+    }
+}
+
+private struct SessionContent: View {
+    @Bindable var model: SessionModel
+    let title: String
+    @Binding var showsInspector: Bool
+    @Environment(\.appearsActive) private var appearsActive
+
+    var body: some View {
+        MacTranscript(model: model)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SessionComposer(model: model)
+                    .frame(maxWidth: MacMetrics.column + 2 * ComposerMetrics.inset)
+                    .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let error = model.runError {
+                    ErrorBanner(message: error) { model.runError = nil }
+                        .frame(maxWidth: MacMetrics.column)
+                }
+            }
+            // The model and effort, out of the composer's chip, over the whole pane.
+            .overlay {
+                if let anchor = model.runSettingsAnchor {
+                    RunSettings(model: model, anchor: anchor)
+                }
+            }
+            .environment(model)
+            .background(.macWindow)
+            .navigationTitle(title)
+            .navigationSubtitle(SessionPlace.of(model) ?? "")
+            .toolbarTitleMenu {
+                SessionTitleMenu(model: model, showsInspector: $showsInspector)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if model.diffTotal.added + model.diffTotal.removed > 0 {
+                        Button {
+                            model.showsChanges = true
+                        } label: {
+                            DiffLabel.text(model.diffTotal)
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .help("Changes")
+                        .accessibilityLabel("Changes: lines added \(model.diffTotal.added), removed \(model.diffTotal.removed)")
+                    }
+                    Button("Session Panel", systemImage: "sidebar.right") { showsInspector.toggle() }
+                }
+            }
+            .inspector(isPresented: $showsInspector) {
+                SessionPanel(model: model, isShown: showsInspector) { model.showsChanges = true }
+                    .inspectorColumnWidth(min: 260, ideal: MacMetrics.inspector, max: 420)
+            }
+            .sheet(isPresented: $model.showsChanges) {
+                NavigationStack { ChangesView(model: model) }
+                    .frame(minWidth: 640, minHeight: 520)
+            }
+            .sheet(item: $model.selectedTool) { detail in
+                StepSheet(detail: detail)
+                    .environment(model)
+                    .frame(minWidth: 560, minHeight: 420)
+            }
+            .pictureViewer($model.shownPicture, host: model.pictureHost)
+            .sheet(item: $model.shownPlan) { plan in
+                PlanSheet(plan: plan)
+                    .frame(minWidth: 560, minHeight: 480)
+            }
+            .sheet(item: $model.editingMessage) { editing in
+                WaitingMessageEditor(editing: editing) { model.saveEdit(editing, text: $0) }
+            }
+            .onChange(of: appearsActive, initial: true) { _, active in
+                model.watches = active
+            }
+            .task(id: model.sessionId) {
+                await model.follow(opening: true)
+            }
+    }
+}
+
+/// The model and effort card, as the composer's chip opens it.
+private struct RunSettings: View {
+    @Bindable var model: SessionModel
+    let anchor: CGRect
+
+    var body: some View {
+        let models = ModelCatalog.shared.models(hostId: model.hostId)
+        if model.macSettings != nil {
+            // The session open on the Mac: this app's choice over its menu's.
+            RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,
+                            note: String(localized: "From the next request, over the menu on \(model.hostWord)"),
+                            anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true) {
+                model.runSettingsAnchor = nil
+            }
+        } else {
+            RunSettingsCard(choice: $model.choice, models: models, note: String(localized: "For the next run"), anchor: anchor) {
+                model.runSettingsAnchor = nil
+            }
+        }
+    }
+}
+
+/// The title's menu: how the steps show, the panel and the changes, another window, and for a
+/// session open on the Mac, leaving its questions to it.
+struct SessionTitleMenu: View {
+    @Bindable var model: SessionModel
+    @Binding var showsInspector: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
+            Text("Compact View")
+        }
+        .keyboardShortcut("1")
+        Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
+            Text("Detailed View")
+        }
+        .keyboardShortcut("2")
+        Divider()
+        Toggle("Session Panel", isOn: $showsInspector)
+            .keyboardShortcut("i", modifiers: [.command, .option])
+        if model.diffTotal.added + model.diffTotal.removed > 0 {
+            Button("Changes") { model.showsChanges = true }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+        }
+        Button("Open in New Window") {
+            openWindow(value: SessionRoute(hostId: model.hostId, sessionId: model.sessionId, title: ""))
+        }
+        if model.desktop != nil {
+            Divider()
+            Toggle(isOn: $model.decidesOnMac) {
+                Text("Always Decide on \(model.hostWord)")
+            }
+        }
+        if model.phase != .idle || model.desktop?.busy == true {
+            Divider()
+            Button("Stop") { model.interrupt() }
+                .keyboardShortcut(".")
+        }
+    }
+}
+
+/// `aeon · fix/ci`, under the title; without the Mac and nothing kept, that instead.
+@MainActor
+enum SessionPlace {
+    static func of(_ model: SessionModel) -> String? {
+        if model.streamError != nil, !model.isLoaded {
+            return String(localized: "can't reach \(model.hostWord)")
+        }
+        let folder = model.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
+        let branch = model.gitBranch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }
+        let parts = [folder, branch].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}

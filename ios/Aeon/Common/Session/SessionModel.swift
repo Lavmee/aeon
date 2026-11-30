@@ -203,6 +203,16 @@ final class SessionModel {
     @ObservationIgnored private var queueShown = false
     /// "Retry" cuts the wait before the next try short.
     @ObservationIgnored private var retriesNow = false
+    /// Whether this app's view of the session watches it: Claude's decisions then come here, not
+    /// to its window on the Mac, and no push goes out for it. Nil watches all the while, as the
+    /// phone's chat does; a Mac window watches only while it is in front.
+    @ObservationIgnored var watches: Bool? {
+        didSet {
+            if let watches, watches != oldValue { watching?.yield(watches) }
+        }
+    }
+    /// Says `watches` to the subscription open now.
+    @ObservationIgnored private var watching: AsyncStream<Bool>.Continuation?
     /// The Task call each of a subagent's tool calls belongs to, from the run's events.
     @ObservationIgnored private var agentCalls: [String: String] = [:]
     @ObservationIgnored private var isLoadingEarlier = false
@@ -451,7 +461,19 @@ final class SessionModel {
         var backlog: [TranscriptLine] = []
         var caughtUp = false
         let from = transcript.nextLine
-        let events = host.subscribe(sessionId: sessionId, fromLine: from, tail: from == nil ? Self.tailLines : nil)
+        var says: AsyncStream<Bool>?
+        if let watches {
+            let (stream, continuation) = AsyncStream<Bool>.makeStream()
+            continuation.yield(watches)
+            watching = continuation
+            says = stream
+        }
+        defer {
+            watching?.finish()
+            watching = nil
+        }
+        let events = host.subscribe(sessionId: sessionId, fromLine: from, tail: from == nil ? Self.tailLines : nil,
+                                    watching: says)
         for try await event in events {
             switch event {
             case .entry(let line, let entry, let raw):
