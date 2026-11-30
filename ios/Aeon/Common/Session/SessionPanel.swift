@@ -303,7 +303,11 @@ private struct ContextBar: View {
                         .fill(colors[index])
                         .frame(width: width * parts[index])
                 }
-                .opacity(isDim ? 0.45 : 1)
+                // Only the dimming repeats: an endless animation over the whole bar would take its
+                // width and place along too.
+                .animation(isDim ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true) : .easeInOut(duration: 0.2)) {
+                    $0.opacity(isDim ? 0.45 : 1)
+                }
                 Rectangle()
                     .fill(isSplit ? Color.fillMuted : isHot ? Color.waitingSoft : Color.accentSoft)
             }
@@ -314,11 +318,7 @@ private struct ContextBar: View {
         .animation(.smooth(duration: 0.3), value: isSplit)
         .animation(.easeInOut(duration: 0.3), value: isHot)
         .onChange(of: isSqueezing, initial: true) { _, squeezing in
-            if squeezing, !reduceMotion {
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { isDim = true }
-            } else {
-                withAnimation(.easeInOut(duration: 0.2)) { isDim = false }
-            }
+            isDim = squeezing && !reduceMotion
         }
         .accessibilityHidden(true)
     }

@@ -174,15 +174,16 @@ struct ThinkingNowRow: View {
     let excerpt: String?
     let now: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
+                // The symbol's own effect: an endless animation begun on appearing would carry the
+                // row's own moves along with it.
                 Image(systemName: "lightbulb")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.inkSecondary)
-                    .opacity(dim ? 0.45 : 1)
+                    .symbolEffect(.pulse.wholeSymbol, options: .repeat(.continuous), isActive: !reduceMotion)
                     .frame(width: 15)
                     .accessibilityHidden(true)
                 Text("Thinking…")
@@ -209,10 +210,6 @@ struct ThinkingNowRow: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
-        }
     }
 
     /// `0:07`, as the line over the field counts.
