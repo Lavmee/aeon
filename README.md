@@ -188,7 +188,11 @@ What the app does:
   is marked with its time, and without a connection the last one kept shows.
 - No polling: while the app is in front, the Mac sends every change itself (`watch_sessions`);
   a session gets new lines from file system events. In the background the app keeps nothing open:
-  the Mac asks its permissions itself again.
+  half a minute later the Mac asks its permissions itself again.
+- Where to answer (Settings › Where to Answer, kept on the Mac for every device): Claude's
+  permissions, questions and plans come to the phone while the session is open there; or to the
+  phone first, with a push, and to the Mac after 3 minutes without an answer; or only on the Mac.
+  A question that waits on the Mac shows in the phone's chat with where to answer it.
 - Notifications (Settings › Notifications): when nobody has touched the Mac's keyboard and mouse
   for a couple of minutes and a session waits for a decision (a permission, an answer to a
   question, a plan to approve), the phone gets a push with the session's name and what it waits

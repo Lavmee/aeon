@@ -4,8 +4,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use aeon_proto::{
-    ALPN, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput, parse_pair_uri,
-    truncate, write_frame,
+    ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
+    parse_pair_uri, truncate, write_frame,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -116,6 +116,11 @@ enum Command {
     },
     /// The models a run can start with, as the phone's model menu lists them.
     Models,
+    /// Where the decisions of sessions open on the Mac go; with a route, set it first:
+    /// while-open | phone | mac.
+    Route {
+        route: Option<String>,
+    },
     /// What Claude Code keeps on the machine that a phone may carry to another: projects with
     /// their remote and memory, skills, mods, settings keys.
     Claude,
@@ -372,6 +377,23 @@ async fn main() -> Result<()> {
                         let fast = if m.fast_mode { ", fast mode" } else { "" };
                         println!("{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
                     }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Route { route } => {
+            let set = route
+                .map(|r| serde_json::from_value::<DecisionRoute>(Value::String(r.replace('-', "_"))))
+                .transpose()
+                .context("the route is while-open, phone or mac")?;
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::DecisionRoute { set }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::DecisionRoute { route }) => {
+                    let said = serde_json::to_value(route)?;
+                    println!("{}", said.as_str().unwrap_or_default().replace('_', "-"));
                 }
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),

@@ -26,10 +26,25 @@ struct ToolCall: Hashable, Sendable {
     var diff: DiffStat?
     /// What the person answered, for Claude's questions.
     var answers: [QuestionAnswer]?
+    /// Claude's questions that no request here came for: asked on the Mac before this app
+    /// watched the session, or kept there by the route the Mac was given.
+    var isAskedElsewhere = false
 
     /// Waits for an answer from here or the Mac.
     var isWaiting: Bool {
         permission != nil && permission?.answer == nil
+    }
+
+    /// Claude's questions wait for an answer that can't be given here: they are asked on the Mac,
+    /// or nowhere any more.
+    var waitsElsewhere: Bool {
+        guard state == .running else { return false }
+        return switch permission?.answer {
+        case .passedToMac, .resolvedOnMac, .expired: true
+        // Answered here: the transcript has yet to say so.
+        case .allowed, .denied: false
+        case nil: permission == nil && isAskedElsewhere
+        }
     }
 }
 

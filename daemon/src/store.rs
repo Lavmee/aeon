@@ -4,6 +4,7 @@
 //!   key the push relay checks a Mac's requests against: losing it unpairs every phone.
 //! - `devices.json`: paired phones, by endpoint id, with where each takes pushes.
 //! - `pairing.json`: the one pending pairing token, written by `aeond pair`.
+//! - `decisions.json`: where the decisions of sessions open on the Mac go, as a phone set it.
 //!
 //! The rest of the home belongs to the code that writes it: `daemon.lock` (one daemon per home)
 //! and `name` (the name a server goes by) in `main.rs`; `status.json` for the menu bar app in
@@ -16,7 +17,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use aeon_proto::PushTarget;
+use aeon_proto::{DecisionRoute, PushTarget};
 use anyhow::{Context, Result, bail};
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,12 @@ struct PendingPairing {
     /// Made by the menu bar app for the Mac app on this machine, not shown as a QR code.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     local: bool,
+}
+
+/// `decisions.json`.
+#[derive(Serialize, Deserialize)]
+struct RouteFile {
+    route: DecisionRoute,
 }
 
 /// `devices.json` as read, and what told that file apart then: its modification time, size and
@@ -193,6 +200,16 @@ impl Store {
         }
         device.push = target;
         self.save_devices(&devices)
+    }
+
+    /// Where the decisions of sessions open on the Mac go, as a phone last set it.
+    pub fn decision_route(&self) -> DecisionRoute {
+        let Ok(bytes) = std::fs::read(self.home.join("decisions.json")) else { return DecisionRoute::default() };
+        serde_json::from_slice::<RouteFile>(&bytes).map(|file| file.route).unwrap_or_default()
+    }
+
+    pub fn set_decision_route(&self, route: DecisionRoute) -> Result<()> {
+        write_private(&self.home.join("decisions.json"), &serde_json::to_vec_pretty(&RouteFile { route })?)
     }
 
     /// The paired devices that take push notifications.

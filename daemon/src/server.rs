@@ -309,6 +309,13 @@ async fn dispatch(
             pusher.test(daemon, &peer.to_string()).await?;
             write_frame(send, &Response::Done).await
         }
+        Request::DecisionRoute { set } => {
+            if let Some(route) = set {
+                daemon.store.set_decision_route(route)?;
+                daemon.desktop.set_route(route);
+            }
+            write_frame(send, &Response::DecisionRoute { route: daemon.desktop.route() }).await
+        }
         Request::SetPush { target } => {
             if let Some(target) = &target {
                 crate::push::check_target(target)?;
@@ -492,7 +499,10 @@ async fn subscribe(
                 if let Ok(SubscribeInput::Watch { on }) = serde_json::from_value(frame)
                     && on != watching.is_some()
                 {
-                    watching = on.then(|| daemon.desktop.watch(session_id));
+                    match watching.take() {
+                        Some(guard) => guard.stop(),
+                        None => watching = Some(daemon.desktop.watch(session_id)),
+                    }
                 }
                 false
             }
@@ -877,6 +887,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::ListModels => "list_models",
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
+        Request::DecisionRoute { .. } => "decision_route",
         Request::Image { .. } => "image",
         Request::WithdrawMessage { .. } => "withdraw_message",
         Request::EditMessage { .. } => "edit_message",

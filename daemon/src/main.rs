@@ -164,6 +164,7 @@ async fn main() -> Result<()> {
                 .map(Arc::new)
                 .inspect_err(|e| tracing::warn!("push notifications off: {e:#}"))
                 .ok();
+            let route = store.decision_route();
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -173,7 +174,7 @@ async fn main() -> Result<()> {
                 running: Mutex::new(Default::default()),
                 connections: Mutex::new(Default::default()),
                 next_conn_id: Default::default(),
-                desktop: Arc::new(desktop::Desktop::default()),
+                desktop: Arc::new(desktop::Desktop::new(route)),
                 index: Default::default(),
                 limits: Default::default(),
                 changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),

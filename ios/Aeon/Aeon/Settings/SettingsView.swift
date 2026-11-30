@@ -48,6 +48,14 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { PushSettingsScreen() } label: { row("Notifications", systemImage: "bell") }
+                    if model.host != nil {
+                        NavigationLink {
+                            Form { DecisionRouteSection() }
+                                .navigationTitle("Where to Answer")
+                        } label: {
+                            row("Where to Answer", systemImage: "questionmark.bubble")
+                        }
+                    }
                     if let limits = model.limits {
                         NavigationLink { LimitsScreen() } label: {
                             row("Subscription Limits", systemImage: "gauge.with.dots.needle.33percent", value: Self.used(limits))
