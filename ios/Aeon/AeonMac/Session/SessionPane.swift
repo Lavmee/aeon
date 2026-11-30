@@ -115,6 +115,7 @@ private struct SessionContent: View {
             .task(id: model.sessionId) {
                 await model.follow(opening: true)
             }
+            .focusedSceneValue(\.sessionModel, model)
     }
 }
 
@@ -151,17 +152,13 @@ struct SessionTitleMenu: View {
         Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
             Text("Compact View")
         }
-        .keyboardShortcut("1")
-        Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
+                Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
             Text("Detailed View")
         }
-        .keyboardShortcut("2")
-        Divider()
+                Divider()
         Toggle("Session Panel", isOn: $showsInspector)
-            .keyboardShortcut("i", modifiers: [.command, .option])
         if model.diffTotal.added + model.diffTotal.removed > 0 {
             Button("Changes") { model.showsChanges = true }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
         }
         Button("Open in New Window") {
             openWindow(value: SessionRoute(hostId: model.hostId, sessionId: model.sessionId, title: ""))
@@ -175,7 +172,6 @@ struct SessionTitleMenu: View {
         if model.phase != .idle || model.desktop?.busy == true {
             Divider()
             Button("Stop") { model.interrupt() }
-                .keyboardShortcut(".")
         }
     }
 }

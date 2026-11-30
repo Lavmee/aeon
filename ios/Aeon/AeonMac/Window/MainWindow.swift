@@ -5,6 +5,7 @@ import SwiftUI
 /// to connect one.
 struct MainWindow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openWindow) private var openWindow
     @State private var pane: Pane?
     @SceneStorage("inspector") private var showsInspector = true
     @State private var isSearching = false
@@ -55,6 +56,8 @@ struct MainWindow: View {
             app.opening = nil
         }
         .focusedSceneValue(\.pane, $pane)
+        // A notification or the menu bar brings this window back, once closed too.
+        .onAppear { MacApp.openMainWindow = { openWindow(id: "main") } }
         .focusedSceneValue(\.showsInspector, $showsInspector)
         .focusedSceneValue(\.isSearching, $isSearching)
     }

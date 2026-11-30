@@ -771,7 +771,7 @@ final class SessionModel {
         transcript.setAllExpanded(detailed)
     }
 
-    private static let detailedKey = "chat.detailedSteps"
+    static let detailedKey = "chat.detailedSteps"
 
     /// Every edit of the session that went through, for the changes screen.
     var edits: [FileEdit] { transcript.edits }

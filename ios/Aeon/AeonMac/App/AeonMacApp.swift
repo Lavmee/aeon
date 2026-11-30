@@ -3,7 +3,15 @@ import SwiftUI
 
 @main
 struct AeonMacApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(MacApp.self) private var delegate
+    @State private var model: AppModel
+    @AppStorage(MacPreferences.showsMenuBarIcon) private var showsMenuBarIcon = true
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        MacApp.model = model
+    }
 
     var body: some Scene {
         Window(Text(verbatim: "Aeon"), id: "main") {
@@ -26,14 +34,13 @@ struct AeonMacApp: App {
                 } message: { link in
                     Text("“\(link.hostName ?? String(localized: "New Mac"))” will join the others; you can switch between them above the session list.")
                 }
-                // The list stays current while the app runs, whichever window is in front.
-                .task(id: model.currentHostId) { await model.watchSessions() }
                 // A Mac's connections don't live through its sleep: start them over on waking.
                 .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
                     Task { await model.resume() }
                 }
         }
         .defaultSize(width: 1280, height: 800)
+        .commands { AeonCommands() }
 
         // A session in a window of its own.
         WindowGroup("Session", for: SessionRoute.self) { $route in
@@ -51,6 +58,33 @@ struct AeonMacApp: App {
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+
+        Settings {
+            MacSettingsView()
+                .environment(model)
+        }
+
+        MenuBarExtra(isInserted: $showsMenuBarIcon) {
+            MenuBarPanel()
+                .environment(model)
+        } label: {
+            MenuBarLabel(waiting: model.decisions.count)
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+/// The app's mark in the menu bar, with how many decisions wait.
+private struct MenuBarLabel: View {
+    let waiting: Int
+
+    var body: some View {
+        if waiting > 0 {
+            Label("\(waiting)", systemImage: "exclamationmark.bubble.fill")
+                .labelStyle(.titleAndIcon)
+        } else {
+            Image(systemName: "bubble.left.and.text.bubble.right")
+        }
     }
 }
 
