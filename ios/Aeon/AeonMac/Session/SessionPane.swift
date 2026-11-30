@@ -7,12 +7,15 @@ import SwiftUI
 struct SessionPane: View {
     let route: SessionRoute
     @Binding var showsInspector: Bool
+    /// A line to show, as a search found it.
+    var focusLine: Binding<UInt64?> = .constant(nil)
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if let model = app.sessionModel(for: route) {
             let listed = route.hostId == app.currentHostId ? app.sessions.first { $0.id == route.sessionId } : nil
-            SessionContent(model: model, title: listed?.displayTitle ?? route.title, showsInspector: $showsInspector)
+            SessionContent(model: model, title: listed?.displayTitle ?? route.title, showsInspector: $showsInspector,
+                           focusLine: focusLine)
                 .id(route)
         } else {
             ContentUnavailableView("\(app.hosts.first { $0.id == route.hostId }?.word ?? "Mac") isn't connected",
@@ -26,10 +29,11 @@ private struct SessionContent: View {
     @Environment(AppModel.self) private var app
     let title: String
     @Binding var showsInspector: Bool
+    @Binding var focusLine: UInt64?
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
-        MacTranscript(model: model)
+        MacTranscript(model: model, focusLine: $focusLine)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 SessionComposer(model: model)
                     .frame(maxWidth: MacMetrics.column + 2 * ComposerMetrics.inset)
@@ -69,13 +73,24 @@ private struct SessionContent: View {
                     Button("Session Panel", systemImage: "sidebar.right") { showsInspector.toggle() }
                 }
             }
-            .inspector(isPresented: $showsInspector) {
-                SessionPanel(model: model, isShown: showsInspector) { model.showsChanges = true }
-                    .inspectorColumnWidth(min: 260, ideal: MacMetrics.inspector, max: 420)
-            }
-            .sheet(isPresented: $model.showsChanges) {
-                NavigationStack { ChangesView(model: model) }
-                    .frame(minWidth: 640, minHeight: 520)
+            // The panel on the right; the changes slide in in its place.
+            .inspector(isPresented: Binding(get: { showsInspector || model.showsChanges },
+                                            set: { if !$0 { showsInspector = false; model.showsChanges = false } })) {
+                Group {
+                    if model.showsChanges {
+                        NavigationStack {
+                            ChangesView(model: model)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button("Done") { model.showsChanges = false }
+                                    }
+                                }
+                        }
+                    } else {
+                        SessionPanel(model: model, isShown: showsInspector) { model.showsChanges = true }
+                    }
+                }
+                .inspectorColumnWidth(min: 260, ideal: model.showsChanges ? 520 : MacMetrics.inspector, max: 760)
             }
             .sheet(item: $model.selectedTool) { detail in
                 StepSheet(detail: detail)

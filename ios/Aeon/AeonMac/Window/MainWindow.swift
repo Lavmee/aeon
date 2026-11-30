@@ -8,6 +8,8 @@ struct MainWindow: View {
     @State private var pane: Pane?
     @SceneStorage("inspector") private var showsInspector = true
     @State private var isSearching = false
+    /// A line a search found, for the session it opens to show.
+    @State private var focusLine: UInt64?
 
     var body: some View {
         Group {
@@ -24,6 +26,24 @@ struct MainWindow: View {
                 }
             }
         }
+        .overlay {
+            if isSearching {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture { isSearching = false }
+                    SearchPalette { route, line in
+                        pane = .session(route)
+                        focusLine = line
+                    } close: {
+                        isSearching = false
+                    }
+                    .padding(.top, 90)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: isSearching)
         // A session of a Mac no longer shown is no longer the window's.
         .onChange(of: app.currentHostId) {
             if let route = pane?.route, route.hostId != app.currentHostId { pane = nil }
@@ -36,13 +56,14 @@ struct MainWindow: View {
         }
         .focusedSceneValue(\.pane, $pane)
         .focusedSceneValue(\.showsInspector, $showsInspector)
+        .focusedSceneValue(\.isSearching, $isSearching)
     }
 
     @ViewBuilder
     private var detail: some View {
         switch pane {
         case .session(let route):
-            SessionPane(route: route, showsInspector: $showsInspector)
+            SessionPane(route: route, showsInspector: $showsInspector, focusLine: $focusLine)
         case .new(let folder):
             NewSessionScreen(initialFolder: folder) { pane = .session($0) }
                 .id(folder)
@@ -86,4 +107,6 @@ extension FocusedValues {
     @Entry var pane: Binding<Pane?>?
     /// Whether the main window shows the session's panel.
     @Entry var showsInspector: Binding<Bool>?
+    /// Whether the main window shows its search.
+    @Entry var isSearching: Binding<Bool>?
 }

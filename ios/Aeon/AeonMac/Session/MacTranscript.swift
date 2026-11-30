@@ -6,31 +6,40 @@ import SwiftUI
 /// new ones; earlier pages go in above without moving what is on screen, as rows keep their ids.
 struct MacTranscript: View {
     let model: SessionModel
+    /// A line to show, as a search found it: scrolled to once it is there.
+    @Binding var focusLine: UInt64?
 
     var body: some View {
         // Read here so that any change, in place or appended, draws again. What Claude does now
         // comes last, where its answer will be.
         let messages = model.messages
         let live = model.liveStatus
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                ForEach(messages) { message in
-                    row(message)
-                        .id(message.id)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(messages) { message in
+                        row(message)
+                            .id(message.id)
+                    }
+                    if let live {
+                        LiveStatusView(status: live)
+                            .id(LiveStatus.id)
+                    }
                 }
-                if let live {
-                    LiveStatusView(status: live)
-                        .id(LiveStatus.id)
-                }
+                .frame(maxWidth: MacMetrics.column)
+                .padding(.horizontal, 28)
+                .padding(.top, 16)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: MacMetrics.column)
-            .padding(.horizontal, 28)
-            .padding(.top, 16)
-            .padding(.bottom, 18)
-            .frame(maxWidth: .infinity)
+            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .onChange(of: FocusTarget(line: focusLine, count: messages.count), initial: true) { _, target in
+                guard let line = target.line, let message = messages.first(where: { $0.id.hasPrefix("\(line).") }) else { return }
+                withAnimation(.smooth) { proxy.scrollTo(message.id, anchor: .center) }
+                focusLine = nil
+            }
         }
-        .defaultScrollAnchor(.bottom)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .overlay {
             if messages.isEmpty, live == nil {
                 VStack(spacing: 6) {
@@ -48,6 +57,12 @@ struct MacTranscript: View {
                 }
             }
         }
+    }
+
+    /// What a scroll to a found line waits on: the line, and the rows as they come.
+    private struct FocusTarget: Equatable {
+        let line: UInt64?
+        let count: Int
     }
 
     @ViewBuilder

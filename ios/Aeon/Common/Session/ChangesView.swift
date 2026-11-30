@@ -20,6 +20,14 @@ struct ChangesView: View {
         var place: String { number.map { "\(path):\($0)" } ?? path }
     }
 
+    private static var hint: LocalizedStringKey {
+        #if os(macOS)
+        "Click a line to comment on it: Claude gets it as a message with the file and line number."
+        #else
+        "Tap a line to comment on it: Claude gets it as a message with the file and line number."
+        #endif
+    }
+
     var body: some View {
         let files = FileChanges.group(model.edits)
         let total = DiffStat(added: files.reduce(0) { $0 + $1.diff.added }, removed: files.reduce(0) { $0 + $1.diff.removed })
@@ -32,7 +40,7 @@ struct ChangesView: View {
                     }
                 }
                 if !files.isEmpty {
-                    Label("Tap a line to comment on it: Claude gets it as a message with the file and line number.", systemImage: "text.bubble")
+                    Label(Self.hint, systemImage: "text.bubble")
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                         .padding(.horizontal, 4)
