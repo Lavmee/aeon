@@ -34,6 +34,10 @@ starting.
 - `osascript -e 'quit app "Aeon"'` doesn't close the app. `kill -TERM` of the `AeonMenu` process
   does, and the daemon goes with it. Then run `open /Applications/Aeon.app`. The new daemon's start
   time in `ps` shows that it runs.
+- `scripts/install.sh --from dist --no-mod` does all three: it waits for the daemon's `claude`
+  children, stops `AeonMenu` with TERM, puts the copy in `/Applications` and opens it. Without
+  `--no-mod` it also adds the `Lavmee/aeon` marketplace, which the owner's folder one of the same
+  name keeps out.
 
 ## The mod
 
@@ -49,8 +53,9 @@ starting.
 ## The Linux server
 
 - `scripts/install-linux.sh` runs on the server, in the repository's copy there. It builds under
-  `nice`, as the server does other work too, puts the binaries in `/usr/local/bin` and restarts the
-  systemd service `aeond`. To update, bring the copy up to date and run the script again.
+  `nice`, as the server does other work too, and hands the binaries to `scripts/install.sh`, which
+  puts them in `/usr/local/bin` and restarts the systemd service `aeond` once the daemon has no
+  `claude` children. To update, bring the copy up to date and run the script again.
 - On the owner's server that copy is `/root/aeon`, a plain folder, not a clone: the `aeon` mod
   there is installed from it too, so new sessions take a new mod as soon as the copy has it. From
   the clone in `/home/aeon`: `git archive main | tar -x -C /root/aeon`.
@@ -99,6 +104,27 @@ starting.
   Caddy needs no reload for new files. A file removed from `site/` stays there until removed by
   hand.
 
+## Releases
+
+- A release is `aeond`'s version. Raise `version` in `daemon/Cargo.toml`, run `cargo check` so that
+  `Cargo.lock` follows, commit, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`. Tag
+  only when the owner asks for a release in so many words.
+- The `Release` workflow (`.github/workflows/release.yml`) builds it on GitHub's runners into a
+  draft and publishes it when every file is in: `aeond-<arch>-linux.tar.gz` (static, musl, x86_64
+  and aarch64), `Aeon-macos.zip` (universal, Developer ID, notarized and stapled), `install.sh`
+  with the tag written in, and `SHA256SUMS`. A failed job leaves the draft: delete it, and the tag
+  if it changes (`gh release delete v0.2.0 --cleanup-tag`).
+- A tag with a suffix (`v0.2.0-rc.1`) makes a prerelease: `releases/latest`, and so the one-liner,
+  pass it over, and `install.sh --version v0.2.0-rc.1` takes it.
+- Signing: the secrets `DEVELOPER_ID_P12` and `DEVELOPER_ID_PASSWORD`, the "Developer ID
+  Application" certificate with its key, exported from Keychain Access as .p12, in base64
+  (`base64 -i id.p12 | gh secret set DEVELOPER_ID_P12`). Only the team's Account Holder can create
+  that certificate. Notarizing takes TestFlight's App Store Connect API key.
+- `https://aeon.annexflow.tech/install.sh` is a redirect in Caddy, in the `@aeon` handler of
+  `/opt/caddy/Caddyfile`:
+  `redir /install.sh https://github.com/Lavmee/aeon/releases/latest/download/install.sh 302`.
+  GitHub gives a release's files to anyone only while the repository is public.
+
 ## TestFlight
 
 - `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build
@@ -125,8 +151,8 @@ starting.
 
 ## The runners
 
-The workflows run on the owner's machines, but for the push relay's image, which `CI` builds on
-GitHub's own runner.
+The workflows run on the owner's machines, but for the push relay's image (`CI`) and releases
+(`Release`), which run on GitHub's own runners.
 
 ### The Linux runner
 

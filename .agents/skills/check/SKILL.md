@@ -116,6 +116,21 @@ Its steps:
 
 Pull requests don't start it: the runner is the owner's Mac.
 
+## The installer: scripts/install.sh
+
+```sh
+shellcheck -s sh scripts/install.sh && dash -n scripts/install.sh
+```
+
+- It runs under `sh`, which is `dash` on Debian and Ubuntu: POSIX only, no bash.
+- On Linux, try it as root and as another user in a container with stubs for `systemctl`,
+  `loginctl` and `claude`, and a release given by `AEON_BASE_URL=file:///…` (`SHA256SUMS` next to
+  the files). Not on the owner's server: it restarts the `aeond` there.
+- On a Mac it replaces `/Applications/Aeon.app` and stops the running one: only on the owner's
+  word.
+- `.github/workflows/release.yml` runs on a tag only; a prerelease tag (`v0.2.0-rc.1`) tries it
+  without moving `releases/latest`, on the owner's word.
+
 ## Docs
 
 ```sh

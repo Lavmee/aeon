@@ -19,8 +19,9 @@ plugin/  the aeon mod for Claude Code: ties the sessions open on the Mac to the 
 cli/     aeon, a terminal client in place of the phone, for testing
 apns/    signing and sending pushes to APNs, shared by the daemon and the push relay
 push-relay/  aeon-push, the push relay for the App Store app
+scripts/install.sh     — installs or updates aeond from a release (see "Installing")
 scripts/build-app.sh   — builds dist/Aeon.app
-scripts/install-linux.sh — installs aeond on a Linux server as a systemd service
+scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
 scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
 ```
 
@@ -36,6 +37,21 @@ claude   # then /login
 ```
 
 Then, in the Aeon menu: "Claude → Find Automatically" and "Restart Daemon".
+
+## Installing
+
+On a Mac or a Linux server, from the latest release:
+
+```bash
+curl -fsSL https://aeon.annexflow.tech/install.sh | sh
+```
+
+On a Mac it puts Aeon.app, the menu bar app that runs the daemon, in `/Applications`, and the
+`aeon` mod into Claude Code; on Linux, `aeond` with a systemd service (see "Linux server"). Run
+it again to update: before restarting the daemon, it waits for the runs Claude does for the phone
+to end. The script is [scripts/install.sh](scripts/install.sh), with its options at the top. It
+checks what it downloads against the release's checksums; the Mac's app is signed with Developer
+ID and notarized by Apple. To build from source, see "The menu bar app" and "Linux server".
 
 ## Sessions open in Claude on the Mac (the mod)
 
@@ -55,15 +71,16 @@ does this; Claude Code loads it into every interactive session. The mod:
   questions and plans of any session wait for the phone up to an hour, and the phone gets a
   notification; as soon as someone works on the Mac again, the question goes back to its window.
 
-Install once (sessions already open pick up the mod once reopened):
+The installer (see "Installing") puts it in on a Mac. By hand, once (sessions already open pick
+up the mod once reopened):
 
 ```bash
-claude plugin marketplace add /path/to/aeon
+claude plugin marketplace add Lavmee/aeon   # or the path of a clone
 claude plugin install aeon@aeon
 ```
 
-The mod is read straight from `plugin/`: a change takes effect in sessions started after it (or
-after `/reload-plugins` in an open one).
+Installed from a clone, the mod is read straight from its `plugin/`: a change takes effect in
+sessions started after it (or after `/reload-plugins` in an open one).
 
 If the mod of the earlier name, `cc-remote`, is installed, remove it first, or both will poll the
 daemon:
@@ -219,8 +236,11 @@ What the app does:
 
 ## The menu bar app
 
+The installer (see "Installing") brings the release's. To build it yourself:
+
 ```bash
 ./scripts/build-app.sh && open "dist/Aeon.app"
+scripts/install.sh --from dist              # the build in /Applications, as the installer does
 ```
 
 A helmet in the menu bar; a dot next to it means a phone is connected. The `aeond` daemon lives
@@ -272,18 +292,21 @@ Managing devices: `aeond devices`, `aeond revoke <name|id>`. The daemon's data:
 
 ## Linux server
 
-The server needs Rust, a C compiler and a signed-in `claude` (`claude` → `/login`, or
-`claude setup-token`). From a copy of the repository:
+The server needs a signed-in `claude` (`claude` → `/login`, or `claude setup-token`). From the
+latest release (x86_64 or arm64):
 
 ```bash
-scripts/install-linux.sh --name Annex      # build, /usr/local/bin, the aeond service
+curl -fsSL https://aeon.annexflow.tech/install.sh | sh -s -- --name Annex   # /usr/local/bin, the aeond service
 aeond pair                                 # a QR code in the terminal
 ```
 
+Or from a copy of the repository, with Rust and a C compiler: `scripts/install-linux.sh`, with
+the same options, builds it and installs it the same way.
+
 The phone pairs with it as with a Mac: "Connect a Mac or Server" and the camera on the QR code in
 the terminal (or the link under it). The name (`--name`) is kept in `~/.config/aeond/name`: a
-server's host name is often the provider's serial. Running the script again rebuilds and restarts
-the service. As root the service is a system one (`systemctl status aeond`,
+server's host name is often the provider's serial. Running either script again updates and
+restarts the service, once the runs Claude does for the phone end (`--now` doesn't wait). As root the service is a system one (`systemctl status aeond`,
 `journalctl -u aeond`); as another user, a user service, kept running with
 `loginctl enable-linger`. The service gets the `PATH` of whoever installed it: Claude and its tools
 find what they find in a terminal.
@@ -298,7 +321,7 @@ How it differs from a Mac:
 - Pushes go as from a Mac: through the push relay for the App Store app, or straight to APNs for
   a build of your own, with its key `AuthKey_<key id>.p8` in `~/.config/aeond/`.
 - Sessions open in a terminal on the server (tmux, SSH) are driven through the mod, as on a Mac:
-  `scripts/install-linux.sh --with-mod` installs it into the server's Claude Code.
+  `--with-mod` of either script installs it into the server's Claude Code.
 - There are no pinned sessions and no desktop window: those are part of the Claude desktop app.
 
 ### Claude's memory and settings across computers

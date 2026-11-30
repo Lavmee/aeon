@@ -28,7 +28,7 @@ Authoritative sources: [README.md](README.md) (for people: install, build, relay
 | [ios/Aeon/](ios/Aeon/Aeon/App/AeonApp.swift) | the SwiftUI app (iOS 26) and the `Notifications` extension | `tech.annexflow.aeon` |
 | [ios/AeonChat/](ios/AeonChat/Package.swift) | the chat: open, or closed `ForeskoChatSDK` with `AEON_CHAT_SDK=1` | |
 | [mac/](mac/Sources/AeonMenu/AeonMenuApp.swift) | the menu bar app | `tech.annexflow.aeon.mac` |
-| [scripts/](scripts/fake-claude.py) | `build-ios-core.sh`, `build-app.sh`, `install-linux.sh`, `fake-claude.py`, `licenses.py` | |
+| [scripts/](scripts/fake-claude.py) | `install.sh`, `build-ios-core.sh`, `build-app.sh`, `install-linux.sh`, `fake-claude.py`, `licenses.py` | |
 | [site/](site/privacy/index.html) | `aeon.annexflow.tech`: the privacy policy (`/privacy/`, translations at `/<language>/privacy/`) | |
 
 ## `aeon/0`: transport and framing
@@ -138,7 +138,7 @@ Authoritative sources: [README.md](README.md) (for people: install, build, relay
 - `uploads/`: phones' files, one folder each, pruned after 7 days; the only folder `image {kind: upload}` reads.
 - `commands.json`: each folder's last slash-command list (64 folders). `models.json`: the last model list, with `FORMAT` (an older format is asked again) and a 6 h freshness.
 - `claude-remotes.json`: each Claude project's last known git remote, for disks not mounted.
-- `name`: the display name, written by `install-linux.sh --name`; else `scutil --get ComputerName` on a Mac, else the host name.
+- `name`: the display name, written by `install.sh --name` (or `install-linux.sh --name`); else `scutil --get ComputerName` on a Mac, else the host name.
 - `AuthKey_<key id>.p8`: the optional APNs key. Never read it.
 - Logs: `~/Library/Logs/aeond.log` (menu bar app); `journalctl -u aeond` on Linux.
 
@@ -188,7 +188,7 @@ AEON_HOME=/tmp/aeon-dev ./target/release/aeond pair --uri-only
 
 - `fake-claude.py` asks to run a Bash command on every message and reports the answer; "agents [count]" asks that many at once, "background [seconds]" leaves work in the background. `FAKE_PROJECTS_DIR` makes it write a transcript; `FAKE_CLAUDE_LOG` and `FAKE_CLAUDE_DELAY` log and slow it.
 - Swift needs a Mac: `scripts/build-ios-core.sh`, then the `AeonCore-Package` tests with `-testLanguage en`, then the `Aeon` scheme. Without a Mac: `gh workflow run iOS --ref <branch>` ([.github/workflows/ios.yml](.github/workflows/ios.yml)).
-- The menu bar app: `scripts/build-app.sh` → `dist/Aeon.app`. A Linux server: `scripts/install-linux.sh --name <name> [--with-mod]` → systemd `aeond` with `--no-mdns`.
+- Installing from a release: `curl -fsSL https://aeon.annexflow.tech/install.sh | sh` ([scripts/install.sh](scripts/install.sh); the `Release` workflow, on a tag `v<aeond version>`). The menu bar app: `scripts/build-app.sh` → `dist/Aeon.app`. A Linux server from source: `scripts/install-linux.sh --name <name> [--with-mod]` → systemd `aeond` with `--no-mdns`.
 - The mod: `claude plugin marketplace add <repo>`, `claude plugin install aeon@aeon`; it loads from `plugin/` in sessions started after.
 
 ## Procedures
