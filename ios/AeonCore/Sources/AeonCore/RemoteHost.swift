@@ -205,12 +205,19 @@ public final class RemoteHost: Sendable {
             try await desktop(sessionId: decision.sessionId,
                               .decide(requestId: decision.request.requestId, decision: allow ? .allow : .deny, message: message))
         case .run:
-            let input = RunInput.permissionDecision(requestId: decision.request.requestId, allow: allow, message: message,
-                                                    updatedInput: nil, updatedPermissions: nil)
-            try await done(.runInput(sessionId: decision.sessionId, input: input))
+            try await decideRun(sessionId: decision.sessionId, decision.request, allow: allow, message: message)
         case .unknown:
             throw RemoteError.outdated
         }
+    }
+
+    /// Answers what the Mac's run in the session asks, without taking the run over from the client
+    /// that follows it; that one hears it was answered. An older Mac throws `outdated`.
+    public func decideRun(sessionId: String, _ request: PermissionRequest, allow: Bool, message: String? = nil,
+                          updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil) async throws {
+        let input = RunInput.permissionDecision(requestId: request.requestId, allow: allow, message: message,
+                                                updatedInput: updatedInput, updatedPermissions: updatedPermissions)
+        try await done(.runInput(sessionId: sessionId, input: input))
     }
 
     /// Puts a file on the Mac and returns where it is, for a message to name on a line of its

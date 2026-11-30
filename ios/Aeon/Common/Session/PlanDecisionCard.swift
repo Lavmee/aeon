@@ -78,6 +78,7 @@ struct PlanDecisionCard: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .macShortcut(.escape)
             Button {
                 if onMac {
                     model.passToMac(request)
@@ -93,6 +94,7 @@ struct PlanDecisionCard: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .macShortcut(.return)
         }
     }
 

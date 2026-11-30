@@ -126,6 +126,8 @@ struct QuestionCard: View {
                     .contentShape(.rect(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                // 1, 2, 3 pick an answer on the Mac.
+                .macShortcut(KeyEquivalent(Character(String(min(offset + 1, 9)))), modifiers: [])
                 .accessibilityAddTraits(isOn ? .isSelected : [])
                 .animation(.easeOut(duration: 0.2), value: isOn)
             }
@@ -192,6 +194,7 @@ struct QuestionCard: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .macShortcut(.return)
             .disabled(!canGo)
             .opacity(canGo ? 1 : 0.4)
         }

@@ -26,6 +26,16 @@ extension View {
         #endif
     }
 
+    /// A key that does it on the Mac, as the design's cards have them: ↩ allows, ⌘⌫ denies, esc
+    /// explains. The iPhone keeps its taps alone.
+    func macShortcut(_ key: KeyEquivalent, modifiers: EventModifiers = []) -> some View {
+        #if os(macOS)
+        keyboardShortcut(key, modifiers: modifiers)
+        #else
+        self
+        #endif
+    }
+
     /// A path or a name, as typed: no capital letter put in, no word corrected.
     func typedAsIs() -> some View {
         #if os(iOS)

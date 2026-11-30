@@ -23,6 +23,7 @@ struct SessionPane: View {
 
 private struct SessionContent: View {
     @Bindable var model: SessionModel
+    @Environment(AppModel.self) private var app
     let title: String
     @Binding var showsInspector: Bool
     @Environment(\.appearsActive) private var appearsActive
@@ -91,6 +92,10 @@ private struct SessionContent: View {
             }
             .onChange(of: appearsActive, initial: true) { _, active in
                 model.watches = active
+            }
+            // What the Mac's run here asks while another device follows it.
+            .onChange(of: app.decisions, initial: true) { _, waiting in
+                model.adopt(waiting)
             }
             .task(id: model.sessionId) {
                 await model.follow(opening: true)

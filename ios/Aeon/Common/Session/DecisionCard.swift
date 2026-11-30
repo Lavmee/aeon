@@ -109,6 +109,7 @@ struct DecisionCard: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .macShortcut(.delete, modifiers: .command)
             .contextMenu {
                 Button("Deny and Explain", systemImage: "text.bubble") { explain() }
             }
@@ -123,6 +124,7 @@ struct DecisionCard: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
+            .macShortcut(.return)
         }
 
         HStack(spacing: 0) {
@@ -131,6 +133,7 @@ struct DecisionCard: View {
                 link("Decide on \(model.hostWord)") { model.passToMac(request) }
             } else {
                 link("Deny and Explain") { explain() }
+                    .macShortcut(.escape)
             }
             if allowsAllEdits {
                 // As Claude Code's own "Yes, allow all edits": the session goes on accepting them.
@@ -204,6 +207,7 @@ struct DecisionCard: View {
             Button("Cancel") {
                 withAnimation(.smooth(duration: 0.35)) { isExplaining = false }
             }
+            .macShortcut(.escape)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.accent)
             .frame(minHeight: 32)
@@ -255,6 +259,7 @@ struct DecisionCard: View {
 
     private func link(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
+            .buttonStyle(.borderless)
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
             .minimumScaleFactor(0.8)

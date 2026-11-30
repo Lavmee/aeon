@@ -197,6 +197,9 @@ final class SessionModel {
     private var desktopTurnStartedAt: Date?
     /// Permission requests from the Mac's Claude, answered through the mod rather than a run.
     @ObservationIgnored private var desktopRequests: Set<String> = []
+    /// What the Mac's run in this session asks while another client follows it, as the session
+    /// list tells it (`adopt`): answered through the Mac without taking the run over.
+    @ObservationIgnored private var elsewhereRequests: Set<String> = []
     /// Lines on their way to the local store, written in order by one task.
     @ObservationIgnored private let keeping: AsyncStream<[TranscriptLine]>.Continuation
     /// Whether the queued messages of the last session were put in the chat.
@@ -1346,7 +1349,7 @@ final class SessionModel {
         let message = switch request.toolName {
         case "ExitPlanMode": trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
         case "AskUserQuestion": String(localized: "The person chose not to answer the questions.")
-        default: trimmed.isEmpty ? String(localized: "Denied from the phone.") : String(localized: "Denied from the phone: \(trimmed)")
+        default: Self.denial(trimmed)
         }
         let updates: JSONValue? = mode.map {
             .array([.object(["type": .string("setMode"), "mode": .string($0.rawValue), "destination": .string("session")])])
@@ -1364,6 +1367,19 @@ final class SessionModel {
                         input: allow ? input : nil, updates: allow ? updates : nil, shown: allow ? .allowed : .denied)
             return
         }
+        if elsewhereRequests.contains(request.requestId) {
+            setAnswer(allow ? .allowed : .denied, for: ref)
+            Task {
+                do {
+                    try await host.decideRun(sessionId: sessionId, request, allow: allow, message: allow ? nil : message,
+                                             updatedInput: allow ? input : nil, updatedPermissions: allow ? updates : nil)
+                } catch {
+                    setAnswer(.resolvedOnMac, for: ref)
+                    runError = error.localizedDescription
+                }
+            }
+            return
+        }
         guard let run else {
             // The connection is lost: the Mac asks again once the run is taken over.
             if runLost { return }
@@ -1379,6 +1395,34 @@ final class SessionModel {
             } catch {
                 setAnswer(nil, for: ref)
                 runError = error.localizedDescription
+            }
+        }
+    }
+
+    /// What Claude reads of a denial, with the person's note, from where it came.
+    private static func denial(_ note: String) -> String {
+        #if os(macOS)
+        note.isEmpty ? String(localized: "Denied in the Aeon app.") : String(localized: "Denied in the Aeon app: \(note)")
+        #else
+        note.isEmpty ? String(localized: "Denied from the phone.") : String(localized: "Denied from the phone: \(note)")
+        #endif
+    }
+
+    /// What the Mac says waits in its sessions: what its run here asks while another client follows
+    /// the run is shown as if this app followed it, and goes when it no longer waits.
+    func adopt(_ waiting: [WaitingDecision]) {
+        let mine = waiting.filter { $0.sessionId == sessionId && $0.heldBy == .run }
+        if run == nil {
+            for decision in mine where promptRefs[decision.request.requestId] == nil {
+                elsewhereRequests.insert(decision.request.requestId)
+                show(decision.request)
+            }
+        }
+        let still = Set(mine.map(\.request.requestId))
+        for requestId in elsewhereRequests where !still.contains(requestId) {
+            elsewhereRequests.remove(requestId)
+            if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
+                setAnswer(.resolvedOnMac, for: ref)
             }
         }
     }
