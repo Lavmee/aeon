@@ -49,7 +49,7 @@ struct ChangesView: View {
         }
         .navigationTitle("Changes")
         .navigationSubtitle(Text("\(Text("\(files.count) files")) · \(DiffLabel.text(total))"))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .alert("Comment on Line", isPresented: Binding(get: { commenting != nil }, set: { if !$0 { commenting = nil } }), presenting: commenting) { target in
             TextField("What should change?", text: $comment, axis: .vertical)
             Button("Cancel", role: .cancel) {}

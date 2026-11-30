@@ -24,7 +24,7 @@ struct WaitingMessageEditor: View {
                 .padding(.horizontal, 12)
                 .background(.chatPage)
                 .navigationTitle("Message")
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }

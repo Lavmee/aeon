@@ -48,7 +48,7 @@ struct SessionPanel: View {
             }
         }
         .navigationTitle("Session")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .inlineLargeToolbarTitle()
     }
 
     /// How many ended tasks the panel keeps in view, the latest first.

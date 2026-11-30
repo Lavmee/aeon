@@ -29,7 +29,7 @@ struct StepSheet: View {
                 .padding(.bottom, 24)
             }
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -45,9 +45,7 @@ struct StepSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .fullScreenCover(item: $shownPicture) { key in
-            PictureViewer(key: key, host: model.pictureHost)
-        }
+        .pictureViewer($shownPicture, host: model.pictureHost)
     }
 
     private var kind: ToolSummary.Kind { ToolSummary.kind(of: detail.tool) }
@@ -162,7 +160,7 @@ struct StepSheet: View {
                 Spacer(minLength: 0)
                 if !mainText.isEmpty {
                     Button {
-                        UIPasteboard.general.string = mainText
+                        Pasteboard.copy(mainText)
                         copied = true
                     } label: {
                         Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")

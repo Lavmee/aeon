@@ -1,8 +1,12 @@
 import AeonCore
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(iOS)
 import UIKit
+#endif
 
-/// A file going with the next message: a photo or a document from the phone.
+/// A file going with the next message: a photo or a document from this device.
 struct ComposerAttachment: Identifiable {
     enum State: Equatable {
         case uploading
@@ -14,7 +18,7 @@ struct ComposerAttachment: Identifiable {
     let id = UUID()
     let name: String
     /// A photo's thumbnail; a document shows its kind instead.
-    let preview: UIImage?
+    let preview: CGImage?
     var state: State
 }
 
@@ -39,15 +43,26 @@ final class ComposerAttachments {
         }
     }
 
-    /// A photo, from the library or the camera, as Claude reads one best: a JPEG no longer than
-    /// 2048 pixels on its long side.
-    func addPhoto(_ image: UIImage, name: String = "photo.jpg", host: RemoteHost?) async {
-        guard let (jpeg, preview) = await Self.prepare(image) else {
+    /// A photo, from the library, the camera or a file, as Claude reads one best: a JPEG no longer
+    /// than 2048 pixels on its long side, drawn upright.
+    func addPhoto(data: Data, name: String = "photo.jpg", host: RemoteHost?) async {
+        guard let (jpeg, preview) = await Self.prepare(data) else {
             items.append(ComposerAttachment(name: name, preview: nil, state: .failed(String(localized: "Couldn't read the photo"))))
             return
         }
         add(name: name, data: jpeg, preview: preview, host: host)
     }
+
+    #if os(iOS)
+    /// A photo the camera took.
+    func addPhoto(_ image: UIImage, name: String = "photo.jpg", host: RemoteHost?) async {
+        guard let data = image.jpegData(compressionQuality: 1) else {
+            items.append(ComposerAttachment(name: name, preview: nil, state: .failed(String(localized: "Couldn't read the photo"))))
+            return
+        }
+        await addPhoto(data: data, name: name, host: host)
+    }
+    #endif
 
     /// A document from Files, as it is; a picture in a kind Claude doesn't read becomes a JPEG.
     func addFile(_ url: URL, host: RemoteHost?) async {
@@ -63,14 +78,12 @@ final class ComposerAttachments {
         }
         let ext = url.pathExtension.lowercased()
         let isImage = AttachedFiles.isImage(name)
-        if isImage, !["png", "jpg", "jpeg", "gif", "webp"].contains(ext), let image = UIImage(data: data) {
-            await addPhoto(image, name: url.deletingPathExtension().lastPathComponent + ".jpg", host: host)
+        if isImage, !["png", "jpg", "jpeg", "gif", "webp"].contains(ext) {
+            await addPhoto(data: data, name: url.deletingPathExtension().lastPathComponent + ".jpg", host: host)
             return
         }
         // Decoding a picture for its thumbnail is work for another thread.
-        let preview: UIImage? = isImage
-            ? await Task.detached { UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160)) }.value
-            : nil
+        let preview: CGImage? = isImage ? await Task.detached { Self.image(data, longSide: 160) }.value : nil
         add(name: name, data: data, preview: preview, host: host)
     }
 
@@ -87,7 +100,7 @@ final class ComposerAttachments {
         items = []
     }
 
-    private func add(name: String, data: Data, preview: UIImage?, host: RemoteHost?) {
+    private func add(name: String, data: Data, preview: CGImage?, host: RemoteHost?) {
         guard data.count <= Self.maxBytes else {
             items.append(ComposerAttachment(name: name, preview: preview, state: .failed(String(localized: "Over 20 MB"))))
             return
@@ -113,33 +126,25 @@ final class ComposerAttachments {
     }
 
     /// The JPEG and a thumbnail, made off the main thread: a photo is megabytes.
-    private static func prepare(_ image: UIImage) async -> (Data, UIImage)? {
+    private static func prepare(_ data: Data) async -> (Data, CGImage)? {
         await Task.detached {
-            let scaled = image.scaled(toLongSide: 2048)
-            guard let jpeg = scaled.jpegData(compressionQuality: 0.85) else { return nil }
-            return (jpeg, scaled.preparingThumbnail(of: scaled.size.fitting(160)) ?? scaled)
+            guard let scaled = image(data, longSide: 2048), let preview = image(data, longSide: 160) else { return nil }
+            let jpeg = NSMutableData()
+            guard let out = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(out, scaled, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+            guard CGImageDestinationFinalize(out) else { return nil }
+            return (jpeg as Data, preview)
         }.value
     }
-}
 
-private extension UIImage {
-    /// At most `side` pixels on its long side, drawn upright.
-    func scaled(toLongSide side: CGFloat) -> UIImage {
-        let pixels = CGSize(width: size.width * scale, height: size.height * scale)
-        let factor = min(1, side / max(pixels.width, pixels.height))
-        let target = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            draw(in: CGRect(origin: .zero, size: target))
-        }
-    }
-}
-
-private extension CGSize {
-    /// This shape, `side` on its long side.
-    func fitting(_ side: CGFloat) -> CGSize {
-        let factor = side / max(width, height, 1)
-        return CGSize(width: width * factor, height: height * factor)
+    /// The picture in `data`, upright and at most `longSide` pixels on its long side.
+    nonisolated private static func image(_ data: Data, longSide: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: longSide,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }

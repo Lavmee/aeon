@@ -1,6 +1,10 @@
 import AeonCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Model and effort, as the design's card over the chat that grows out of the composer's chip:
 /// how hard Claude works on a slider, fast mode, back to the defaults, and the Mac's models on a
@@ -614,11 +618,22 @@ struct ModelChipLabel: View {
 /// composer is hosted apart from the screen the card is drawn on.
 @MainActor
 final class WindowFrame {
+    #if os(iOS)
     fileprivate weak var view: UIView?
+    #else
+    fileprivate weak var view: NSView?
+    #endif
 
     var current: CGRect? {
-        guard let view, view.window != nil else { return nil }
-        return view.convert(view.bounds, to: nil)
+        guard let view, let window = view.window else { return nil }
+        let rect = view.convert(view.bounds, to: nil)
+        #if os(iOS)
+        return rect
+        #else
+        // A Mac window counts from its bottom; SwiftUI from the top of its content.
+        guard let content = window.contentView else { return nil }
+        return CGRect(x: rect.minX, y: content.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+        #endif
     }
 }
 
@@ -628,6 +643,7 @@ extension EnvironmentValues {
 }
 
 /// Puts a plain view behind the content for `WindowFrame` to read.
+#if os(iOS)
 struct WindowFrameProbe: UIViewRepresentable {
     let frame: WindowFrame
 
@@ -643,3 +659,18 @@ struct WindowFrameProbe: UIViewRepresentable {
         frame.view = view
     }
 }
+#else
+struct WindowFrameProbe: NSViewRepresentable {
+    let frame: WindowFrame
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        frame.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        frame.view = view
+    }
+}
+#endif

@@ -109,7 +109,7 @@ struct PlanSheet: View {
                     .padding(.bottom, 24)
             }
             .navigationTitle("Plan")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
