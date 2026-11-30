@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aeon_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
+use aeon_proto::{
+    DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, SubscribeInput, write_entry, write_frame,
+};
 use anyhow::{Context, Result, bail};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId};
@@ -79,8 +81,11 @@ pub struct RunInfo {
     /// The device whose stream follows the run.
     pub peer: EndpointId,
     pub started_at_ms: u64,
-    /// Where a stream that takes the run over (`AttachRun`) goes.
-    pub joins: tokio::sync::mpsc::UnboundedSender<run::Client>,
+    /// Where a stream that takes the run over (`AttachRun`), and other clients' input
+    /// (`RunInput`), go.
+    pub controls: tokio::sync::mpsc::UnboundedSender<run::Control>,
+    /// What Claude waits on in the run.
+    pub asks: run::Asks,
 }
 
 impl Daemon {
@@ -182,8 +187,8 @@ async fn dispatch(
             };
             write_frame(send, &reply).await
         }
-        Request::Pair { token, device_name } => {
-            daemon.store.complete_pairing(&token, &peer, &device_name)?;
+        Request::Pair { token, device_name, kind } => {
+            daemon.store.complete_pairing(&token, &peer, &device_name, kind.as_deref())?;
             tracing::info!(peer = %peer.fmt_short(), %device_name, "paired new device");
             write_frame(send, &Response::Paired { host_name: daemon.host_name.clone() }).await
         }
@@ -192,8 +197,10 @@ async fn dispatch(
             let (sessions, more) = list_page(daemon, limit, before_ms).await?;
             write_frame(send, &Response::Sessions { sessions, more }).await
         }
-        Request::WatchSessions { limit } => watch_sessions(daemon, limit, reader, send).await,
-        Request::Subscribe { session_id, from_line, tail } => {
+        Request::WatchSessions { limit, decisions } => {
+            watch_sessions(daemon, limit, decisions == Some(true), reader, send).await
+        }
+        Request::Subscribe { session_id, from_line, tail, watch } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
             let p = path.clone();
@@ -207,7 +214,8 @@ async fn dispatch(
                 Ok((offset, line.min(count)))
             })
             .await??;
-            subscribe(daemon, &session_id, &path, offset, line, reader, send).await
+            let watch = watch.unwrap_or(true);
+            subscribe(daemon, &session_id, &path, offset, line, watch, reader, send).await
         }
         Request::History { session_id, before_line, limit } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
@@ -352,8 +360,9 @@ async fn dispatch(
             if !cwd.is_absolute() || !cwd.is_dir() {
                 bail!("working directory {} does not exist", cwd.display());
             }
-            let (joins, joined) = tokio::sync::mpsc::unbounded_channel();
-            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), joins };
+            let (controls, controlled) = tokio::sync::mpsc::unbounded_channel();
+            let asks = run::Asks::default();
+            let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), controls, asks: asks.clone() };
             let guard = RunningGuard::claim(daemon, &session_id, info)?;
             let spec = RunSpec {
                 claude_bin: daemon.claude_bin.clone(),
@@ -374,12 +383,13 @@ async fn dispatch(
                 rejoins: rejoins == Some(true),
                 held: daemon.held.clone(),
                 transcripts: Some((daemon.projects_dir.clone(), daemon.index.clone())),
+                asks,
             };
             // The run goes on when this stream is lost, until Claude exits: it is no longer
             // running then, whatever became of the stream.
             let (client, stream) = run::client();
             let claude = async move {
-                let outcome = run::run(spec, client, joined).await;
+                let outcome = run::run(spec, client, controlled).await;
                 drop(guard);
                 outcome
             };
@@ -390,7 +400,7 @@ async fn dispatch(
             let (client, stream) = run::client();
             let found = daemon.running.lock().unwrap().get_mut(&session_id).is_some_and(|info| {
                 info.peer = peer;
-                info.joins.send(client).is_ok()
+                info.controls.send(run::Control::Join(client)).is_ok()
             });
             if found {
                 tracing::info!(peer = %peer.fmt_short(), session = %session_id, "run taken over");
@@ -401,27 +411,50 @@ async fn dispatch(
                 write_frame(send, &Response::RunFinished { session_id: Some(session_id), exit_code: None }).await
             }
         }
+        Request::Search { query, limit, before_ms, session_id } => {
+            search(daemon, query, limit, before_ms, session_id, reader, send).await
+        }
+        Request::RunInput { session_id, input } => {
+            let (reply, taken) = tokio::sync::oneshot::channel();
+            let sent = daemon
+                .running
+                .lock()
+                .unwrap()
+                .get(&session_id)
+                .is_some_and(|info| info.controls.send(run::Control::Input(input, reply)).is_ok());
+            if !sent {
+                bail!("Claude isn't running in this session");
+            }
+            match taken.await {
+                Ok(Ok(())) => write_frame(send, &Response::Done).await,
+                Ok(Err(why)) => bail!("{why}"),
+                Err(_) => bail!("Claude has finished in this session"),
+            }
+        }
     }
 }
 
 /// Sends the backlog, then follows the file until the client closes its side.
-/// Meanwhile the phone counts as watching the session: permission requests of a
-/// session open at the Mac come here, with the session's state. What Claude's requests
-/// carry besides the conversation comes after the backlog, which may begin past where
-/// the transcript last recorded it, and again whenever a new record streams by.
+/// Meanwhile, unless it says otherwise (`watch`, then `SubscribeInput::Watch`), the client
+/// counts as watching the session: permission requests of a session open at the Mac come
+/// to clients then. They come here with the session's state either way. What Claude's
+/// requests carry besides the conversation comes after the backlog, which may begin past
+/// where the transcript last recorded it, and again whenever a new record streams by.
+#[allow(clippy::too_many_arguments)]
 async fn subscribe(
     daemon: &Daemon,
     session_id: &str,
     path: &Path,
     offset: u64,
     first_line: u64,
+    watch: bool,
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
 ) -> Result<()> {
     // Listen first, so nothing between the catch-up and the live part is missed.
     let mut events = daemon.desktop.events();
     let mut changes = daemon.changes.subscribe();
-    let _watch = daemon.desktop.watch(session_id);
+    let mut watching = watch.then(|| daemon.desktop.watch(session_id));
     let mut tail = Some(Tail::open_at(path, offset, first_line)?);
     loop {
         let batch = read(&mut tail, BATCH).await?;
@@ -454,8 +487,12 @@ async fn subscribe(
             changed = changes.changed() => changed.is_ok(),
             _ = fallback.tick() => true,
             frame = reader.next::<Value>() => {
-                if !matches!(frame, Ok(Some(_))) {
-                    return Ok(());
+                let Ok(Some(frame)) = frame else { return Ok(()) };
+                // What isn't one is a later client's: read and let be.
+                if let Ok(SubscribeInput::Watch { on }) = serde_json::from_value(frame)
+                    && on != watching.is_some()
+                {
+                    watching = on.then(|| daemon.desktop.watch(session_id));
                 }
                 false
             }
@@ -545,31 +582,116 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
         Ok((out, candidates.peek().is_some()))
     })
     .await??;
+    fill_live(daemon, &mut sessions);
+    Ok((sessions, more))
+}
+
+/// What a transcript doesn't say of its session: whether this daemon runs Claude there, whether
+/// it is open on the Mac, and since when it works.
+fn fill_live(daemon: &Daemon, sessions: &mut [SessionInfo]) {
     let desktop = daemon.desktop.presences();
     let busy_since = daemon.desktop.busy_since();
     let running = daemon.running.lock().unwrap();
-    for s in &mut sessions {
+    for s in sessions {
         let run = running.get(&s.id);
         s.running = run.is_some();
         s.desktop = desktop.get(&s.id).cloned();
         s.busy_since_ms = run.map(|r| r.started_at_ms).or_else(|| busy_since.get(&s.id).copied());
     }
-    Ok((sessions, more))
 }
 
-/// The newest sessions, then each one that changes, until the phone closes the stream.
+/// Searches the transcripts on a blocking thread, a session's hits at a time, as fast as the
+/// client reads them; the client closing its side stops it.
+#[allow(clippy::too_many_arguments)]
+async fn search(
+    daemon: &Daemon,
+    query: String,
+    limit: Option<usize>,
+    before_ms: Option<u64>,
+    session_id: Option<String>,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    let query = crate::search::Query::new(&query)?;
+    let bounds = crate::search::Bounds::new(limit, session_id.is_some());
+    let files = match &session_id {
+        Some(id) => {
+            let path = sessions::find_session_file(&daemon.projects_dir, id)?;
+            let meta = std::fs::metadata(&path)?;
+            vec![crate::index::FileStat { path, modified: meta.modified()?, len: meta.len() }]
+        }
+        None => {
+            let dir = daemon.projects_dir.clone();
+            let mut files = tokio::task::spawn_blocking(move || Index::files(&dir)).await??;
+            files.retain(|f| before_ms.is_none_or(|b| f.modified_ms() < b));
+            files
+        }
+    };
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Whatever ends this stream, the walk stops with it.
+    struct Stop(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let _stop = Stop(stop.clone());
+    let (found, mut hits) = tokio::sync::mpsc::channel(16);
+    let (index, sidebar) = (daemon.index.clone(), daemon.sidebar.clone());
+    let walking = tokio::task::spawn_blocking(move || {
+        let pinned = sidebar.pinned();
+        crate::search::walk(&index, &files, &query, &bounds, &stop, |mut info, messages| {
+            info.pinned = pinned.get(&info.id).copied();
+            found.blocking_send((info, messages)).is_ok()
+        })
+    });
+    loop {
+        tokio::select! {
+            hit = hits.recv() => {
+                let Some((info, messages)) = hit else { break };
+                let mut sessions = vec![info];
+                fill_live(daemon, &mut sessions);
+                write_frame(send, &Response::SearchHits { sessions, messages }).await?;
+            }
+            frame = reader.next::<Value>() => {
+                if !matches!(frame, Ok(Some(_))) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    let end = walking.await?;
+    write_frame(send, &Response::SearchEnd { more: end.more, before_ms: end.before_ms }).await
+}
+
+/// The decisions waiting now, as news for a client told `sent` before; none when nothing changed.
+async fn decisions_news(daemon: &Daemon, sent: &mut crate::decisions::Sent) -> Result<Option<Response>> {
+    let asks = crate::decisions::waiting(daemon);
+    let (projects, index) = (daemon.projects_dir.clone(), daemon.index.clone());
+    let now = tokio::task::spawn_blocking(move || crate::decisions::named(&projects, &index, asks)).await?;
+    Ok(sent.news(now))
+}
+
+/// The newest sessions, then each one that changes, until the phone closes the stream; with
+/// `decisions`, what Claude waits on in any session too.
 async fn watch_sessions(
     daemon: &Daemon,
     limit: Option<usize>,
+    decisions: bool,
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
 ) -> Result<()> {
     let mut changes = daemon.changes.subscribe();
     let mut events = daemon.desktop.events();
     let mut limits = daemon.limits.subscribe();
+    let mut runs = daemon.news.subscribe();
     let (sessions, more) = list_page(daemon, limit, None).await?;
     let mut sent: HashMap<String, SessionInfo> = sessions.iter().map(|s| (s.id.clone(), s.clone())).collect();
     write_frame(send, &Response::Sessions { sessions, more }).await?;
+    let mut told = crate::decisions::Sent::default();
+    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+        write_frame(send, &frame).await?;
+    }
     let reading = limits.borrow_and_update().clone();
     if let Some(reading) = reading {
         write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms })
@@ -590,10 +712,31 @@ async fn watch_sessions(
             }
             event = events.recv() => match event {
                 Ok(event) if matches!(*event, DesktopEvent::State { .. }) => {}
+                Ok(event) if matches!(*event, DesktopEvent::Permission { .. } | DesktopEvent::Resolved { .. }) => {
+                    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                        write_frame(send, &frame).await?;
+                    }
+                    continue;
+                }
                 Ok(_) => continue,
-                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Lagged(_)) => {
+                    if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                        write_frame(send, &frame).await?;
+                    }
+                }
                 Err(RecvError::Closed) => return Ok(()),
             },
+            news = runs.recv() => {
+                let waiting = match news {
+                    Ok(run::RunNews::Waiting) | Err(RecvError::Lagged(_)) => true,
+                    Ok(_) => false,
+                    Err(RecvError::Closed) => return Ok(()),
+                };
+                if decisions && waiting && let Some(frame) = decisions_news(daemon, &mut told).await? {
+                    write_frame(send, &frame).await?;
+                }
+                continue;
+            }
             frame = reader.next::<Value>() => {
                 if !matches!(frame, Ok(Some(_))) {
                     return Ok(());
@@ -624,6 +767,10 @@ async fn watch_sessions(
             sent.remove(id);
         }
         write_frame(send, &Response::SessionsChanged { sessions: changed, removed }).await?;
+        // A run that ended took what it waited on with it.
+        if decisions && let Some(frame) = decisions_news(daemon, &mut told).await? {
+            write_frame(send, &frame).await?;
+        }
     }
 }
 
@@ -672,7 +819,7 @@ fn permission_request(ask: &PermissionAsk) -> Response {
         tool_name: ask.tool_name.clone(),
         input: ask.input.clone(),
         tool_use_id: ask.tool_use_id.clone(),
-        description: None,
+        description: ask.description.clone(),
     }
 }
 
@@ -722,6 +869,8 @@ fn request_kind(r: &Request) -> &'static str {
         Request::History { .. } => "history",
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
+        Request::RunInput { .. } => "run_input",
+        Request::Search { .. } => "search",
         Request::Desktop { .. } => "desktop",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",

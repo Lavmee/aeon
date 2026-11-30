@@ -1,7 +1,7 @@
 import Foundation
 
 /// Frames the phone sends on an open run stream. Mirrors `RunInput` in `proto/src/lib.rs`.
-enum RunInput: Encodable {
+public enum RunInput: Encodable, Sendable {
     case permissionDecision(requestId: String, allow: Bool, message: String?, updatedInput: JSONValue?, updatedPermissions: JSONValue?)
     case message(text: String, id: String?)
     case interrupt
@@ -13,7 +13,7 @@ enum RunInput: Encodable {
         case updatedPermissions = "updated_permissions"
     }
 
-    func encode(to encoder: any Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .permissionDecision(let requestId, let allow, let message, let updatedInput, let updatedPermissions):

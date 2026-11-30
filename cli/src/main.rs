@@ -41,6 +41,31 @@ enum Command {
         /// Keep the list open and print each session that changes.
         #[arg(long)]
         watch: bool,
+        /// With --watch, also print what Claude waits on in any session, and when it no longer does.
+        #[arg(long, requires = "watch")]
+        decisions: bool,
+    },
+    /// Sessions and messages with these words, as the Mac app's search finds them.
+    Search {
+        query: String,
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Go on before this time, as the last search's end said.
+        #[arg(long)]
+        before_ms: Option<u64>,
+        /// Only this session.
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// Answer a decision `ls --watch --decisions` printed, as a notification's buttons do.
+    Decide {
+        session_id: String,
+        request_id: String,
+        /// allow | deny
+        answer: String,
+        /// The decision waits in the daemon's run, not in a session open on the Mac.
+        #[arg(long)]
+        run: bool,
     },
     /// Print a session's transcript and follow it.
     Tail {
@@ -165,7 +190,8 @@ async fn main() -> Result<()> {
             let info = parse_pair_uri(&uri)?;
             let id: EndpointId = info.endpoint_id.parse().context("bad endpoint id")?;
             let conn = endpoint.connect(id, ALPN).await.context("connecting to the Mac")?;
-            let (mut send, mut recv) = request(&conn, &Request::Pair { token: info.token, device_name }).await?;
+            let (mut send, mut recv) =
+                request(&conn, &Request::Pair { token: info.token, device_name, kind: None }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Paired { host_name }) => {
@@ -183,10 +209,10 @@ async fn main() -> Result<()> {
             println!("{:?}", recv.next::<Response>().await?);
             print_path(&endpoint, &conn).await;
         }
-        Command::Ls { limit, watch } => {
+        Command::Ls { limit, watch, decisions } => {
             let conn = connect(&endpoint, &home).await?;
             let ask = if watch {
-                Request::WatchSessions { limit: Some(limit) }
+                Request::WatchSessions { limit: Some(limit), decisions: decisions.then_some(true) }
             } else {
                 Request::ListSessions { limit: Some(limit), before_ms: None }
             };
@@ -231,6 +257,21 @@ async fn main() -> Result<()> {
                         });
                         removed.iter().for_each(|id| println!("removed  {id}"));
                     }
+                    Response::Decisions { waiting, settled } => {
+                        for d in &waiting {
+                            println!(
+                                "waits    {} {} {:?}  {}  {}",
+                                d.session_id,
+                                d.request_id,
+                                d.held_by,
+                                d.tool_name,
+                                truncate(&d.input.to_string(), 60)
+                            );
+                        }
+                        for k in &settled {
+                            println!("settled  {} {}", k.session_id, k.request_id);
+                        }
+                    }
                     Response::Error { message } => bail!(message),
                     other => bail!("{other:?}"),
                 }
@@ -238,7 +279,8 @@ async fn main() -> Result<()> {
         }
         Command::Tail { session_id, from, no_follow, answer } => {
             let conn = connect(&endpoint, &home).await?;
-            let subscribe = Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None };
+            let subscribe =
+                Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None, watch: None };
             let (mut send, mut recv) = request(&conn, &subscribe).await?;
             while let Some(resp) = recv.next::<Response>().await? {
                 match resp {
@@ -375,6 +417,69 @@ async fn main() -> Result<()> {
                 Some(Response::Error { message }) => bail!(message),
                 other => bail!("unexpected answer: {other:?}"),
             }
+        }
+        Command::Search { query, limit, before_ms, session } => {
+            let conn = connect(&endpoint, &home).await?;
+            let ask = Request::Search { query, limit, before_ms, session_id: session };
+            // Its side stays open: closing it stops the search.
+            let (_send, mut recv) = request(&conn, &ask).await?;
+            loop {
+                match recv.next::<Response>().await? {
+                    Some(Response::SearchHits { sessions, messages }) => {
+                        for s in &sessions {
+                            println!("{}  {}", s.id, truncate(s.title.as_deref().unwrap_or("(untitled)"), 60));
+                        }
+                        for m in &messages {
+                            println!("    {:>6} {:<9} {}", m.line, m.role, m.snippet);
+                        }
+                    }
+                    Some(Response::SearchEnd { more, before_ms }) => {
+                        if more {
+                            eprintln!("… more before {}", before_ms.unwrap_or_default());
+                        }
+                        break;
+                    }
+                    Some(Response::Error { message }) => bail!(message),
+                    None => bail!("the daemon is older than search"),
+                    other => bail!("{other:?}"),
+                }
+            }
+        }
+        Command::Decide { session_id, request_id, answer, run } => {
+            let allow = match answer.as_str() {
+                "allow" => true,
+                "deny" => false,
+                other => bail!("answer allow or deny, not {other}"),
+            };
+            let conn = connect(&endpoint, &home).await?;
+            if run {
+                let input = RunInput::PermissionDecision {
+                    request_id,
+                    allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                };
+                let (mut send, mut recv) = request(&conn, &Request::RunInput { session_id, input }).await?;
+                send.finish()?;
+                match recv.next::<Response>().await? {
+                    Some(Response::Done) => {}
+                    Some(Response::Error { message }) => bail!(message),
+                    None => bail!("the daemon is older than run_input"),
+                    other => bail!("unexpected answer: {other:?}"),
+                }
+            } else {
+                let decision = if allow { DesktopDecision::Allow } else { DesktopDecision::Deny };
+                let action = DesktopAction::Decide {
+                    request_id,
+                    decision,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                };
+                desktop(&conn, &session_id, action).await?;
+            }
+            println!("{answer} sent");
         }
         Command::Stop { session_id } => {
             let conn = connect(&endpoint, &home).await?;

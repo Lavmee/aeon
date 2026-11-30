@@ -21,6 +21,12 @@ struct DaemonStatus: Decodable, Equatable {
         let name: String
         let pairedAtMs: UInt64
         let connected: Bool
+        /// What its app said it is (`mac`); absent for a phone and from older daemons.
+        let kind: String?
+        /// The Aeon app on this Mac.
+        let local: Bool?
+
+        var isThisMac: Bool { local == true }
     }
 
     struct Run: Decodable, Equatable, Identifiable {

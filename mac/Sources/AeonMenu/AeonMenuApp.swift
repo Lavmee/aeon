@@ -3,7 +3,12 @@ import SwiftUI
 
 @main
 struct AeonApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var controller = DaemonController()
+
+    init() {
+        AppDelegate.controller = controller
+    }
 
     var body: some Scene {
         MenuBarExtra {
@@ -25,13 +30,28 @@ struct AeonApp: App {
     }
 }
 
+/// Takes the Aeon app's request to pair with this Mac (`LocalPairing`), from the app's launch on.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var controller: DaemonController?
+    @MainActor private var pairing: LocalPairing?
+
+    @MainActor
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard let controller = Self.controller else { return }
+        let pairing = LocalPairing(controller: controller)
+        pairing.listen()
+        self.pairing = pairing
+    }
+}
+
 extension DaemonController {
     /// The helmet in the menu bar: dimmed while the daemon is stopped, with a dot while a phone is
     /// connected. None when the daemon failed, which the warning sign says better, and when the
     /// app runs outside its bundle (`swift run`) without the picture.
     var menuBarImage: NSImage? {
         if case .failed = phase { return nil }
-        let connected = status?.devices.contains(where: \.connected) == true && phase != .stopped
+        // The Aeon app on this Mac is connected whenever it runs: the dot is for the others.
+        let connected = status?.devices.contains { $0.connected && !$0.isThisMac } == true && phase != .stopped
         return Self.helmet(dimmed: phase == .stopped, dot: connected)
     }
 
@@ -63,7 +83,7 @@ extension DaemonController {
         case .failed: return "exclamationmark.triangle"
         case .stopped: return "iphone.slash"
         default:
-            if let status, status.devices.contains(where: \.connected) {
+            if let status, status.devices.contains(where: { $0.connected && !$0.isThisMac }) {
                 return "iphone.radiowaves.left.and.right"
             }
             return "iphone"
@@ -159,12 +179,20 @@ struct MenuContent: View {
                 Text("No paired devices")
             }
             ForEach(devices) { device in
-                Menu("\(device.connected ? "●" : "○") \(device.name)") {
+                let dot = device.connected ? "●" : "○"
+                Menu {
                     Text(device.connected ? "Connected now" : "Offline")
                     Text("ID \(device.id.prefix(12))…")
                     Divider()
                     Button("Remove Device") {
                         Task { await controller.revoke(device) }
+                    }
+                } label: {
+                    // The Aeon app on this Mac, which shows its sessions here without a QR code.
+                    if device.isThisMac {
+                        Text("\(dot) \(device.name) — this Mac")
+                    } else {
+                        Text("\(dot) \(device.name)")
                     }
                 }
             }

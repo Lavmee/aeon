@@ -51,8 +51,8 @@ Brazilian Portuguese, Russian, Spanish, Turkish and Ukrainian. A new text gets a
 same change. The list of languages is the iOS project's `knownRegions`; the Translations step of
 the iOS workflow reads it.
 
-- The iOS app: `ios/Aeon/Aeon/Localizable.xcstrings`, and `InfoPlist.xcstrings` for Info.plist's
-  texts.
+- The iPhone and Mac apps: `ios/Aeon/Common/Localizable.xcstrings`, one for both, and each app's
+  `InfoPlist.xcstrings` (`Aeon/`, `AeonMac/`) for its Info.plist's texts.
   - The key is the English literal, with `%@` and `%lld` for what is interpolated.
   - A literal in `Text("...")` is looked up by itself. A `String` value goes through
     `String(localized:)`, and a helper that takes a title takes `LocalizedStringKey`.

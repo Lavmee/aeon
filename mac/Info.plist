@@ -45,6 +45,24 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- The Aeon app on this Mac asks here to pair without a QR code (LocalPairing.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>tech.annexflow.aeon.mac.pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aeon-host</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The Mac app it pairs with that way: its bundle id and its signing team, which
+	     scripts/build-app.sh writes from ios/Aeon's signing. -->
+	<key>AeonClientBundleId</key>
+	<string>tech.annexflow.aeon</string>
+	<key>AeonClientTeam</key>
+	<string>3LDR4J8L74</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Aeon finds your iPhone on the local network so it can connect directly.</string>
 </dict>

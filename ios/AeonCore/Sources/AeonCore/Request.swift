@@ -3,15 +3,22 @@ import Foundation
 /// First frame of every stream. Mirrors `Request` in `proto/src/lib.rs`.
 public enum Request: Encodable, Sendable {
     case hello
-    case pair(token: String, deviceName: String)
+    /// `kind`: what the app is (`mac`); a phone says nothing.
+    case pair(token: String, deviceName: String, kind: String? = nil)
     case listSessions(limit: Int?, beforeMs: UInt64?)
-    case watchSessions(limit: Int?)
+    /// With `decisions`, every decision Claude waits on too, without watching the sessions.
+    case watchSessions(limit: Int?, decisions: Bool = false)
     case history(sessionId: String, beforeLine: UInt64, limit: UInt64)
-    case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?)
+    /// `watch` false: the stream doesn't watch the session until it says so (`SubscribeInput`).
+    case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?, watch: Bool? = nil)
     case run(RunRequest)
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
     case desktop(sessionId: String, action: DesktopAction)
+    /// Sessions and messages with these words; with `sessionId`, in that session only.
+    case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
+    /// Input for the Mac's run in the session without taking it over: a notification's answer.
+    case runInput(sessionId: String, input: RunInput)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
     /// The slash commands a session in `cwd` can run.
@@ -36,8 +43,8 @@ public enum Request: Encodable, Sendable {
     case claudeWrite(files: [ClaudeFile], settings: [String: JSONValue], plugins: [PluginInstall])
 
     private enum CodingKeys: String, CodingKey {
-        case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins, id, text, rejoins
+        case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -51,27 +58,30 @@ public enum Request: Encodable, Sendable {
         switch self {
         case .hello:
             try container.encode("hello", forKey: .type)
-        case .pair(let token, let deviceName):
+        case .pair(let token, let deviceName, let kind):
             try container.encode("pair", forKey: .type)
             try container.encode(token, forKey: .token)
             try container.encode(deviceName, forKey: .deviceName)
+            try container.encodeIfPresent(kind, forKey: .kind)
         case .listSessions(let limit, let beforeMs):
             try container.encode("list_sessions", forKey: .type)
             try container.encodeIfPresent(limit, forKey: .limit)
             try container.encodeIfPresent(beforeMs, forKey: .beforeMs)
-        case .watchSessions(let limit):
+        case .watchSessions(let limit, let decisions):
             try container.encode("watch_sessions", forKey: .type)
             try container.encodeIfPresent(limit, forKey: .limit)
+            if decisions { try container.encode(true, forKey: .decisions) }
         case .history(let sessionId, let beforeLine, let limit):
             try container.encode("history", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(beforeLine, forKey: .beforeLine)
             try container.encode(limit, forKey: .limit)
-        case .subscribe(let sessionId, let fromLine, let tail):
+        case .subscribe(let sessionId, let fromLine, let tail, let watch):
             try container.encode("subscribe", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encodeIfPresent(fromLine, forKey: .fromLine)
             try container.encodeIfPresent(tail, forKey: .tail)
+            try container.encodeIfPresent(watch, forKey: .watch)
         case .run(let run):
             try container.encode("run", forKey: .type)
             try container.encodeIfPresent(run.sessionId, forKey: .sessionId)
@@ -91,6 +101,16 @@ public enum Request: Encodable, Sendable {
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(action, forKey: .action)
+        case .search(let query, let limit, let beforeMs, let sessionId):
+            try container.encode("search", forKey: .type)
+            try container.encode(query, forKey: .query)
+            try container.encodeIfPresent(limit, forKey: .limit)
+            try container.encodeIfPresent(beforeMs, forKey: .beforeMs)
+            try container.encodeIfPresent(sessionId, forKey: .sessionId)
+        case .runInput(let sessionId, let input):
+            try container.encode("run_input", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(input, forKey: .input)
         case .upload(let name, let data):
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)
@@ -127,6 +147,26 @@ public enum Request: Encodable, Sendable {
             if !files.isEmpty { try container.encode(files, forKey: .files) }
             if !settings.isEmpty { try container.encode(settings, forKey: .settings) }
             if !plugins.isEmpty { try container.encode(plugins, forKey: .plugins) }
+        }
+    }
+}
+
+/// Frames a client sends on an open `subscribe` stream. Mirrors `SubscribeInput` in
+/// `proto/src/lib.rs`; an older Mac ignores them.
+enum SubscribeInput: Encodable, Sendable {
+    /// The stream watches the session from now on, or no longer does.
+    case watch(Bool)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, on
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .watch(let on):
+            try container.encode("watch", forKey: .type)
+            try container.encode(on, forKey: .on)
         }
     }
 }

@@ -130,7 +130,13 @@ impl RemoteClient {
     async fn endpoint(&self) -> Result<&Endpoint, CoreError> {
         self.endpoint
             .get_or_try_init(|| async {
-                Endpoint::builder(presets::N0).secret_key(self.key.clone()).bind().await.map_err(fail)
+                let builder = Endpoint::builder(presets::N0).secret_key(self.key.clone());
+                // A daemon on this Mac or its network is found by its mDNS answers, without the
+                // internet; this end only listens, as nobody dials the Mac app.
+                #[cfg(target_os = "macos")]
+                let builder =
+                    builder.address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder().advertise(false));
+                builder.bind().await.map_err(fail)
             })
             .await
     }

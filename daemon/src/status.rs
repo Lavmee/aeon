@@ -36,6 +36,12 @@ struct DeviceStatus {
     name: String,
     paired_at_ms: u64,
     connected: bool,
+    /// What its app said it is (`mac`); none for a phone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+    /// The Mac app on this machine.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    local: bool,
 }
 
 #[derive(Serialize)]
@@ -98,6 +104,8 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
                 name: d.name.clone(),
                 paired_at_ms: d.paired_at_ms,
                 connected: connected.contains(&d.id),
+                kind: d.kind.clone(),
+                local: d.local,
             })
             .collect(),
         running,

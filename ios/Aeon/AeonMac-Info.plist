@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The pairing link, aeon://pair?…: from the menu bar Aeon on this Mac, or pasted from another
+	     Mac's or a server's. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>tech.annexflow.aeon.pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aeon</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

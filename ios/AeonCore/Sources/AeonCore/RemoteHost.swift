@@ -47,12 +47,27 @@ public final class RemoteHost: Sendable {
 
     /// Transcript entries from `fromLine`, or the last `tail` lines, then live
     /// ones as Claude writes them. Ends when the consumer stops iterating.
-    public func subscribe(sessionId: String, fromLine: UInt64? = nil, tail: UInt64? = nil) -> AsyncThrowingStream<TranscriptEvent, any Error> {
-        let request = Request.subscribe(sessionId: sessionId, fromLine: fromLine, tail: tail)
+    ///
+    /// The subscription watches the session (its decisions come to clients rather than Claude's
+    /// window on the Mac) unless `watching` is given: then it starts not watching and follows what
+    /// that stream says, as a desktop window does while it is in front. An older Mac ignores it
+    /// and watches.
+    public func subscribe(sessionId: String, fromLine: UInt64? = nil, tail: UInt64? = nil,
+                          watching: AsyncStream<Bool>? = nil) -> AsyncThrowingStream<TranscriptEvent, any Error> {
+        let request = Request.subscribe(sessionId: sessionId, fromLine: fromLine, tail: tail,
+                                        watch: watching == nil ? nil : false)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let stream = try await self.open(request)
+                    let says = watching.map { watching in
+                        Task {
+                            for await on in watching {
+                                try? await stream.send(SubscribeInput.watch(on))
+                            }
+                        }
+                    }
+                    defer { says?.cancel() }
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
@@ -82,18 +97,20 @@ public final class RemoteHost: Sendable {
     }
 
     /// The newest `limit` sessions, then each one that changes, until the consumer stops: a list
-    /// that stays current without asking again.
-    public func watchSessions(limit: Int = 50) -> AsyncThrowingStream<SessionListEvent, any Error> {
+    /// that stays current without asking again. With `decisions`, also what Claude waits on in
+    /// any session (`.decisions`), without watching them; an older Mac never tells it.
+    public func watchSessions(limit: Int = 50, decisions: Bool = false) -> AsyncThrowingStream<SessionListEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let stream = try await self.open(.watchSessions(limit: limit))
+                    let stream = try await self.open(.watchSessions(limit: limit, decisions: decisions))
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
                             case .sessions(let sessions, let more): continuation.yield(.page(SessionPage(sessions: sessions, more: more)))
                             case .sessionsChanged(let sessions, let removed): continuation.yield(.changed(sessions, removed: removed))
                             case .limits(let limits): continuation.yield(.limits(limits))
+                            case .decisions(let waiting, let settled): continuation.yield(.decisions(waiting: waiting, settled: settled))
                             case .error(let message): throw RemoteError(message)
                             default: break
                             }
@@ -136,6 +153,71 @@ public final class RemoteHost: Sendable {
         case .error(let message): throw RemoteError(message)
         default: throw RemoteError("Unexpected answer from the host")
         }
+    }
+
+    /// Sessions and messages with the words, the newest sessions first, as the Mac finds them;
+    /// stopping the iteration stops the search there. An older Mac, which can't search, throws
+    /// `outdated`: then only the list at hand can be filtered.
+    public func search(_ query: String, limit: Int? = nil, beforeMs: UInt64? = nil,
+                       sessionId: String? = nil) -> AsyncThrowingStream<SearchEvent, any Error> {
+        let request = Request.search(query: query, limit: limit, beforeMs: beforeMs, sessionId: sessionId)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let stream = try await self.open(request)
+                    try await withTaskCancellationHandler {
+                        var answered = false
+                        while let frame = try await stream.next() {
+                            answered = true
+                            switch frame {
+                            case .searchHits(let sessions, let messages):
+                                for session in sessions {
+                                    continuation.yield(.hits(session, messages.filter { $0.sessionId == session.id }))
+                                }
+                            case .searchEnd(let more, let beforeMs):
+                                continuation.yield(.end(more: more, beforeMs: beforeMs))
+                                continuation.finish()
+                                return
+                            case .error(let message): throw RemoteError(message)
+                            default: break
+                            }
+                        }
+                        // An older Mac closes the stream on a request it doesn't know.
+                        if !answered { throw RemoteError.outdated }
+                    } onCancel: {
+                        stream.cancel()
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Answers a decision from the list of what waits, wherever it waits: in a session open on the
+    /// Mac, or in the Mac's own run, which goes on following the client it had. Throws when it no
+    /// longer waits; an older Mac, which can't answer a run's from here, throws `outdated`.
+    public func decide(_ decision: WaitingDecision, allow: Bool, message: String? = nil) async throws {
+        switch decision.heldBy {
+        case .desktop:
+            try await desktop(sessionId: decision.sessionId,
+                              .decide(requestId: decision.request.requestId, decision: allow ? .allow : .deny, message: message))
+        case .run:
+            try await decideRun(sessionId: decision.sessionId, decision.request, allow: allow, message: message)
+        case .unknown:
+            throw RemoteError.outdated
+        }
+    }
+
+    /// Answers what the Mac's run in the session asks, without taking the run over from the client
+    /// that follows it; that one hears it was answered. An older Mac throws `outdated`.
+    public func decideRun(sessionId: String, _ request: PermissionRequest, allow: Bool, message: String? = nil,
+                          updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil) async throws {
+        let input = RunInput.permissionDecision(requestId: request.requestId, allow: allow, message: message,
+                                                updatedInput: updatedInput, updatedPermissions: updatedPermissions)
+        try await done(.runInput(sessionId: sessionId, input: input))
     }
 
     /// Puts a file on the Mac and returns where it is, for a message to name on a line of its
@@ -330,6 +412,8 @@ public enum SessionListEvent: Sendable {
     case changed([SessionInfo], removed: [String])
     /// The subscription's limits, when the stream opens and whenever a figure moves.
     case limits(AccountLimits)
+    /// Decisions that began waiting, and those that no longer wait (asked for with `decisions`).
+    case decisions(waiting: [WaitingDecision], settled: [DecisionKey])
 }
 
 /// One transcript line, parsed and as sent.

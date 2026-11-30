@@ -7,6 +7,8 @@
 /ios/build/
 /ios/AeonCore/.build/
 /ios/AeonCore/.swiftpm/
+/ios/AeonChat/.build/
+/ios/AeonChat/.swiftpm/
 xcuserdata/
 
 # Types the Claude Code engine writes for the mod

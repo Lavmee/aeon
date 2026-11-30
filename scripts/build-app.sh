@@ -24,6 +24,15 @@ cp "$ROOT/mac/Resources/"*.png "$APP/Contents/Resources/"
 # String(localized:) look.
 cp -R "$ROOT/mac/Resources/"*.lproj "$APP/Contents/Resources/"
 
+# The Aeon app on this Mac pairs through this one, which checks the app's signature: the bundle id
+# and team it expects are the iOS project's signing, a Signing.local.xcconfig of one's own first.
+setting() {
+  grep -h "^$1 *=" "$ROOT/ios/Aeon/Signing.local.xcconfig" "$ROOT/ios/Aeon/Signing.xcconfig" 2>/dev/null \
+    | head -1 | sed 's/^[^=]*= *//; s/ *$//'
+}
+/usr/libexec/PlistBuddy -c "Set :AeonClientBundleId $(setting AEON_BUNDLE_ID)" \
+  -c "Set :AeonClientTeam $(setting DEVELOPMENT_TEAM)" "$APP/Contents/Info.plist"
+
 # Ad-hoc signature: enough to run locally. For other Macs, sign with a
 # Developer ID and notarize instead.
 codesign --force --sign - "$APP/Contents/MacOS/aeond"

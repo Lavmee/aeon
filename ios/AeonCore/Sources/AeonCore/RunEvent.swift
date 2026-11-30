@@ -10,6 +10,9 @@ public enum RunEvent: Sendable {
     /// A message sent with this id during the turn went to Claude as it ended: its turn follows
     /// the `result` this comes before, and the run goes on for it. An older Mac doesn't say.
     case messageSent(id: String)
+    /// Another client answered this permission request (a notification, another window): it no
+    /// longer waits. An older Mac doesn't say.
+    case permissionResolved(requestId: String)
     /// The Mac reported a problem (the run may still finish normally).
     case failure(String)
     case finished(sessionId: String?, exitCode: Int32?)

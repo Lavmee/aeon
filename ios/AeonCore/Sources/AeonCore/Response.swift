@@ -38,8 +38,15 @@ public enum Response: Decodable, Sendable {
     /// The Mac's Claude couldn't change the mode or the model as asked: why, in the desktop
     /// app's words (on a subscription).
     case desktopRefused(error: String)
-    /// A permission request from a subscription is no longer waiting.
+    /// A permission request from a subscription or a run is no longer waiting.
     case permissionResolved(requestId: String)
+    /// On a `watch_sessions` stream with decisions: those that began waiting since the last such
+    /// frame, and those that no longer wait. The first has every one, even none.
+    case decisions(waiting: [WaitingDecision], settled: [DecisionKey])
+    /// One session a `search` found, with its messages that match.
+    case searchHits(sessions: [SessionInfo], messages: [MessageHit])
+    /// A `search` ended; `more` when sessions are left before `beforeMs`.
+    case searchEnd(more: Bool, beforeMs: UInt64?)
     /// A `desktop` request was carried out.
     case done
     /// Where an `upload` put the file on the Mac.
@@ -60,7 +67,7 @@ public enum Response: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
         case tokens, window, parts, error, system, tools, data
-        case inventory, files, written, plugins, compacts, settings, id
+        case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages
         case mediaType = "media_type"
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
@@ -74,6 +81,7 @@ public enum Response: Decodable, Sendable {
         case exitCode = "exit_code"
         case startedAtMs = "started_at_ms"
         case inTurn = "in_turn"
+        case beforeMs = "before_ms"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -146,6 +154,15 @@ public enum Response: Decodable, Sendable {
             self = .desktopRefused(error: try c.decode(String.self, forKey: .error))
         case "permission_resolved":
             self = .permissionResolved(requestId: try c.decode(String.self, forKey: .requestId))
+        case "decisions":
+            self = .decisions(waiting: try c.decode([WaitingDecision].self, forKey: .waiting),
+                              settled: try c.decodeIfPresent([DecisionKey].self, forKey: .settled) ?? [])
+        case "search_hits":
+            self = .searchHits(sessions: try c.decode([SessionInfo].self, forKey: .sessions),
+                               messages: try c.decodeIfPresent([MessageHit].self, forKey: .messages) ?? [])
+        case "search_end":
+            self = .searchEnd(more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false,
+                              beforeMs: try c.decodeIfPresent(UInt64.self, forKey: .beforeMs))
         case "done":
             self = .done
         case "uploaded":

@@ -1,6 +1,5 @@
 #if !AEON_CHAT_SDK
 import SwiftUI
-import UIKit
 
 /// Claude's answer in the open chat: paragraphs with inline Markdown (bold, code, links) and fenced
 /// code blocks in a box of their own that scrolls sideways. Headings, lists and tables stay as their
@@ -22,7 +21,7 @@ struct MarkdownText: View {
                             .textSelection(.enabled)
                             .padding(12)
                     }
-                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12, style: .continuous))
+                    .background(.chatBubbleFill, in: .rect(cornerRadius: 12, style: .continuous))
                 }
             }
         }

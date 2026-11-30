@@ -1,0 +1,119 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتصل Aeon بجهاز Mac مباشرةً عندما يكون على الشبكة نفسها."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon verbindet sich direkt mit deinem Mac, wenn er im selben Netzwerk ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon connects to your Mac directly when it is on the same network."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon se conecta directamente con tu Mac cuando está en la misma red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon se connecte directement à votre Mac lorsqu’il est sur le même réseau."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब आपका Mac उसी नेटवर्क पर होता है, तो Aeon उससे सीधे कनेक्ट होता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon terhubung langsung ke Mac Anda saat Mac berada di jaringan yang sama."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon si collega direttamente al Mac quando è sulla stessa rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macが同じネットワーク上にあるとき、AeonはMacに直接接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac이 같은 네트워크에 있으면 Aeon이 Mac에 직접 연결합니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon maakt rechtstreeks verbinding met je Mac als die op hetzelfde netwerk zit."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon łączy się z Twoim Makiem bezpośrednio, gdy jest w tej samej sieci."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Aeon se conecta diretamente ao seu Mac quando ele está na mesma rede."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon соединяется с вашим Mac напрямую, когда он в той же сети."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon, Mac'iniz aynı ağdayken ona doğrudan bağlanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aeon з’єднується з вашим Mac напряму, коли він у тій самій мережі."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你的Mac在同一网络中时，Aeon会直接与它连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當你的Mac在同一個網路上時，Aeon會直接與它連線。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

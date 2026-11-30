@@ -4,10 +4,11 @@ workflow runs it).
 
 The Swift compiler writes each file's localizable strings to a `.stringsdata` file in the build's
 DerivedData: the very keys the app looks up at run time. Each must be in the String Catalog of the
-code it comes from (the app's, AeonCore's, AeonChat's), translated into every language of the
-project's `knownRegions`. Strings with no letters (a lone `%lld`, `%lld%%`) need none, and code
-that isn't ours (ForeskoChatSDK) has its own. The menu bar app's `.lproj` folders must each have
-every key of the others.
+code it comes from (the apps' one, which the iPhone and the Mac app share, AeonCore's, AeonChat's),
+translated into every language of the project's `knownRegions`. Strings with no letters (a lone
+`%lld`, `%lld%%`) need none, and code that isn't ours (ForeskoChatSDK) has its own. Each app's
+InfoPlist catalog has every language for every key, and the menu bar app's `.lproj` folders must
+each have every key of the others.
 
     scripts/check-translations.py <DerivedData folder>...
 """
@@ -18,14 +19,19 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Where a file's strings are looked up, by where the file is.
+# Where a file's strings are looked up, by where the file is. The iPhone and the Mac app share one.
+APPS = "ios/Aeon/Common/Localizable.xcstrings"
 CATALOGS = {
-    "ios/Aeon/Aeon/": "ios/Aeon/Aeon/Localizable.xcstrings",
+    "ios/Aeon/Aeon/": APPS,
+    "ios/Aeon/AeonMac/": APPS,
+    "ios/Aeon/Common/": APPS,
     "ios/AeonCore/Sources/AeonCore/": "ios/AeonCore/Sources/AeonCore/Resources/Localizable.xcstrings",
     "ios/AeonChat/Sources/AeonChat/": "ios/AeonChat/Sources/AeonChat/Resources/Localizable.xcstrings",
 }
 SPECIFIER = re.compile(r"%(\d+\$)?(l{0,2}[diuf@]|%)")
 PROJECT = "ios/Aeon/Aeon.xcodeproj/project.pbxproj"
+# The texts of each app's Info.plist: no build lists their keys, so every one is checked.
+INFO_PLISTS = ["ios/Aeon/Aeon/InfoPlist.xcstrings", "ios/Aeon/AeonMac/InfoPlist.xcstrings"]
 MAC_RESOURCES = "mac/Resources"
 
 
@@ -58,6 +64,17 @@ def mac_gaps():
         every = set().union(*by_language.values())
         for language, keys in by_language.items():
             gaps += [f"{language}/{table}: {k!r}" for k in sorted(every - keys)]
+    return gaps
+
+
+def info_plist_gaps(wanted):
+    """Keys of the apps' InfoPlist catalogs without some language."""
+    gaps = []
+    for path in INFO_PLISTS:
+        for key, entry in json.load(open(os.path.join(ROOT, path)))["strings"].items():
+            lacking = [language for language in wanted if not translated(entry, language)]
+            if lacking:
+                gaps.append(f"{path}: {key!r} has no {', '.join(lacking)}")
     return gaps
 
 
@@ -98,11 +115,13 @@ def main(folders):
                 entry = catalogs[catalog].get(key)
                 where = os.path.basename(data.get("source", "?"))
                 if entry is None:
-                    missing.add(f"{where}: {key!r} is not in {os.path.basename(os.path.dirname(catalog))}'s catalog")
+                    owner = "the apps'" if catalog == APPS else f"{os.path.basename(os.path.dirname(os.path.dirname(catalog)))}'s"
+                    missing.add(f"{where}: {key!r} is not in {owner} catalog")
                     continue
                 lacking = [language for language in wanted if not translated(entry, language)]
                 if lacking:
                     missing.add(f"{where}: {key!r} has no {', '.join(lacking)}")
+    missing.update(info_plist_gaps(wanted))
     missing.update(f"the menu bar app's {gap} is missing" for gap in mac_gaps())
     for line in sorted(missing):
         print(f"::error::{line}")

@@ -1,6 +1,6 @@
-# The iOS side, on the Mac that scripts/setup-mac-runner.sh made a runner: the Rust core for iOS,
-# AeonCore's tests on the simulator, and the app. Swift can't be built anywhere else (the
-# xcframework has no macOS slice), so this is where it is checked.
+# The Apple side, on the Mac that scripts/setup-mac-runner.sh made a runner: the Rust core for iOS
+# and the Mac, AeonCore's tests, the iPhone app and the Mac app. Swift isn't built anywhere else, so
+# this is where it is checked.
 name: iOS
 
 on:
@@ -53,7 +53,7 @@ jobs:
           echo "DESTINATION=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$id"
 
-      - name: Rust core for iOS
+      - name: Rust core for iOS and the Mac
         run: scripts/build-ios-core.sh
 
       # The app's licenses screen lists the crates of the core: a Cargo.lock change needs the list
@@ -67,18 +67,27 @@ jobs:
           xcodebuild -quiet -scheme AeonCore-Package -destination "$DESTINATION" -derivedDataPath "$DERIVED/core"
           -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" -testLanguage en -testRegion US test
 
+      - name: AeonCore tests (macOS)
+        working-directory: ios/AeonCore
+        run: >-
+          xcodebuild -quiet -scheme AeonCore-Package -destination "platform=macOS,arch=arm64" -derivedDataPath "$DERIVED/core"
+          -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" -testLanguage en -testRegion US test
+
       # Signing comes from Signing.xcconfig (the owner's team, bundle ids and entitlements, as the
       # TestFlight archive takes them), and a Signing.local.xcconfig of one's own overrides it, for
-      # the app and its notification service extension alike. The simulator build below signs
-      # nothing, so this is where both are seen to hold.
+      # the app, its notification service extension and the Mac app alike. The builds below sign
+      # nothing, so this is where both are seen to hold. The Mac app keeps its own entitlements (the
+      # sandbox) whatever the local file says.
       - name: Signing settings
         working-directory: ios/Aeon
         env:
           AEON_CHAT_SDK: "1"
         run: |
           settings() {
-            xcodebuild -project Aeon.xcodeproj -scheme Aeon -configuration Release -derivedDataPath "$DERIVED/app" \
-              -showBuildSettings 2>/dev/null > "$RUNNER_TEMP/settings.txt"
+            for scheme in Aeon AeonMac; do
+              xcodebuild -project Aeon.xcodeproj -scheme "$scheme" -configuration Release -derivedDataPath "$DERIVED/app" \
+                -showBuildSettings 2>/dev/null
+            done > "$RUNNER_TEMP/settings.txt"
           }
           # A target's setting: the scheme shows the app and the extension, each in a block of its own.
           value() {
@@ -97,6 +106,9 @@ jobs:
           expect Notifications DEVELOPMENT_TEAM 3LDR4J8L74 owner
           expect Notifications PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon.notifications owner
           expect Notifications CODE_SIGN_ENTITLEMENTS Notifications.entitlements owner
+          expect AeonMac DEVELOPMENT_TEAM 3LDR4J8L74 owner
+          expect AeonMac PRODUCT_BUNDLE_IDENTIFIER tech.annexflow.aeon owner
+          expect AeonMac CODE_SIGN_ENTITLEMENTS AeonMac.entitlements owner
           # One version for both: App Store Connect refuses an extension whose differs from its app's.
           [ "$(value Aeon MARKETING_VERSION)" = "$(value Notifications MARKETING_VERSION)" ] || { echo "::error::the app and its extension have different versions"; exit 1; }
           # The runner keeps its checkout between runs, and TestFlight archives from it: the copy goes
@@ -109,7 +121,10 @@ jobs:
           expect Aeon CODE_SIGN_ENTITLEMENTS '' local
           expect Notifications DEVELOPMENT_TEAM ABCDE12345 local
           expect Notifications PRODUCT_BUNDLE_IDENTIFIER com.example.aeon.notifications local
-          echo "Signing.xcconfig and its local override both hold, for the app and its extension"
+          expect AeonMac DEVELOPMENT_TEAM ABCDE12345 local
+          expect AeonMac PRODUCT_BUNDLE_IDENTIFIER com.example.aeon local
+          expect AeonMac CODE_SIGN_ENTITLEMENTS AeonMac.entitlements local
+          echo "Signing.xcconfig and its local override both hold, for the apps and the extension"
 
       # The official app's chat is the private ForeskoChatSDK (AEON_CHAT_SDK=1, as TestFlight builds
       # it); without it the app builds with the open chat of ios/AeonChat, under the same names. Both
@@ -138,9 +153,25 @@ jobs:
             echo "::error::the open build links ForeskoChatSDK"; exit 1
           fi
 
-      # Every text of the app is in every language of the project's knownRegions: the compiler wrote
-      # the strings each file looks up into the two builds' DerivedData, and each must be in its
-      # String Catalog (the app's, AeonCore's, AeonChat's) in all of them.
+      # The Mac app: the iPhone's models with views of its own, and always the open chat's types, as
+      # ForeskoChatSDK is iOS only. Built in the official build's environment and DerivedData, so
+      # that the SDK's pin stays and the Translations step sees the Mac's strings too. A generic Mac
+      # links both slices of the core.
+      - name: Mac app
+        working-directory: ios/Aeon
+        env:
+          AEON_CHAT_SDK: "1"
+        run: |
+          xcodebuild -quiet -project Aeon.xcodeproj -scheme AeonMac -destination "generic/platform=macOS" \
+            -derivedDataPath "$DERIVED/app" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            CODE_SIGNING_ALLOWED=NO build
+          if grep -rqa ForeskoChatSDK "$DERIVED/app/Build/Products/Debug/AeonMac.app"; then
+            echo "::error::the Mac app links ForeskoChatSDK"; exit 1
+          fi
+
+      # Every text of the apps is in every language of the project's knownRegions: the compiler
+      # wrote the strings each file looks up into the builds' DerivedData, and each must be in its
+      # String Catalog (the apps', AeonCore's, AeonChat's) in all of them.
       - name: Translations
         run: python3 scripts/check-translations.py "$DERIVED/app" "$DERIVED/app-open"
 

@@ -56,15 +56,16 @@ On a Mac:
 
 ```sh
 scripts/build-ios-core.sh   # the xcframework AeonCore links (gitignored): first, and after a change to mobile/ or proto/
-cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -testLanguage en -testRegion US test
+cd ios/AeonCore && xcodebuild -scheme AeonCore-Package -destination 'platform=macOS,arch=arm64' -testLanguage en -testRegion US test
 cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme Aeon -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+cd ios/Aeon && xcodebuild -project Aeon.xcodeproj -scheme AeonMac -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
 scripts/build-app.sh        # dist/Aeon.app: the daemon and the menu bar app
 ```
 
-- The core is tested on the simulator only: the xcframework has no macOS slice, and `swift test`
-  won't build. The package has two libraries (`AeonCore`, and `AeonPush` for the notification
-  service extension), so its tests are in the shared `AeonCore-Package` scheme. They expect the
-  English texts whatever language the simulator speaks: hence `-testLanguage en`.
+- The core's tests run on the Mac; CI runs them on the simulator too. The package has two
+  libraries (`AeonCore`, and `AeonPush` for the notification service extension), so its tests are
+  in the shared `AeonCore-Package` scheme. They expect the English texts whatever language the Mac
+  speaks: hence `-testLanguage en` (`swift test` has no such flag).
 - By name alone `xcodebuild` looks for the device on the newest iOS in Xcode, which may have no
   iPhone 17 Pro (iOS 27 has its own models): then add the version, `name=iPhone 17 Pro,OS=26.5`.
 - The build has no warnings in the files you touched.
@@ -76,6 +77,13 @@ scripts/build-app.sh        # dist/Aeon.app: the daemon and the menu bar app
 - A new feature is checked in the simulator (iPhone 17 Pro) on real data, and temporary demo flags
   are removed afterwards. The app there is connected to a real Mac: don't press Stop or write into
   other people's sessions.
+- Code in `ios/Aeon/Common/` builds for both apps: build the iPhone and the Mac scheme. A build
+  without `AEON_CHAT_SDK=1` drops the SDK's pin from the project's `Package.resolved`: put it back
+  (`git checkout`) before committing.
+- The Mac app is tried against a daemon of its own, not the owner's: `aeond serve` with `AEON_HOME`
+  and `HOME` in a scratch folder and `--claude-bin scripts/fake-claude.py`, paired by its link
+  (`aeond pair --uri-only`). Opening one of the owner's sessions in the Mac app makes it watched,
+  and its decisions would leave Claude's window on the Mac.
 - Without a Mac, the `Screenshots` workflow shoots the app's first screen in the languages asked
   for, in a simulator of its own with nobody's data: `gh workflow run Screenshots -f languages="ar
   de ja"`, then `gh run download <id>`. It shows that a language loads and how its layout falls
@@ -94,11 +102,12 @@ gh run view <id> --log-failed
 
 Its steps:
 
-- the Rust core for iOS;
+- the Rust core for iOS and the Mac;
 - Licenses: `Licenses.json` against `Cargo.lock`;
-- AeonCore tests;
+- AeonCore tests, on the simulator and on the Mac;
 - Signing settings: the owner's signing is untouched (AGENTS.md, "What not to do");
 - App (official chat) and App (open chat): each checks which chat went into the build;
+- Mac app: the `AeonMac` scheme, without ForeskoChatSDK in it;
 - Translations: `scripts/check-translations.py` over the strings the compiler extracted in both
   builds;
 - the menu bar app.

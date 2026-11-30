@@ -333,6 +333,8 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                             alert(&daemon, &pusher, &host, session, Kind::Decision, move |_| Some(body));
                         }
                     }
+                    // What waits changed: the decisions' own frames tell clients.
+                    Ok(RunNews::Waiting) => {}
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => return,
                 }
@@ -365,8 +367,10 @@ where
         let found = {
             let daemon = daemon.clone();
             let session = session.clone();
-            tokio::task::spawn_blocking(move || body(&session).map(|body| (body, session_title(&daemon, &session))))
-                .await
+            tokio::task::spawn_blocking(move || {
+                body(&session).map(|body| (body, session_title(&daemon.projects_dir, &daemon.index, &session)))
+            })
+            .await
         };
         let Ok(Some((body, title))) = found else { return };
         let alert = Alert { title: title.unwrap_or_else(|| "Claude".into()), body, session, kind };
@@ -412,11 +416,11 @@ fn parse_idle(ioreg: &str) -> Option<Duration> {
 }
 
 /// The session's name as the phone's list shows it.
-fn session_title(daemon: &Daemon, session: &str) -> Option<String> {
-    let path = sessions::find_session_file(&daemon.projects_dir, session).ok()?;
+pub(crate) fn session_title(projects: &Path, index: &crate::index::Index, session: &str) -> Option<String> {
+    let path = sessions::find_session_file(projects, session).ok()?;
     let meta = std::fs::metadata(&path).ok()?;
     let file = FileStat { path, modified: meta.modified().ok()?, len: meta.len() };
-    let info = daemon.index.summary(&file).ok()??;
+    let info = index.summary(&file).ok()??;
     let folder = info.cwd.as_deref().and_then(|c| Path::new(c).file_name()).map(|n| n.to_string_lossy().into_owned());
     info.title.or(info.last_prompt).or(folder).map(|t| one_line(&t, 80))
 }
@@ -553,7 +557,14 @@ mod tests {
     use super::*;
 
     fn ask(tool: &str, input: Value) -> PermissionAsk {
-        PermissionAsk { request_id: "r".into(), tool_name: tool.into(), input, tool_use_id: None }
+        PermissionAsk {
+            request_id: "r".into(),
+            tool_name: tool.into(),
+            input,
+            tool_use_id: None,
+            description: None,
+            asked_at_ms: 0,
+        }
     }
 
     #[test]

@@ -22,6 +22,76 @@ struct ProtocolTests {
         #expect(thinkingObject["thinking"] as? Bool == false)
     }
 
+    @Test func aWindowWatchesOnlyWhenItSaysSo() throws {
+        // A phone's subscription says nothing and watches, as before the flag.
+        let phone = try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50))
+        let phoneObject = try #require(try JSONSerialization.jsonObject(with: phone) as? [String: Any])
+        #expect(phoneObject["watch"] == nil)
+        let window = try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50, watch: false))
+        let windowObject = try #require(try JSONSerialization.jsonObject(with: window) as? [String: Any])
+        #expect(windowObject["watch"] as? Bool == false)
+        let toggle = String(decoding: try JSONEncoder().encode(SubscribeInput.watch(true)), as: UTF8.self)
+        let toggleObject = try #require(try JSONSerialization.jsonObject(with: Data(toggle.utf8)) as? [String: Any])
+        #expect(toggleObject["type"] as? String == "watch")
+        #expect(toggleObject["on"] as? Bool == true)
+    }
+
+    @Test func followsDecisionsAcrossSessions() throws {
+        let watch = try JSONEncoder().encode(Request.watchSessions(limit: 50, decisions: true))
+        let watchObject = try #require(try JSONSerialization.jsonObject(with: watch) as? [String: Any])
+        #expect(watchObject["decisions"] as? Bool == true)
+        // A phone's list asks as before.
+        let phone = try JSONEncoder().encode(Request.watchSessions(limit: 50))
+        #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["decisions"] == nil)
+
+        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
+        guard case .decisions(let waiting, let settled) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("decisions"); return
+        }
+        #expect(waiting.map(\.request.toolName) == ["Bash", "Edit"])
+        #expect(waiting[0].heldBy == .run && waiting[0].title == "Fix CI" && waiting[0].askedAt.timeIntervalSince1970 == 2)
+        #expect(waiting[1].heldBy == .unknown("tomorrow"), "a holder of a later Mac doesn't break the list")
+        #expect(waiting[0].id != waiting[1].id, "the same request id in two sessions")
+        #expect(settled == [DecisionKey(sessionId: "u", requestId: "r9")])
+
+        let answer = try JSONEncoder().encode(Request.runInput(sessionId: "s", input: .permissionDecision(
+            requestId: "r1", allow: true, message: nil, updatedInput: nil, updatedPermissions: nil)))
+        let answerObject = try #require(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
+        #expect(answerObject["type"] as? String == "run_input")
+        #expect((answerObject["input"] as? [String: Any])?["type"] as? String == "permission_decision")
+    }
+
+    @Test func searchesTheMac() throws {
+        let request = try JSONEncoder().encode(Request.search(query: "сборка", limit: nil, beforeMs: 9, sessionId: nil))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "search" && object["query"] as? String == "сборка")
+        #expect(object["before_ms"] as? Int == 9 && object["limit"] == nil && object["session_id"] == nil)
+
+        // The range is in UTF-16: the emoji before it counts two.
+        let frame = #"{"type":"search_hits","sessions":[{"id":"a","project":"-x","cwd":null,"title":"CI","last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":2,"running":false}],"messages":[{"session_id":"a","line":7,"role":"assistant","snippet":"😀 Сборка падает","ranges":[[3,9]]}]}"#
+        guard case .searchHits(let sessions, let messages) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("search_hits"); return
+        }
+        #expect(sessions.map(\.id) == ["a"])
+        let hit = try #require(messages.first)
+        #expect(hit.line == 7 && hit.isClaude)
+        #expect(hit.highlighted.map { String(hit.snippet[$0]) } == ["Сборка"])
+        guard case .searchEnd(true, 42) = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"search_end","more":true,"before_ms":42}"#.utf8)) else {
+            Issue.record("search_end"); return
+        }
+    }
+
+    @Test func theMacAppPairsAsAMac() throws {
+        let link = try #require(PairingLink("aeon://pair?id=\(String(repeating: "a", count: 64))&token=t&name=Mac&os=macos&nonce=n0nce"))
+        #expect(link.nonce == "n0nce")
+        #expect(PairingLink("aeon://pair?id=\(String(repeating: "a", count: 64))&token=t")?.nonce == nil)
+        let pair = try JSONEncoder().encode(Request.pair(token: "t", deviceName: "MacBook Pro", kind: "mac"))
+        let object = try #require(try JSONSerialization.jsonObject(with: pair) as? [String: Any])
+        #expect(object["kind"] as? String == "mac")
+        let phone = try JSONEncoder().encode(Request.pair(token: "t", deviceName: "iPhone"))
+        #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["kind"] == nil)
+    }
+
     @Test func takesARunOver() throws {
         let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

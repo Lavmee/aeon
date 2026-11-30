@@ -4,6 +4,7 @@
 mod changes;
 mod claude_files;
 mod commands;
+mod decisions;
 mod desktop;
 mod ending;
 mod held;
@@ -14,6 +15,7 @@ mod limits;
 mod models;
 mod push;
 mod run;
+mod search;
 mod server;
 mod sessions;
 mod shape;
@@ -77,6 +79,10 @@ enum Command {
         /// Print only the pairing URI, no QR code.
         #[arg(long)]
         uri_only: bool,
+        /// For the Mac app on this machine, which the menu bar app hands the link to: the device
+        /// it pairs is this Mac's own.
+        #[arg(long)]
+        local: bool,
     },
     /// List paired devices.
     Devices {
@@ -231,9 +237,9 @@ async fn main() -> Result<()> {
             // Runs still in flight hold tasks on the runtime; exit regardless.
             std::process::exit(0);
         }
-        Command::Pair { name, uri_only } => {
+        Command::Pair { name, uri_only, local } => {
             let id = store.secret_key()?.public();
-            let token = store.begin_pairing()?;
+            let token = store.begin_pairing(local)?;
             let name = name.unwrap_or_else(|| host_name(store.home()));
             let uri = pair_uri(&id.to_string(), &token, &name, std::env::consts::OS);
             if !uri_only {

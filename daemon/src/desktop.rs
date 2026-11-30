@@ -172,6 +172,10 @@ pub struct PermissionAsk {
     pub tool_name: String,
     pub input: Value,
     pub tool_use_id: Option<String>,
+    /// What it is about in a few words, when Claude Code gives them (a run's request does).
+    pub description: Option<String>,
+    /// When Claude asked, in ms since the epoch.
+    pub asked_at_ms: u64,
 }
 
 #[derive(Debug)]
@@ -281,6 +285,12 @@ impl Desktop {
         self.state.lock().unwrap().contexts.get(session).cloned()
     }
 
+    /// Every permission request still waiting for an answer, with its session.
+    pub fn waiting(&self) -> Vec<(String, PermissionAsk)> {
+        let state = self.state.lock().unwrap();
+        state.pending.values().map(|p| (p.session.clone(), p.ask.clone())).collect()
+    }
+
     /// Permission requests still waiting for an answer in this session.
     pub fn pending(&self, session: &str) -> Vec<PermissionAsk> {
         let state = self.state.lock().unwrap();
@@ -292,9 +302,11 @@ impl Desktop {
         use aeon_proto::DesktopAction;
         let mut state = self.state.lock().unwrap();
         if let DesktopAction::Decide { request_id, decision, message, updated_input, updated_permissions } = action {
-            let Some(pending) = state.pending.remove(&request_id).filter(|p| p.session == session) else {
+            // Checked before it is taken: a decision named for another session leaves it waiting.
+            if !state.pending.get(&request_id).is_some_and(|p| p.session == session) {
                 bail!("this permission request is no longer waiting");
-            };
+            }
+            let pending = state.pending.remove(&request_id).expect("checked above");
             drop(state);
             let _ = pending.reply.send(Answer { decision, message, updated_input, updated_permissions });
             self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
@@ -625,6 +637,8 @@ impl Desktop {
                 tool_name: body.tool_name,
                 input: body.input,
                 tool_use_id: body.tool_use_id,
+                description: None,
+                asked_at_ms: now_ms(),
             };
             state
                 .pending
@@ -1215,6 +1229,52 @@ mod tests {
         }
         drop(watch);
         assert_eq!(waiting.await.unwrap()["decision"], "ask");
+    }
+
+    #[tokio::test]
+    async fn a_decision_for_another_session_leaves_it_waiting() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let _watch = desktop.watch("s");
+        let mut events = desktop.events();
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move {
+                let body = PermissionBody {
+                    session: "s".into(),
+                    tool_name: "Bash".into(),
+                    input: json!({"command": "ls"}),
+                    tool_use_id: None,
+                    wait_ms: None,
+                };
+                permission(&desktop, body).await
+            }
+        });
+        let request_id = loop {
+            if let DesktopEvent::Permission { ask, .. } = &*events.recv().await.unwrap() {
+                break ask.request_id.clone();
+            }
+        };
+        let decide = |session: &str| {
+            desktop.act(
+                session,
+                DesktopAction::Decide {
+                    request_id: request_id.clone(),
+                    decision: DesktopDecision::Allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                },
+            )
+        };
+        assert!(decide("other").is_err());
+        assert_eq!(desktop.pending("s").len(), 1, "still waits for its own session's answer");
+        let listed: Vec<_> = desktop.waiting().into_iter().map(|(session, ask)| (session, ask.request_id)).collect();
+        assert_eq!(listed, [("s".to_string(), request_id.clone())], "listed with its own session");
+        assert!(!waiting.is_finished());
+        decide("s").unwrap();
+        assert_eq!(waiting.await.unwrap()["decision"], "allow");
+        assert!(desktop.waiting().is_empty());
     }
 
     #[tokio::test]
