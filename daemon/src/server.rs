@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aeon_proto::{DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, write_entry, write_frame};
+use aeon_proto::{
+    DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, SubscribeInput, write_entry, write_frame,
+};
 use anyhow::{Context, Result, bail};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId};
@@ -193,7 +195,7 @@ async fn dispatch(
             write_frame(send, &Response::Sessions { sessions, more }).await
         }
         Request::WatchSessions { limit } => watch_sessions(daemon, limit, reader, send).await,
-        Request::Subscribe { session_id, from_line, tail } => {
+        Request::Subscribe { session_id, from_line, tail, watch } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
             let p = path.clone();
@@ -207,7 +209,8 @@ async fn dispatch(
                 Ok((offset, line.min(count)))
             })
             .await??;
-            subscribe(daemon, &session_id, &path, offset, line, reader, send).await
+            let watch = watch.unwrap_or(true);
+            subscribe(daemon, &session_id, &path, offset, line, watch, reader, send).await
         }
         Request::History { session_id, before_line, limit } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
@@ -405,23 +408,26 @@ async fn dispatch(
 }
 
 /// Sends the backlog, then follows the file until the client closes its side.
-/// Meanwhile the phone counts as watching the session: permission requests of a
-/// session open at the Mac come here, with the session's state. What Claude's requests
-/// carry besides the conversation comes after the backlog, which may begin past where
-/// the transcript last recorded it, and again whenever a new record streams by.
+/// Meanwhile, unless it says otherwise (`watch`, then `SubscribeInput::Watch`), the client
+/// counts as watching the session: permission requests of a session open at the Mac come
+/// to clients then. They come here with the session's state either way. What Claude's
+/// requests carry besides the conversation comes after the backlog, which may begin past
+/// where the transcript last recorded it, and again whenever a new record streams by.
+#[allow(clippy::too_many_arguments)]
 async fn subscribe(
     daemon: &Daemon,
     session_id: &str,
     path: &Path,
     offset: u64,
     first_line: u64,
+    watch: bool,
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
 ) -> Result<()> {
     // Listen first, so nothing between the catch-up and the live part is missed.
     let mut events = daemon.desktop.events();
     let mut changes = daemon.changes.subscribe();
-    let _watch = daemon.desktop.watch(session_id);
+    let mut watching = watch.then(|| daemon.desktop.watch(session_id));
     let mut tail = Some(Tail::open_at(path, offset, first_line)?);
     loop {
         let batch = read(&mut tail, BATCH).await?;
@@ -454,8 +460,12 @@ async fn subscribe(
             changed = changes.changed() => changed.is_ok(),
             _ = fallback.tick() => true,
             frame = reader.next::<Value>() => {
-                if !matches!(frame, Ok(Some(_))) {
-                    return Ok(());
+                let Ok(Some(frame)) = frame else { return Ok(()) };
+                // What isn't one is a later client's: read and let be.
+                if let Ok(SubscribeInput::Watch { on }) = serde_json::from_value(frame)
+                    && on != watching.is_some()
+                {
+                    watching = on.then(|| daemon.desktop.watch(session_id));
                 }
                 false
             }

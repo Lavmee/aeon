@@ -47,12 +47,27 @@ public final class RemoteHost: Sendable {
 
     /// Transcript entries from `fromLine`, or the last `tail` lines, then live
     /// ones as Claude writes them. Ends when the consumer stops iterating.
-    public func subscribe(sessionId: String, fromLine: UInt64? = nil, tail: UInt64? = nil) -> AsyncThrowingStream<TranscriptEvent, any Error> {
-        let request = Request.subscribe(sessionId: sessionId, fromLine: fromLine, tail: tail)
+    ///
+    /// The subscription watches the session (its decisions come to clients rather than Claude's
+    /// window on the Mac) unless `watching` is given: then it starts not watching and follows what
+    /// that stream says, as a desktop window does while it is in front. An older Mac ignores it
+    /// and watches.
+    public func subscribe(sessionId: String, fromLine: UInt64? = nil, tail: UInt64? = nil,
+                          watching: AsyncStream<Bool>? = nil) -> AsyncThrowingStream<TranscriptEvent, any Error> {
+        let request = Request.subscribe(sessionId: sessionId, fromLine: fromLine, tail: tail,
+                                        watch: watching == nil ? nil : false)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let stream = try await self.open(request)
+                    let says = watching.map { watching in
+                        Task {
+                            for await on in watching {
+                                try? await stream.send(SubscribeInput.watch(on))
+                            }
+                        }
+                    }
+                    defer { says?.cancel() }
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {

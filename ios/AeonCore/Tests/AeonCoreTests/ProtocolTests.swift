@@ -22,6 +22,20 @@ struct ProtocolTests {
         #expect(thinkingObject["thinking"] as? Bool == false)
     }
 
+    @Test func aWindowWatchesOnlyWhenItSaysSo() throws {
+        // A phone's subscription says nothing and watches, as before the flag.
+        let phone = try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50))
+        let phoneObject = try #require(try JSONSerialization.jsonObject(with: phone) as? [String: Any])
+        #expect(phoneObject["watch"] == nil)
+        let window = try JSONEncoder().encode(Request.subscribe(sessionId: "s", fromLine: nil, tail: 50, watch: false))
+        let windowObject = try #require(try JSONSerialization.jsonObject(with: window) as? [String: Any])
+        #expect(windowObject["watch"] as? Bool == false)
+        let toggle = String(decoding: try JSONEncoder().encode(SubscribeInput.watch(true)), as: UTF8.self)
+        let toggleObject = try #require(try JSONSerialization.jsonObject(with: Data(toggle.utf8)) as? [String: Any])
+        #expect(toggleObject["type"] as? String == "watch")
+        #expect(toggleObject["on"] as? Bool == true)
+    }
+
     @Test func takesARunOver() throws {
         let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

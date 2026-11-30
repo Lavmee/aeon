@@ -7,7 +7,8 @@ public enum Request: Encodable, Sendable {
     case listSessions(limit: Int?, beforeMs: UInt64?)
     case watchSessions(limit: Int?)
     case history(sessionId: String, beforeLine: UInt64, limit: UInt64)
-    case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?)
+    /// `watch` false: the stream doesn't watch the session until it says so (`SubscribeInput`).
+    case subscribe(sessionId: String, fromLine: UInt64?, tail: UInt64?, watch: Bool? = nil)
     case run(RunRequest)
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
@@ -37,7 +38,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
-        case paths, files, settings, plugins, id, text, rejoins
+        case paths, files, settings, plugins, id, text, rejoins, watch
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -67,11 +68,12 @@ public enum Request: Encodable, Sendable {
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(beforeLine, forKey: .beforeLine)
             try container.encode(limit, forKey: .limit)
-        case .subscribe(let sessionId, let fromLine, let tail):
+        case .subscribe(let sessionId, let fromLine, let tail, let watch):
             try container.encode("subscribe", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encodeIfPresent(fromLine, forKey: .fromLine)
             try container.encodeIfPresent(tail, forKey: .tail)
+            try container.encodeIfPresent(watch, forKey: .watch)
         case .run(let run):
             try container.encode("run", forKey: .type)
             try container.encodeIfPresent(run.sessionId, forKey: .sessionId)
@@ -127,6 +129,26 @@ public enum Request: Encodable, Sendable {
             if !files.isEmpty { try container.encode(files, forKey: .files) }
             if !settings.isEmpty { try container.encode(settings, forKey: .settings) }
             if !plugins.isEmpty { try container.encode(plugins, forKey: .plugins) }
+        }
+    }
+}
+
+/// Frames a client sends on an open `subscribe` stream. Mirrors `SubscribeInput` in
+/// `proto/src/lib.rs`; an older Mac ignores them.
+enum SubscribeInput: Encodable, Sendable {
+    /// The stream watches the session from now on, or no longer does.
+    case watch(Bool)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, on
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .watch(let on):
+            try container.encode("watch", forKey: .type)
+            try container.encode(on, forKey: .on)
         }
     }
 }

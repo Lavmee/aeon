@@ -26,7 +26,17 @@ final class FrameStream: Sendable {
         return try JSONDecoder().decode(Response.self, from: data)
     }
 
+    /// A frame of the client's on an open run.
     func send(_ input: RunInput) async throws {
+        try await send(frame: input)
+    }
+
+    /// A frame of the client's on an open subscription.
+    func send(_ input: SubscribeInput) async throws {
+        try await send(frame: input)
+    }
+
+    private func send(frame input: some Encodable) async throws {
         let data = try JSONEncoder().encode(input)
         do {
             try await stream.send(json: String(decoding: data, as: UTF8.self))

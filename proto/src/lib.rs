@@ -82,6 +82,11 @@ pub enum Request {
         from_line: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<u64>,
+        /// Whether the stream counts as watching the session, as it does without this: its
+        /// decisions then wait for a client rather than show in Claude's window on the Mac, and no
+        /// push is sent for it. A client changes it on the open stream with `SubscribeInput`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        watch: Option<bool>,
     },
     /// Runs Claude Code headless. With `session_id` it resumes that session in
     /// the session's own working directory; without it, it starts a new
@@ -401,6 +406,16 @@ pub enum RunInput {
     },
     /// Stops the current turn.
     Interrupt,
+}
+
+/// Frames a client may send on an open `Subscribe` stream after the request. A daemon from before
+/// them reads and ignores them.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SubscribeInput {
+    /// The stream watches the session from now on, or no longer does (`Request::Subscribe`'s
+    /// `watch`): a window of a desktop client watches only while it is the one in front.
+    Watch { on: bool },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -848,10 +863,18 @@ mod tests {
 
     #[test]
     fn request_json_shape() {
-        let json =
-            serde_json::to_string(&Request::Subscribe { session_id: "s".into(), from_line: Some(3), tail: None })
-                .unwrap();
-        assert_eq!(json, r#"{"type":"subscribe","session_id":"s","from_line":3}"#);
+        let subscribe = |watch| Request::Subscribe { session_id: "s".into(), from_line: Some(3), tail: None, watch };
+        // A phone's, as before the flag: it watches.
+        assert_eq!(
+            serde_json::to_string(&subscribe(None)).unwrap(),
+            r#"{"type":"subscribe","session_id":"s","from_line":3}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&subscribe(Some(false))).unwrap(),
+            r#"{"type":"subscribe","session_id":"s","from_line":3,"watch":false}"#
+        );
+        let input: SubscribeInput = serde_json::from_str(r#"{"type":"watch","on":true}"#).unwrap();
+        assert_eq!(input, SubscribeInput::Watch { on: true });
     }
 
     #[test]

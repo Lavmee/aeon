@@ -238,7 +238,8 @@ async fn main() -> Result<()> {
         }
         Command::Tail { session_id, from, no_follow, answer } => {
             let conn = connect(&endpoint, &home).await?;
-            let subscribe = Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None };
+            let subscribe =
+                Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None, watch: None };
             let (mut send, mut recv) = request(&conn, &subscribe).await?;
             while let Some(resp) = recv.next::<Response>().await? {
                 match resp {
