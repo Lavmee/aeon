@@ -165,14 +165,16 @@ private struct ContextSection: View {
         .animation(.smooth(duration: 0.35), value: hot)
         .animation(.smooth(duration: 0.35), value: compacting)
         .animation(.smooth(duration: 0.35), value: fill.tokens == nil)
-        .onChange(of: isShown, initial: true) { _, shown in
-            if !shown {
-                hasGrown = false
-            } else if reduceMotion {
-                hasGrown = true
-            } else {
-                withAnimation(.smooth(duration: 0.8).delay(0.35)) { hasGrown = true }
+        .task(id: isShown) {
+            guard isShown, !reduceMotion else {
+                hasGrown = isShown
+                return
             }
+            // Once the panel is laid out: begun as it appears, the animation would take the panel's
+            // first layout along, its rows growing out of a narrow column.
+            try? await Task.sleep(for: .seconds(0.35))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.8)) { hasGrown = true }
         }
     }
 

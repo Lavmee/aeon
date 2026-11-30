@@ -83,6 +83,10 @@ struct RunSettingsCard: View {
         #endif
         .onAppear {
             isFocused = true
+        }
+        // Once the card is laid out where it goes: begun as it appears, the spring would take its
+        // first layout along and fly it in from the corner.
+        .task {
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.3)) { isShown = true }
         }
     }
