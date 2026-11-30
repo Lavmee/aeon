@@ -289,6 +289,10 @@ new ones.
   phone is connected; on an error, a triangle in place of the helmet.
 - The logs: the daemon's is `~/Library/Logs/aeond.log`, the Claude desktop app's
   `~/Library/Logs/Claude/main.log`.
+- It pairs the Aeon app on this Mac without a QR code (`LocalPairing.swift`, the `aeon-host://`
+  scheme): the token goes only to the app it found by bundle id and whose signature it checked,
+  never to a link opened by its scheme, which any app may claim. The device it pairs is `local` in
+  `devices.json`: "this Mac" in the Devices menu, and no dot on the helmet.
 
 ## The daemon on a Linux server
 

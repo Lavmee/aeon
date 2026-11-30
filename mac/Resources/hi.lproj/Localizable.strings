@@ -42,3 +42,8 @@
 "Remove Device" = "डिवाइस हटाएँ";
 "automatic" = "स्वचालित";
 "from the Claude app" = "Claude ऐप से";
+"Connect this Aeon app to the Mac?" = "इस Aeon ऐप को Mac से जोड़ें?";
+"%@ asks to see and drive Claude Code on this Mac. Its signature isn’t the one Aeon expects: connect it only if you built it yourself." = "%@ इस Mac पर Claude Code देखना और चलाना चाहता है। इसका हस्ताक्षर वैसा नहीं है जैसा Aeon उम्मीद करता है: इसे तभी जोड़ें जब आपने इसे खुद बनाया हो।";
+"Connect" = "जोड़ें";
+"Cancel" = "रद्द करें";
+"%@ %@ — this Mac" = "%@ %@ — यह Mac";

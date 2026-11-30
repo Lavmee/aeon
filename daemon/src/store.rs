@@ -31,12 +31,21 @@ pub struct Device {
     /// Where its push notifications go, once its app asked for them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushTarget>,
+    /// What it is, as its app says when it pairs: `mac` for the Mac app; none for a phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The Mac app on this very machine, paired through the menu bar app (`aeond pair --local`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 struct PendingPairing {
     token: String,
     expires_at_ms: u64,
+    /// Made by the menu bar app for the Mac app on this machine, not shown as a QR code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    local: bool,
 }
 
 /// `devices.json` as read, and what told that file apart then: its modification time, size and
@@ -128,12 +137,14 @@ impl Store {
         Ok(before - devices.len())
     }
 
-    /// Creates a fresh one-time token, replacing any earlier one.
-    pub fn begin_pairing(&self) -> Result<String> {
+    /// Creates a fresh one-time token, replacing any earlier one; `local` for the Mac app on this
+    /// machine, which the menu bar app hands it to.
+    pub fn begin_pairing(&self, local: bool) -> Result<String> {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
         let token = data_encoding::BASE32_NOPAD.encode(&bytes).to_lowercase();
-        let pending = PendingPairing { token: token.clone(), expires_at_ms: now_ms() + PAIRING_TTL.as_millis() as u64 };
+        let expires_at_ms = now_ms() + PAIRING_TTL.as_millis() as u64;
+        let pending = PendingPairing { token: token.clone(), expires_at_ms, local };
         write_private(&self.home.join("pairing.json"), &serde_json::to_vec(&pending)?)?;
         Ok(token)
     }
@@ -148,8 +159,9 @@ impl Store {
         (p.expires_at_ms > now_ms()).then_some(p)
     }
 
-    /// Consumes the pending token if `token` matches and adds the device.
-    pub fn complete_pairing(&self, token: &str, id: &EndpointId, name: &str) -> Result<()> {
+    /// Consumes the pending token if `token` matches and adds the device, of the `kind` its app
+    /// says; it is this machine's own when the token was made for it.
+    pub fn complete_pairing(&self, token: &str, id: &EndpointId, name: &str, kind: Option<&str>) -> Result<()> {
         let Some(pending) = self.pending() else { bail!("no pairing in progress (run `aeond pair`)") };
         if !constant_time_eq(pending.token.as_bytes(), token.as_bytes()) {
             bail!("wrong pairing token");
@@ -159,7 +171,15 @@ impl Store {
         let id = id.to_string();
         devices.retain(|d| d.id != id);
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
-        devices.push(Device { id, name, paired_at_ms: now_ms(), push: None });
+        let kind = kind.filter(|k| (1..=16).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_lowercase()));
+        devices.push(Device {
+            id,
+            name,
+            paired_at_ms: now_ms(),
+            push: None,
+            kind: kind.map(str::to_string),
+            local: pending.local,
+        });
         self.save_devices(&devices)
     }
 
@@ -258,12 +278,24 @@ mod tests {
         let store = Store::open(Some(dir.clone())).unwrap();
         let phone = SecretKey::generate().public();
 
-        assert!(store.complete_pairing("x", &phone, "iPhone").is_err(), "nothing pending");
-        let token = store.begin_pairing().unwrap();
-        assert!(store.complete_pairing("wrong", &phone, "iPhone").is_err());
-        store.complete_pairing(&token, &phone, "iPhone").unwrap();
+        assert!(store.complete_pairing("x", &phone, "iPhone", None).is_err(), "nothing pending");
+        let token = store.begin_pairing(false).unwrap();
+        assert!(store.complete_pairing("wrong", &phone, "iPhone", None).is_err());
+        store.complete_pairing(&token, &phone, "iPhone", None).unwrap();
         assert!(store.is_paired(&phone).unwrap());
-        assert!(store.complete_pairing(&token, &phone, "iPhone").is_err(), "token is single-use");
+        assert!(store.complete_pairing(&token, &phone, "iPhone", None).is_err(), "token is single-use");
+        assert!(!store.devices().unwrap()[0].local, "a phone's QR code is no local pairing");
+
+        // The Mac app here, through the menu bar app: local, whatever it says of itself.
+        let mac = SecretKey::generate().public();
+        store.complete_pairing(&store.begin_pairing(true).unwrap(), &mac, "MacBook Pro", Some("mac")).unwrap();
+        let device = store.devices().unwrap().into_iter().find(|d| d.id == mac.to_string()).unwrap();
+        assert!(device.local);
+        assert_eq!(device.kind.as_deref(), Some("mac"));
+        let other = SecretKey::generate().public();
+        store.complete_pairing(&store.begin_pairing(false).unwrap(), &other, "Mac", Some("Mac; drop")).unwrap();
+        let device = store.devices().unwrap().into_iter().find(|d| d.id == other.to_string()).unwrap();
+        assert_eq!(device.kind, None, "a kind is a short word");
 
         // The key survives a reload.
         assert_eq!(store.secret_key().unwrap().public(), store.secret_key().unwrap().public());
@@ -278,7 +310,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(Some(dir.clone())).unwrap();
         let phone = SecretKey::generate().public();
-        store.complete_pairing(&store.begin_pairing().unwrap(), &phone, "iPhone").unwrap();
+        store.complete_pairing(&store.begin_pairing(false).unwrap(), &phone, "iPhone", None).unwrap();
         let target = |token: &str| PushTarget {
             token: token.into(),
             topic: "tech.app".into(),

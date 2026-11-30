@@ -59,7 +59,13 @@ pub enum Request {
     Hello,
     /// Allowed for anyone. Exchanges a one-time token from the QR code for a
     /// permanent place on the daemon's device allowlist.
-    Pair { token: String, device_name: String },
+    Pair {
+        token: String,
+        device_name: String,
+        /// What the app is: `mac` for the Mac app; a phone says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
     /// Recent sessions, newest first; with `before_ms`, the page of those that changed before
     /// then. Answered with `Sessions`.
     ListSessions {

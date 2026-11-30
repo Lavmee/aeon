@@ -65,6 +65,7 @@ dependencies = [
  "anyhow",
  "data-encoding",
  "iroh",
+ "iroh-mdns-address-lookup",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

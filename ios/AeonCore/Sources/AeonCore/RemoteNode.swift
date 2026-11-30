@@ -24,9 +24,10 @@ public final class RemoteNode: Sendable {
     }
 
     /// Exchanges the QR code's one-time token for a place on the Mac's device list.
+    /// - Parameter kind: what this app is to the Mac: `mac` for the Mac app; a phone says nothing.
     /// - Returns: the Mac's name.
-    public func pair(_ link: PairingLink, deviceName: String) async throws -> String {
-        let stream = try await host(link.hostId).open(.pair(token: link.token, deviceName: deviceName))
+    public func pair(_ link: PairingLink, deviceName: String, kind: String? = nil) async throws -> String {
+        let stream = try await host(link.hostId).open(.pair(token: link.token, deviceName: deviceName, kind: kind))
         defer { stream.cancel() }
         switch try await stream.next() {
         case .paired(let hostName): return hostName

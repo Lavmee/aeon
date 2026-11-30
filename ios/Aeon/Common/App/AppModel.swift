@@ -158,8 +158,16 @@ final class AppModel {
     /// Pairs with a Mac, adding it to the others, and shows it.
     func pair(_ link: PairingLink, deviceName: String) async throws {
         guard let node else { throw RemoteError(startupError ?? String(localized: "No device key")) }
-        let name = try await node.pair(link, deviceName: deviceName)
-        let host = PairedHost(id: link.hostId, name: name, os: link.os)
+        let isThisMac = (link.nonce != nil && link.nonce == thisMacNonce)
+            || hosts.contains { $0.id == link.hostId && $0.isThisMac == true }
+        #if os(macOS)
+        let kind: String? = "mac"
+        #else
+        let kind: String? = nil
+        #endif
+        let name = try await node.pair(link, deviceName: deviceName, kind: kind)
+        let host = PairedHost(id: link.hostId, name: name, os: link.os, isThisMac: isThisMac ? true : nil)
+        if isThisMac { thisMacNonce = nil }
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
             hosts[index] = host
         } else {
@@ -177,10 +185,15 @@ final class AppModel {
         #endif
     }
 
+    /// What the Mac app last asked the menu bar app on its Mac for: the link that comes back with
+    /// it is this Mac's (`PairingLink.nonce`), and pairs without asking.
+    @ObservationIgnored var thisMacNonce: String?
+
     func receive(_ url: URL) {
         guard let link = PairingLink(url.absoluteString) else { return }
         pendingLink = link
-        if hosts.isEmpty || hosts.contains(where: { $0.id == link.hostId }) {
+        let asked = link.nonce != nil && link.nonce == thisMacNonce
+        if asked || hosts.isEmpty || hosts.contains(where: { $0.id == link.hostId }) {
             // The first Mac, or one already paired again (it may have forgotten this phone).
             Task { await pairPendingLink() }
         } else {

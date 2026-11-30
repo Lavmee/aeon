@@ -25,5 +25,10 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros", "io-util"] }
 uniffi = "0.33.0"
 
+# The Mac app finds a daemon on the same Mac or network by its mDNS answers, without the internet.
+# The iPhone doesn't: it would need Apple's multicast entitlement.
+[target.'cfg(target_os = "macos")'.dependencies]
+iroh-mdns-address-lookup = "0.6.1"
+
 [lints]
 workspace = true

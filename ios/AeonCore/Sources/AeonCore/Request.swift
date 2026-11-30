@@ -3,7 +3,8 @@ import Foundation
 /// First frame of every stream. Mirrors `Request` in `proto/src/lib.rs`.
 public enum Request: Encodable, Sendable {
     case hello
-    case pair(token: String, deviceName: String)
+    /// `kind`: what the app is (`mac`); a phone says nothing.
+    case pair(token: String, deviceName: String, kind: String? = nil)
     case listSessions(limit: Int?, beforeMs: UInt64?)
     /// With `decisions`, every decision Claude waits on too, without watching the sessions.
     case watchSessions(limit: Int?, decisions: Bool = false)
@@ -42,7 +43,7 @@ public enum Request: Encodable, Sendable {
     case claudeWrite(files: [ClaudeFile], settings: [String: JSONValue], plugins: [PluginInstall])
 
     private enum CodingKeys: String, CodingKey {
-        case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source
+        case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
         case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -57,10 +58,11 @@ public enum Request: Encodable, Sendable {
         switch self {
         case .hello:
             try container.encode("hello", forKey: .type)
-        case .pair(let token, let deviceName):
+        case .pair(let token, let deviceName, let kind):
             try container.encode("pair", forKey: .type)
             try container.encode(token, forKey: .token)
             try container.encode(deviceName, forKey: .deviceName)
+            try container.encodeIfPresent(kind, forKey: .kind)
         case .listSessions(let limit, let beforeMs):
             try container.encode("list_sessions", forKey: .type)
             try container.encodeIfPresent(limit, forKey: .limit)

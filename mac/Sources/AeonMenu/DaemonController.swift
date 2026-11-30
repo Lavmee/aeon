@@ -226,6 +226,32 @@ final class DaemonController {
         }
     }
 
+    /// A pairing link for the Aeon app on this Mac, which pairs as this Mac's own; a code the
+    /// pairing window shows is replaced by a new one, as there is one at a time.
+    func localPairingLink() async -> String? {
+        actionError = nil
+        do {
+            var args = ["pair", "--uri-only", "--local"]
+            if let name = status?.hostName { args += ["--name", name] }
+            let out = try await runTool(args)
+            guard let uri = out.split(separator: "\n").last.map(String.init), uri.hasPrefix("aeon://") else {
+                throw ToolError(message: String(localized: "unexpected answer: \(out)"))
+            }
+            if let pairing, pairing.pairedDevice == nil {
+                Task { await beginPairing() }
+            }
+            return uri
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Shows what went wrong in the menu.
+    func report(_ error: any Error) {
+        actionError = error.localizedDescription
+    }
+
     func revoke(_ device: DaemonStatus.Device) async {
         actionError = nil
         do {

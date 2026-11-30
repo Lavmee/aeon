@@ -8,6 +8,9 @@ public struct PairingLink: Sendable, Hashable {
     public let hostName: String?
     /// The daemon's system (`linux`); none from a daemon older than the field, which ran on a Mac.
     public let os: String?
+    /// What the Mac app sent the menu bar app on its own Mac, which hands the link back with it:
+    /// a link with the app's own nonce is this Mac's, asked for a moment ago.
+    public let nonce: String?
 
     public var isMac: Bool { os == nil || os == "macos" }
 
@@ -26,5 +29,6 @@ public struct PairingLink: Sendable, Hashable {
         self.token = token
         hostName = value("name")
         os = value("os")
+        nonce = value("nonce")
     }
 }

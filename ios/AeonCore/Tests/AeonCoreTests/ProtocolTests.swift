@@ -81,6 +81,17 @@ struct ProtocolTests {
         }
     }
 
+    @Test func theMacAppPairsAsAMac() throws {
+        let link = try #require(PairingLink("aeon://pair?id=\(String(repeating: "a", count: 64))&token=t&name=Mac&os=macos&nonce=n0nce"))
+        #expect(link.nonce == "n0nce")
+        #expect(PairingLink("aeon://pair?id=\(String(repeating: "a", count: 64))&token=t")?.nonce == nil)
+        let pair = try JSONEncoder().encode(Request.pair(token: "t", deviceName: "MacBook Pro", kind: "mac"))
+        let object = try #require(try JSONSerialization.jsonObject(with: pair) as? [String: Any])
+        #expect(object["kind"] as? String == "mac")
+        let phone = try JSONEncoder().encode(Request.pair(token: "t", deviceName: "iPhone"))
+        #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["kind"] == nil)
+    }
+
     @Test func takesARunOver() throws {
         let request = try JSONEncoder().encode(Request.attachRun(sessionId: "s"))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

@@ -187,8 +187,8 @@ async fn dispatch(
             };
             write_frame(send, &reply).await
         }
-        Request::Pair { token, device_name } => {
-            daemon.store.complete_pairing(&token, &peer, &device_name)?;
+        Request::Pair { token, device_name, kind } => {
+            daemon.store.complete_pairing(&token, &peer, &device_name, kind.as_deref())?;
             tracing::info!(peer = %peer.fmt_short(), %device_name, "paired new device");
             write_frame(send, &Response::Paired { host_name: daemon.host_name.clone() }).await
         }

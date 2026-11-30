@@ -190,7 +190,8 @@ async fn main() -> Result<()> {
             let info = parse_pair_uri(&uri)?;
             let id: EndpointId = info.endpoint_id.parse().context("bad endpoint id")?;
             let conn = endpoint.connect(id, ALPN).await.context("connecting to the Mac")?;
-            let (mut send, mut recv) = request(&conn, &Request::Pair { token: info.token, device_name }).await?;
+            let (mut send, mut recv) =
+                request(&conn, &Request::Pair { token: info.token, device_name, kind: None }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Paired { host_name }) => {
