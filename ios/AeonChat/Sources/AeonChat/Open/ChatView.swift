@@ -1,6 +1,5 @@
 #if !AEON_CHAT_SDK
 import SwiftUI
-import UIKit
 
 /// The open chat: the rows from the bottom up, and the composer under them, over the keyboard. It
 /// does what the app needs of ForeskoChatSDK's chat, plainly: it starts at the newest row and follows
@@ -92,7 +91,7 @@ public struct ChatView<Composer: View>: View {
                 .textSelection(.enabled)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(outgoing ? accent.opacity(0.16) : Color(.secondarySystemBackground), in: .rect(cornerRadius: 18, style: .continuous))
+                .background(outgoing ? accent.opacity(0.16) : .chatBubbleFill, in: .rect(cornerRadius: 18, style: .continuous))
             switch message.status {
             case .sending:
                 ProgressView()

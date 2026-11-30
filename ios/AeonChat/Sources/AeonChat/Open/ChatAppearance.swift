@@ -94,4 +94,15 @@ public extension View {
         environment(\.chatRetry, ChatRetry(action: action))
     }
 }
+
+extension ShapeStyle where Self == Color {
+    /// Under Claude's bubbles and code: the system's grouped fill, as each platform names it.
+    static var chatBubbleFill: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
+}
 #endif
