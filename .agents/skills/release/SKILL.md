@@ -186,12 +186,15 @@ GitHub takes most of these settings only for a public repository (a private one 
 422), so they come right after the switch. Actions are off from just before the switch until the
 approval is in place: no pull request runs under GitHub's default policy in between.
 
-The logs of Actions runs become public too: they show paths on the owner's Mac. Delete old runs
-first if that matters (`gh api -X DELETE repos/Lavmee/aeon/actions/runs/<id>`). Then, in this
+The runs of Actions become public too, their logs and artifacts with them, and the logs show
+paths on the owner's Mac: so every run made while the repository was private goes first. In this
 order:
 
 ```sh
 R=repos/Lavmee/aeon
+# Every run so far, with its log and artifacts. It can't be undone.
+gh run list -R Lavmee/aeon --limit 1000 --json databaseId --jq '.[].databaseId' |
+  xargs -I{} gh api -X DELETE $R/actions/runs/{}
 # Nothing runs until the approval is in place.
 gh api -X PUT $R/actions/permissions -F enabled=false
 gh repo edit Lavmee/aeon --visibility public --accept-visibility-change-consequences
