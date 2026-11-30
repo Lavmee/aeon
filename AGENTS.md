@@ -201,6 +201,15 @@ new ones.
   not there go last. The daemon only reads all this (`daemon/src/sidebar.rs`): the desktop keeps the
   files in memory and would overwrite someone else's change. The desktop doesn't show archived
   pinned sessions, and neither does the phone.
+- Where decisions of mod sessions go is the route a device picked (`DecisionRoute`, Settings ›
+  Where to Answer, `decisions.json`): to a phone while it watches the session (the default), to
+  the phones first with a push, or only to the Mac (`State::reachable` in `daemon/src/desktop.rs`).
+  A subscription that ends without `watch: false` (the app went to the background, the connection
+  dropped) still counts for 30 s (`LINGER`), so a phone back by then finds its card; the Mac app's
+  window turning away says `watch: false` and leaves the decision to Claude's window at once. Once
+  the mod has let the desktop raise its own card, no phone can answer it: the phone shows Claude's
+  questions in the chat with "Answer on Mac" (`ToolCall.waitsElsewhere`), and after subscribing
+  again puts away the cards the Mac doesn't repeat (`SessionModel.confirmDesktopPrompts`).
 - Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
   input (`ioreg … HIDIdleTime`). Two minutes of that and a phone that can get pushes (`set_push`
   with a relay address, or a token and the key here: `Pusher::ready`) make the Mac "nobody uses

@@ -239,6 +239,21 @@ struct ProtocolTests {
         ])
     }
 
+    @Test func readsAndSetsTheDecisionRoute() throws {
+        // The Mac's names for the routes: `decision_route_json_shape` in proto checks the same.
+        let read = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.decisionRoute(set: nil))) as? [String: Any])
+        #expect(read["type"] as? String == "decision_route" && read["set"] == nil)
+        let set = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.decisionRoute(set: .whileOpen))) as? [String: Any])
+        #expect(set["set"] as? String == "while_open")
+        for (name, route) in [("while_open", DecisionRoute.whileOpen), ("phone", .phone), ("mac", .mac)] {
+            let frame = #"{"type":"decision_route","route":"\#(name)"}"#
+            guard case .decisionRoute(let decoded) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+                Issue.record("decision_route"); return
+            }
+            #expect(decoded == route)
+        }
+    }
+
     @Test func listsModels() throws {
         let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels)) as? [String: Any])
         #expect(request["type"] as? String == "list_models")

@@ -20,22 +20,8 @@ struct QuestionCard: View {
     /// Taller lists scroll inside the card, so its buttons stay in reach.
     private static let maxOptionsHeight: CGFloat = 300
 
-    private struct Question {
-        let text: String
-        let header: String?
-        let options: [(label: String, note: String?)]
-        let isMulti: Bool
-    }
-
-    private var questions: [Question] {
-        (request.input["questions"]?.array ?? []).compactMap { item in
-            guard let text = item["question"]?.string else { return nil }
-            let options = (item["options"]?.array ?? []).compactMap { option -> (String, String?)? in
-                guard let label = option["label"]?.string else { return nil }
-                return (label, option["description"]?.string)
-            }
-            return Question(text: text, header: item["header"]?.string, options: options, isMulti: item["multiSelect"]?.bool == true)
-        }
+    private var questions: [AskedQuestion] {
+        AskedQuestion.list(in: request.input)
     }
 
     var body: some View {
@@ -62,7 +48,7 @@ struct QuestionCard: View {
         .sensoryFeedback(.selection, trigger: picks)
     }
 
-    private func header(_ question: Question, number: Int, of count: Int) -> some View {
+    private func header(_ question: AskedQuestion, number: Int, of count: Int) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "questionmark.bubble")
                 .font(.system(size: 15, weight: .semibold))
@@ -92,7 +78,7 @@ struct QuestionCard: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func options(_ question: Question, at index: Int) -> some View {
+    private func options(_ question: AskedQuestion, at index: Int) -> some View {
         VStack(spacing: 8) {
             ForEach(Array(question.options.enumerated()), id: \.offset) { offset, option in
                 let isOn = picks[index]?.contains(offset) == true
@@ -272,6 +258,26 @@ struct QuestionCard: View {
     }
 }
 
+/// One of Claude's questions, as `AskUserQuestion` puts it.
+private struct AskedQuestion {
+    let text: String
+    let header: String?
+    let options: [(label: String, note: String?)]
+    let isMulti: Bool
+
+    /// The questions of the tool's input.
+    static func list(in input: JSONValue?) -> [AskedQuestion] {
+        (input?["questions"]?.array ?? []).compactMap { item in
+            guard let text = item["question"]?.string else { return nil }
+            let options = (item["options"]?.array ?? []).compactMap { option -> (String, String?)? in
+                guard let label = option["label"]?.string else { return nil }
+                return (label, option["description"]?.string)
+            }
+            return AskedQuestion(text: text, header: item["header"]?.string, options: options, isMulti: item["multiSelect"]?.bool == true)
+        }
+    }
+}
+
 /// A choice's mark: a ring, or a box where several may be picked; filled and ticked when picked.
 private struct Mark: View {
     let isOn: Bool
@@ -292,8 +298,10 @@ private struct Mark: View {
     }
 }
 
-/// Claude's questions once answered, in the chat: what you answered, as your own message.
+/// Claude's questions in the chat: once answered, what you answered, as your own message; while
+/// they wait on the Mac, the questions themselves and where to answer them.
 struct QuestionAnswersView: View {
+    @Environment(SessionModel.self) private var model
     let call: ToolCall
 
     var body: some View {
@@ -324,6 +332,9 @@ struct QuestionAnswersView: View {
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if call.waitsElsewhere {
+                AskedElsewhereView(questions: AskedQuestion.list(in: model.transcript.toolInputs[call.toolUseId]),
+                                   place: model.desktop == nil ? nil : model.hostWord)
             } else if call.state == .running {
                 HStack(spacing: 8) {
                     Circle()
@@ -344,5 +355,55 @@ struct QuestionAnswersView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+/// Claude's questions as they wait on the Mac, to be read here: each with its choices, and under
+/// them where to answer; nowhere, once nothing runs the session to take an answer.
+private struct AskedElsewhereView: View {
+    let questions: [AskedQuestion]
+    /// The machine whose Claude waits for the answer.
+    let place: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(question.text)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: question.isMulti ? "square" : "circle")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.inkFaint)
+                                .accessibilityHidden(true)
+                            Text(option.label)
+                                .font(.subheadline)
+                                .foregroundStyle(.inkSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(place == nil ? Color.inkFaint : Color.waiting)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                (place.map { Text("Answer on \($0)") } ?? Text("No answer"))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(place == nil ? Color.inkSecondary : Color.waitingInk)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

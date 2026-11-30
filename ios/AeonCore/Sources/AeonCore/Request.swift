@@ -29,6 +29,8 @@ public enum Request: Encodable, Sendable {
     case setPush(PushTarget?)
     /// A push to this phone, to show that pushes reach it.
     case testPush
+    /// Where decisions of the sessions open on the Mac go, after setting it to `set`.
+    case decisionRoute(set: DecisionRoute?)
     /// One picture with its bytes: transcript lines come without them.
     case image(ImageSource)
     /// Takes back a message that waits for the session's turn to end.
@@ -44,7 +46,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -125,6 +127,9 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(target, forKey: .target)
         case .testPush:
             try container.encode("test_push", forKey: .type)
+        case .decisionRoute(let route):
+            try container.encode("decision_route", forKey: .type)
+            try container.encodeIfPresent(route, forKey: .set)
         case .image(let source):
             try container.encode("image", forKey: .type)
             try container.encode(source, forKey: .source)

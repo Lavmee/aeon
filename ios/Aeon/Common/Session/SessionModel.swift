@@ -200,6 +200,9 @@ final class SessionModel {
     /// What the Mac's run in this session asks while another client follows it, as the session
     /// list tells it (`adopt`): answered through the Mac without taking the run over.
     @ObservationIgnored private var elsewhereRequests: Set<String> = []
+    /// Requests of the Mac's Claude open here that the Mac has yet to repeat since this app
+    /// subscribed again: those it doesn't went to its own dialogs meanwhile.
+    @ObservationIgnored private var unconfirmed: Set<String> = []
     /// Lines on their way to the local store, written in order by one task.
     @ObservationIgnored private let keeping: AsyncStream<[TranscriptLine]>.Continuation
     /// Whether the queued messages of the last session were put in the chat.
@@ -482,8 +485,12 @@ final class SessionModel {
             case .entry(let line, let entry, let raw):
                 let line = TranscriptLine(line: line, entry: entry, raw: raw)
                 if caughtUp {
+                    let asked = transcript.openQuestions.count
                     // In place: a copy would copy every tool's input and output for one line.
                     transcript.apply(line: line.line, entry: line.entry)
+                    if transcript.openQuestions.count > asked {
+                        lookForQuestionsAskedElsewhere()
+                    }
                     if !endsAwaitingLines.isEmpty {
                         showTurnEnds(upTo: line.line + 1)
                     }
@@ -520,12 +527,22 @@ final class SessionModel {
                 }
                 isCatchingUp = false
                 await sendQueued()
+                // What still waits comes next on the stream.
+                confirmDesktopPrompts()
+                lookForQuestionsAskedElsewhere()
             case .desktop(let presence):
                 setDesktop(presence)
             case .permission(let request):
                 desktopRequests.insert(request.requestId)
-                // The Mac repeats what still waits after a reconnect.
-                if promptRefs[request.requestId] == nil {
+                unconfirmed.remove(request.requestId)
+                // The Mac repeats what still waits after a reconnect: a card put away as the
+                // connection dropped comes back.
+                if let ref = promptRefs[request.requestId] {
+                    if prompt(for: ref)?.answer == .resolvedOnMac {
+                        setAnswer(nil, for: ref)
+                        leaveToMacIfAsked(request)
+                    }
+                } else {
                     show(request)
                 }
             case .permissionResolved(let requestId):
@@ -645,11 +662,15 @@ final class SessionModel {
             }
         }
         let waiting = openPrompts
+        let askedElsewhere = transcript.openQuestions.filter { transcript.call($0)?.isAskedElsewhere == true }
         transcript = state
         promptRefs = [:]
         loosePrompts = [:]
         for request in waiting {
             show(request)
+        }
+        for toolUseId in askedElsewhere {
+            transcript.updateCall(toolUseId) { $0.isAskedElsewhere = true }
         }
         refreshPrompts()
         sync()
@@ -706,6 +727,38 @@ final class SessionModel {
             desktop = presence
         }
         runsOnHost = info.running
+    }
+
+    /// The Mac repeats what still waits right after catching up; what it doesn't was answered at
+    /// the Mac, or went to its dialog, while this app wasn't subscribed.
+    private func confirmDesktopPrompts() {
+        let open = Set(promptRefs.compactMap { requestId, ref in
+            desktopRequests.contains(requestId) && prompt(for: ref)?.answer == nil ? requestId : nil
+        })
+        guard !open.isEmpty else { return }
+        unconfirmed.formUnion(open)
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            for requestId in open where unconfirmed.contains(requestId) {
+                unconfirmed.remove(requestId)
+                if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
+                    setAnswer(.resolvedOnMac, for: ref)
+                }
+            }
+        }
+    }
+
+    /// Marks Claude's questions that no request came here for, a moment after they were asked or
+    /// after catching up, when the Mac has repeated what waits: the chat shows them in place, with
+    /// where to answer them.
+    private func lookForQuestionsAskedElsewhere() {
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            for toolUseId in transcript.openQuestions where requestsAwaitingTool[toolUseId] == nil {
+                guard let call = transcript.call(toolUseId), call.permission == nil, !call.isAskedElsewhere else { continue }
+                transcript.updateCall(toolUseId) { $0.isAskedElsewhere = true }
+            }
+        }
     }
 
     private func expireDesktopPrompts() {

@@ -2,14 +2,18 @@ import AeonCore
 import ServiceManagement
 import SwiftUI
 
-/// Aeon › Settings: the app, the computers it is paired with, its notifications, and the
-/// subscription's limits.
+/// Aeon › Settings: the app, the computers it is paired with, its notifications, where Claude's
+/// decisions go, and the subscription's limits.
 struct MacSettingsView: View {
     var body: some View {
         TabView {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
             Tab("Computers", systemImage: "desktopcomputer") { ComputerSettings() }
             Tab("Notifications", systemImage: "bell") { NotificationSettings() }
+            Tab("Where to Answer", systemImage: "questionmark.bubble") {
+                Form { DecisionRouteSection() }
+                    .formStyle(.grouped)
+            }
             Tab("Limits", systemImage: "gauge.with.dots.needle.33percent") {
                 NavigationStack { LimitsScreen() }
             }

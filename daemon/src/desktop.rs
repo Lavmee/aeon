@@ -18,11 +18,13 @@
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
 //! session counts as open while a poll of its mod is held or came within a few
-//! seconds. A permission is held for a phone while one is watching that session (has
-//! it open), for at most three minutes, and while nobody uses the Mac and a phone takes
-//! push notifications (`push.rs`), for as long as the mod waits or until the Mac is used
-//! again; otherwise, and when the last phone leaves, the answer is `ask`, and the session
-//! shows its own dialog.
+//! seconds. Where a permission goes is the route a phone picked (`DecisionRoute`). By default it
+//! is held for a phone while one is watching that session (has it open), or left it less than
+//! half a minute ago, for at most three minutes; with `phone`, also while none watches, if a phone
+//! takes push notifications (`push.rs`); with `mac`, never. While nobody uses the Mac and a phone
+//! takes pushes, it is held for as long as the mod waits or until the Mac is used again, unless
+//! the route is `mac`. Otherwise, and once no phone can answer it, the answer is `ask`, and the
+//! session shows its own dialog.
 //!
 //! A session's context, as its mod last measured it, is kept while the daemon runs, after the
 //! session closes too: the window it tells is what a phone can't read from the transcript.
@@ -34,7 +36,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aeon_proto::{ContextParts, DesktopDecision, DesktopPresence, DesktopSettings};
+use aeon_proto::{ContextParts, DecisionRoute, DesktopDecision, DesktopPresence, DesktopSettings};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -60,6 +62,10 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
 const PERMISSION_WAIT: Duration = Duration::from_secs(180);
 /// While nobody uses the Mac, the longest it waits for a phone, if the mod waits that long.
 const AWAY_WAIT: Duration = Duration::from_secs(60 * 60);
+/// How long a session's decisions still go to phones after the last one left it without saying
+/// so: an app that went to the background for a moment, or a connection that dropped, comes back
+/// to what it was asked rather than finding it gone to the Mac.
+const LINGER: Duration = Duration::from_secs(30);
 /// Largest request body the mod may send (a permission's tool input).
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
@@ -78,6 +84,12 @@ struct State {
     pending: HashMap<String, Pending>,
     /// Phones with the session open, by session.
     watchers: HashMap<String, usize>,
+    /// When the last phone with the session open lost it, for those that may come back.
+    left: HashMap<String, Instant>,
+    /// Where decisions go, as a phone picked.
+    route: DecisionRoute,
+    /// A phone takes push notifications: one with the session closed hears of a decision.
+    pushes: bool,
     /// How full each session's context was when its mod last measured it.
     contexts: HashMap<String, ContextUsage>,
     /// Nobody uses the Mac and a phone takes pushes: every session's decisions go to phones.
@@ -86,9 +98,29 @@ struct State {
 }
 
 impl State {
-    /// Decisions of the session go to a phone: one has it open, or the Mac is left alone.
+    /// Decisions of the session go to a phone: by the route, and whether one has it open, takes
+    /// pushes, or the Mac is left alone.
     fn reachable(&self, session: &str) -> bool {
-        self.away || self.watchers.get(session).copied().unwrap_or(0) > 0
+        match self.route {
+            DecisionRoute::WhileOpen => self.away || self.open(session),
+            DecisionRoute::Phone => self.away || self.pushes || self.open(session),
+            DecisionRoute::Mac => false,
+        }
+    }
+
+    /// A phone has the session open, or had it a moment ago and may be back.
+    fn open(&self, session: &str) -> bool {
+        self.watchers.get(session).copied().unwrap_or(0) > 0
+            || self.left.get(session).is_some_and(|at| at.elapsed() < LINGER)
+    }
+
+    /// The sessions whose held decisions no phone can answer any more.
+    fn unreachable(&self) -> Vec<String> {
+        let mut sessions: Vec<String> =
+            self.pending.values().map(|p| p.session.clone()).filter(|s| !self.reachable(s)).collect();
+        sessions.sort();
+        sessions.dedup();
+        sessions
     }
 
     fn is_busy(&self, session: &str) -> bool {
@@ -256,6 +288,13 @@ impl Default for Desktop {
 }
 
 impl Desktop {
+    /// The bridge, with decisions going where a phone last picked.
+    pub fn new(route: DecisionRoute) -> Self {
+        let desktop = Self::default();
+        desktop.state.lock().unwrap().route = route;
+        desktop
+    }
+
     pub fn events(&self) -> broadcast::Receiver<Arc<DesktopEvent>> {
         self.events.subscribe()
     }
@@ -381,8 +420,47 @@ impl Desktop {
         self.state.lock().unwrap().watchers.get(session).copied().unwrap_or(0) > 0
     }
 
+    /// Where decisions go now.
+    pub fn route(&self) -> DecisionRoute {
+        self.state.lock().unwrap().route
+    }
+
+    /// Sends decisions where a phone picked; those held that no phone can answer now go to the
+    /// Mac's dialogs.
+    pub fn set_route(&self, route: DecisionRoute) {
+        let unreachable = {
+            let mut state = self.state.lock().unwrap();
+            if state.route == route {
+                return;
+            }
+            state.route = route;
+            state.unreachable()
+        };
+        tracing::info!(?route, "decisions route set");
+        for session in unreachable {
+            self.release_pending(&session);
+        }
+        self.wake.notify_waiters();
+    }
+
+    /// A phone takes push notifications, or none does any more.
+    pub fn set_pushes(&self, pushes: bool) {
+        let unreachable = {
+            let mut state = self.state.lock().unwrap();
+            if state.pushes == pushes {
+                return;
+            }
+            state.pushes = pushes;
+            state.unreachable()
+        };
+        for session in unreachable {
+            self.release_pending(&session);
+        }
+        self.wake.notify_waiters();
+    }
+
     /// Nobody uses the Mac and a phone takes pushes, or no longer. Back at the Mac, decisions no
-    /// phone has open go to its dialogs.
+    /// phone has open go to its dialogs, whatever the route: the person is there.
     pub fn set_away(&self, away: bool) {
         let unwatched: Vec<String> = {
             let mut state = self.state.lock().unwrap();
@@ -393,7 +471,7 @@ impl Desktop {
             let mut sessions: Vec<String> = state.pending.values().map(|p| p.session.clone()).collect();
             sessions.sort();
             sessions.dedup();
-            sessions.into_iter().filter(|s| state.watchers.get(s).copied().unwrap_or(0) == 0).collect()
+            sessions.into_iter().filter(|s| !state.open(s)).collect()
         };
         tracing::info!(
             away,
@@ -413,6 +491,7 @@ impl Desktop {
     pub fn watch(self: &Arc<Self>, session: &str) -> WatchGuard {
         let first = {
             let mut state = self.state.lock().unwrap();
+            state.left.remove(session);
             let count = state.watchers.entry(session.to_string()).or_default();
             *count += 1;
             *count == 1
@@ -420,11 +499,25 @@ impl Desktop {
         if first {
             self.wake.notify_waiters();
         }
-        WatchGuard { desktop: self.clone(), session: session.to_string() }
+        WatchGuard { desktop: self.clone(), session: session.to_string(), on_purpose: false }
     }
 
-    /// Drops sessions whose mod stopped polling.
+    /// Drops sessions whose mod stopped polling, and gives up on phones that left a session and
+    /// didn't come back.
     pub fn sweep(&self) {
+        let lapsed = {
+            let mut state = self.state.lock().unwrap();
+            let before = state.left.len();
+            state.left.retain(|_, at| at.elapsed() < LINGER);
+            (state.left.len() < before).then(|| state.unreachable())
+        };
+        if let Some(unreachable) = lapsed {
+            for session in unreachable {
+                self.release_pending(&session);
+            }
+            // The mods hear that their decisions are theirs again.
+            self.wake.notify_waiters();
+        }
         let gone: Vec<String> = {
             let mut state = self.state.lock().unwrap();
             let gone: Vec<String> = state
@@ -676,23 +769,38 @@ impl Presence {
 pub struct WatchGuard {
     desktop: Arc<Desktop>,
     session: String,
+    /// The phone stopped watching rather than lost the session: it won't be back for what waits.
+    on_purpose: bool,
+}
+
+impl WatchGuard {
+    /// Stops watching on purpose (a window no longer in front): if it was the last phone, the
+    /// session's decisions go to the Mac at once, without waiting for it to come back.
+    pub fn stop(mut self) {
+        self.on_purpose = true;
+    }
 }
 
 impl Drop for WatchGuard {
     fn drop(&mut self) {
-        let last = {
+        let (last, reachable) = {
             let mut state = self.desktop.state.lock().unwrap();
             let count = state.watchers.entry(self.session.clone()).or_default();
             *count = count.saturating_sub(1);
             let last = *count == 0;
             if last {
                 state.watchers.remove(&self.session);
+                if !self.on_purpose {
+                    state.left.insert(self.session.clone(), Instant::now());
+                }
             }
-            last
+            (last, state.reachable(&self.session))
         };
         if last {
             // Nobody left to answer on a phone: the Mac asks.
-            self.desktop.release_pending(&self.session);
+            if !reachable {
+                self.desktop.release_pending(&self.session);
+            }
             self.desktop.wake.notify_waiters();
         }
     }
@@ -1219,7 +1327,7 @@ mod tests {
         assert_eq!(answer["updated_input"]["answers"]["Q"], "A");
         assert_eq!(answer["updated_permissions"][0]["mode"], "acceptEdits");
 
-        // The last phone leaving hands a waiting permission back to the Mac.
+        // The last phone turning away hands a waiting permission back to the Mac at once.
         let waiting = tokio::spawn({
             let desktop = desktop.clone();
             async move { permission(&desktop, body()).await }
@@ -1227,7 +1335,79 @@ mod tests {
         while desktop.pending("s").is_empty() {
             tokio::task::yield_now().await;
         }
+        watch.stop();
+        let answer = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("handed back at once").unwrap();
+        assert_eq!(answer["decision"], "ask");
+    }
+
+    #[tokio::test]
+    async fn a_phone_that_lost_the_session_finds_its_decision_on_coming_back() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let watch = desktop.watch("s");
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move {
+                let body = PermissionBody {
+                    session: "s".into(),
+                    tool_name: "AskUserQuestion".into(),
+                    input: json!({"questions": []}),
+                    tool_use_id: None,
+                    wait_ms: None,
+                };
+                permission(&desktop, body).await
+            }
+        });
+        while desktop.pending("s").is_empty() {
+            tokio::task::yield_now().await;
+        }
+
+        // The app went to the background and its connection with it: the phone comes back.
         drop(watch);
+        desktop.sweep();
+        assert_eq!(poll(&desktop, "s", true).await["watched"], true, "the mod still asks the phone");
+        let back = desktop.watch("s");
+        assert_eq!(desktop.pending("s").len(), 1, "still there for the phone");
+
+        // Gone longer than it may be: the Mac asks.
+        drop(back);
+        desktop.state.lock().unwrap().left.insert("s".into(), Instant::now().checked_sub(LINGER).unwrap());
+        desktop.sweep();
+        assert_eq!(waiting.await.unwrap()["decision"], "ask");
+        assert_eq!(poll(&desktop, "s", true).await["watched"], false);
+    }
+
+    #[tokio::test]
+    async fn the_route_picks_who_answers() {
+        let desktop = Arc::new(Desktop::new(DecisionRoute::Mac));
+        poll(&desktop, "s", true).await;
+        let body = || PermissionBody {
+            session: "s".into(),
+            tool_name: "Bash".into(),
+            input: json!({"command": "ls"}),
+            tool_use_id: None,
+            wait_ms: None,
+        };
+        let watch = desktop.watch("s");
+        // The Mac's: not even a phone with the session open is asked.
+        assert_eq!(permission(&desktop, body()).await["decision"], "ask");
+        watch.stop();
+
+        // Phones first: with none watching, held once a phone takes pushes, and the mod hears so.
+        desktop.set_route(DecisionRoute::Phone);
+        assert_eq!(permission(&desktop, body()).await["decision"], "ask", "no phone to hear of it");
+        desktop.set_pushes(true);
+        assert_eq!(poll(&desktop, "s", true).await["watched"], true);
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { permission(&desktop, body()).await }
+        });
+        while desktop.pending("s").is_empty() {
+            tokio::task::yield_now().await;
+        }
+
+        // Back to the Mac: what waits goes to its dialog.
+        desktop.set_route(DecisionRoute::Mac);
         assert_eq!(waiting.await.unwrap()["decision"], "ask");
     }
 

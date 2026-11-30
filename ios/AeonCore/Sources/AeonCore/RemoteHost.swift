@@ -337,6 +337,17 @@ public final class RemoteHost: Sendable {
         try await expectDone(.testPush)
     }
 
+    /// Where decisions of the sessions open on the Mac go, after setting it to `set` for every
+    /// phone; throws `RemoteError.outdated` from a Mac too old to say.
+    public func decisionRoute(set: DecisionRoute? = nil) async throws -> DecisionRoute {
+        switch try await ask(.decisionRoute(set: set)) {
+        case .decisionRoute(let route): return route
+        case .error(let message): throw RemoteError(message)
+        case nil: throw RemoteError.outdated
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
     private func expectDone(_ request: Request) async throws {
         let stream = try await open(request)
         defer { stream.cancel() }

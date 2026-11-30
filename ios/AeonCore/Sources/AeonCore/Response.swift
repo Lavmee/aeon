@@ -55,6 +55,8 @@ public enum Response: Decodable, Sendable {
     case commands([SlashCommand])
     /// The models of a `list_models`, in Claude Code's order: its default first.
     case models([ModelOption])
+    /// Where decisions of the sessions open on the Mac go now (`decision_route`).
+    case decisionRoute(DecisionRoute)
     /// The picture of an `image` request: its type and bytes.
     case image(mediaType: String, data: Data)
     case claudeInventory(ClaudeInventory)
@@ -66,7 +68,7 @@ public enum Response: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
-        case tokens, window, parts, error, system, tools, data
+        case tokens, window, parts, error, system, tools, data, route
         case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages
         case mediaType = "media_type"
         case requestId = "request_id"
@@ -171,6 +173,8 @@ public enum Response: Decodable, Sendable {
             self = .commands(try c.decode([SlashCommand].self, forKey: .commands))
         case "models":
             self = .models(try c.decode([ModelOption].self, forKey: .models))
+        case "decision_route":
+            self = .decisionRoute(try c.decode(DecisionRoute.self, forKey: .route))
         case "image":
             self = .image(mediaType: try c.decode(String.self, forKey: .mediaType), data: try c.decode(Data.self, forKey: .data))
         case "claude_inventory":

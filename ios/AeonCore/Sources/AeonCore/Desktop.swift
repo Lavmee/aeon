@@ -186,6 +186,19 @@ public struct ContextParts: Codable, Sendable, Hashable {
     }
 }
 
+/// Where Claude's decisions in the sessions open on the Mac go: its permissions, questions and
+/// plans. The Mac keeps one for every phone. Mirrors `DecisionRoute` in `proto/src/lib.rs`.
+public enum DecisionRoute: String, Codable, Sendable, CaseIterable {
+    /// To a phone while it has the session open, and for half a minute after it leaves; otherwise
+    /// to the Mac's own dialog.
+    case whileOpen = "while_open"
+    /// To the phones first, with a push when none has the session open; to the Mac's dialog after
+    /// three minutes without an answer.
+    case phone
+    /// To the Mac's own dialog alone.
+    case mac
+}
+
 public enum DesktopDecision: String, Encodable, Sendable {
     case allow
     case deny

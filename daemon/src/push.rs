@@ -1,9 +1,10 @@
 //! Push notifications to paired phones, through Apple's push service (APNs). They tell of a
 //! session that waits for a decision (a permission, Claude's question, a plan) while nobody uses
-//! the Mac: then the daemon holds the decision for a phone, as it does while a phone has the
-//! session open, and the push brings the phone to it. A phone that asks for them also hears when
-//! Claude finishes a turn nobody sees: in a session open on the Mac while nobody uses it, or in
-//! one this daemon runs for a phone, which the Mac doesn't show at all.
+//! the Mac, or whenever no phone has the session open if a phone picked them first
+//! (`DecisionRoute::Phone`): then the daemon holds the decision for a phone, as it does while a
+//! phone has the session open, and the push brings the phone to it. A phone that asks for them
+//! also hears when Claude finishes a turn nobody sees: in a session open on the Mac while nobody
+//! uses it, or in one this daemon runs for a phone, which the Mac doesn't show at all.
 //!
 //! A push goes one of two ways, as the phone said (`Request::SetPush`):
 //! - Straight to APNs, for an app the developer built for themselves: signed with their own key,
@@ -280,8 +281,9 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
             loop {
                 tick.tick().await;
                 let idle = tokio::task::spawn_blocking(idle_time).await.ok().flatten();
-                let away = idle.is_some_and(|idle| idle >= IDLE_AFTER) && pusher.ready(&daemon);
-                daemon.desktop.set_away(away);
+                let ready = pusher.ready(&daemon);
+                daemon.desktop.set_pushes(ready);
+                daemon.desktop.set_away(idle.is_some_and(|idle| idle >= IDLE_AFTER) && ready);
             }
         }
     };

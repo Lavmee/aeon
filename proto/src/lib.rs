@@ -19,6 +19,8 @@
 //! on the Mac that waits for a decision while nobody uses the Mac. An app the developer built
 //! for themselves gives its device token, and the Mac signs pushes with the developer's key; an
 //! app from the App Store gives a push relay's handle instead (`PushRelay`, see [`push`]).
+//! `DecisionRoute` says, and changes, whether those decisions go to a phone or to the Mac's own
+//! dialog.
 //!
 //! Transcript lines reach a phone without their pictures' bytes; `Image` gives one picture
 //! when the phone shows it: of a line, by its place there, or a file a phone sent.
@@ -179,6 +181,12 @@ pub enum Request {
     /// Sends this phone a push to show that they reach it. Answered with `Done`, or `Error` with
     /// why not: no key on the Mac, no token from this phone, APNs refused.
     TestPush,
+    /// Where the decisions of the sessions open on the Mac go, after setting it to `set` for every
+    /// phone. Answered with `DecisionRoute`.
+    DecisionRoute {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set: Option<DecisionRoute>,
+    },
     /// One picture with its bytes. Answered with `Image`, or `Error` when there is none there.
     Image { source: ImageSource },
     /// Takes back a message that waits for the session's turn to end (`DesktopAction::Message`,
@@ -307,6 +315,24 @@ pub enum ImageSource {
     Line { session_id: String, line: u64, index: u32 },
     /// A file a phone sent (`Uploaded`), while the Mac keeps it.
     Upload { path: String },
+}
+
+/// Where Claude's decisions in the sessions open on the Mac go: its permissions, its questions
+/// and its plans to approve. The daemon keeps one for all phones. In every route but `Mac`, while
+/// nobody uses the Mac and a phone takes pushes, they wait for a phone as long as the session
+/// does.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionRoute {
+    /// To a phone while it has the session open, and for half a minute after it leaves (its app
+    /// went to the background, the connection dropped); otherwise to the Mac's own dialog.
+    #[default]
+    WhileOpen,
+    /// To the phones first, with a push when none has the session open; to the Mac's dialog after
+    /// three minutes without an answer.
+    Phone,
+    /// To the Mac's own dialog alone: a phone shows them, to be answered there.
+    Mac,
 }
 
 /// A phone's address at Apple's push service (APNs), as its app registered it: its own token,
@@ -619,6 +645,10 @@ pub enum Response {
     /// The models of `Request::ListModels`, in Claude Code's order: its default first.
     Models {
         models: Vec<ModelOption>,
+    },
+    /// Where the decisions of the sessions open on the Mac go now (`Request::DecisionRoute`).
+    DecisionRoute {
+        route: DecisionRoute,
     },
     /// The picture of `Request::Image`: its type (`image/png`) and its bytes, base64.
     Image {
@@ -1185,6 +1215,23 @@ mod tests {
                 {"name": "review", "description": "Review a PR", "argument_hint": "<pr>"},
             ]})
         );
+    }
+
+    #[test]
+    fn decision_route_json_shape() {
+        // The phone says the routes by these names: a change here is a change in AeonCore too.
+        let read: Request = serde_json::from_str(r#"{"type":"decision_route"}"#).unwrap();
+        assert!(matches!(read, Request::DecisionRoute { set: None }));
+        let set: Request = serde_json::from_str(r#"{"type":"decision_route","set":"phone"}"#).unwrap();
+        assert!(matches!(set, Request::DecisionRoute { set: Some(DecisionRoute::Phone) }));
+        for (route, name) in
+            [(DecisionRoute::WhileOpen, "while_open"), (DecisionRoute::Phone, "phone"), (DecisionRoute::Mac, "mac")]
+        {
+            assert_eq!(
+                serde_json::to_value(Response::DecisionRoute { route }).unwrap(),
+                serde_json::json!({"type": "decision_route", "route": name})
+            );
+        }
     }
 
     #[test]

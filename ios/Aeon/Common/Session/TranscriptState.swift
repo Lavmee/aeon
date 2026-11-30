@@ -41,6 +41,8 @@ struct TranscriptState: Sendable {
     private var replyStarts: [Bool] = []
     /// The tool call Claude is in the middle of, for the status line.
     private(set) var currentToolId: String?
+    /// Claude's questions with no answer in the transcript yet, by tool use id.
+    private(set) var openQuestions: [String] = []
     /// Agents whose calls have no result yet: Claude waits for them together.
     private var runningAgents: Set<String> = []
     /// The plan Claude last wrote with TodoWrite, or its task list in the desktop app.
@@ -231,6 +233,9 @@ struct TranscriptState: Sendable {
                 if name == "TodoWrite" {
                     plan = Self.plan(of: input)
                 }
+                if name == "AskUserQuestion" {
+                    openQuestions.append(toolUseId)
+                }
                 // A plan to approve and questions to answer stand in the chat on their own.
                 let alone = StepGroup.standsAlone(name)
                 if !alone, let open = openGroupIndex, open == messages.count - 1,
@@ -252,6 +257,7 @@ struct TranscriptState: Sendable {
                 }
                 replyStarted = false
                 runningAgents.remove(toolUseId)
+                openQuestions.removeAll { $0 == toolUseId }
                 if let task = background.firstIndex(where: { $0.id == toolUseId }) {
                     // One left in the background answers at once that it started; it ends later.
                     if Self.startedInBackground(output) {
