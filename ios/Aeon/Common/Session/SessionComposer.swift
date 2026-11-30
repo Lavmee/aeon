@@ -12,18 +12,14 @@ struct SessionComposer: View {
     var body: some View {
         VStack(spacing: 6) {
             if let request = model.pendingPrompt {
-                PromptStack(waiting: model.openPrompts.count) {
-                    switch request.toolName {
-                    case "AskUserQuestion":
-                        QuestionCard(request: request)
-                    case "ExitPlanMode":
-                        PlanDecisionCard(request: request)
-                    default:
-                        DecisionCard(request: request, cwd: model.cwd, counter: model.promptCounter)
-                    }
-                }
-                .id(request.requestId)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                #if os(macOS)
+                MacPromptStack(model: model, request: request) { card(for: request) }
+                    .transition(DecisionMotion(model: model, follows: false))
+                #else
+                PromptStack(waiting: model.openPrompts.count) { card(for: request) }
+                    .id(request.requestId)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                #endif
             } else {
                 if model.isOffline {
                     OfflineBanner(model: model)
@@ -58,6 +54,18 @@ struct SessionComposer: View {
         }
         .animation(.smooth(duration: 0.35), value: model.pendingPrompt?.requestId)
         .composerBackdrop()
+    }
+
+    @ViewBuilder
+    private func card(for request: PermissionRequest) -> some View {
+        switch request.toolName {
+        case "AskUserQuestion":
+            QuestionCard(request: request)
+        case "ExitPlanMode":
+            PlanDecisionCard(request: request)
+        default:
+            DecisionCard(request: request, cwd: model.cwd, counter: model.promptCounter)
+        }
     }
 
     private var models: [ModelOption] {
@@ -126,6 +134,68 @@ private struct PromptStack<Card: View>: View {
         .animation(.smooth(duration: 0.35), value: waiting)
     }
 }
+
+#if os(macOS)
+/// Claude's questions on the Mac, as the design stacks them: the ones waiting behind as cards
+/// peeking over the top, a step smaller and fainter each. The card answered leaves (see
+/// `DecisionMotion`) and the next comes forward out of the stack to its full size.
+private struct MacPromptStack<Card: View>: View {
+    let model: SessionModel
+    let request: PermissionRequest
+    @ViewBuilder let card: Card
+
+    /// How far each card behind shows over the one before it.
+    private var peek: CGFloat { 9 }
+
+    var body: some View {
+        let behind = min(model.openPrompts.count - 1, 2)
+        card
+            .id(request.requestId)
+            .transition(DecisionMotion(model: model, follows: true))
+            .background(alignment: .top) {
+                ZStack(alignment: .top) {
+                    ForEach([2, 1], id: \.self) { depth in
+                        if depth <= behind {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .fill(.surface)
+                                .scaleEffect(1 - 0.035 * CGFloat(depth), anchor: .top)
+                                .offset(y: -peek * CGFloat(depth))
+                                .opacity(depth == 1 ? 0.75 : 0.45)
+                                .transition(.opacity)
+                        }
+                    }
+                }
+            }
+            .padding(.top, peek * CGFloat(max(behind, 0)))
+            .accessibilityElement(children: .contain)
+            .accessibilityHint(behind > 0 ? String(localized: "\(model.openPrompts.count - 1) more requests after this one") : "")
+            .padding(.horizontal, ComposerMetrics.inset)
+            .padding(.bottom, 8)
+            .animation(.smooth(duration: 0.35), value: behind)
+    }
+}
+
+/// How a card with Claude's question comes and goes on the Mac, as the design has it: the first
+/// rises 4 pt into place over the field, the next comes forward out of the stack; an answered one
+/// drops away, a denied one goes to the left.
+struct DecisionMotion: Transition {
+    let model: SessionModel
+    /// The card comes out of the stack, after one answered: from where it peeked.
+    let follows: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let leaving = phase == .didDisappear
+        // The answer is known only as the card goes: read now, not when it was drawn.
+        let denied = leaving && model.deniedLast
+        let scale: CGFloat = phase.isIdentity ? 1 : leaving ? 0.97 : follows ? 0.965 : 1
+        let y: CGFloat = phase.isIdentity || denied ? 0 : leaving ? 26 : follows ? -9 : 4
+        content
+            .scaleEffect(scale, anchor: .top)
+            .offset(x: denied ? -30 : 0, y: y)
+            .opacity(phase.isIdentity ? 1 : !leaving && follows ? 0.75 : 0)
+    }
+}
+#endif
 
 /// Over the field while the Mac is away: what is wrong, what to check, and a try again now.
 private struct OfflineBanner: View {

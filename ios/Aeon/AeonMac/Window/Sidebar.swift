@@ -12,11 +12,7 @@ struct Sidebar: View {
 
     var body: some View {
         // Worked out once per drawing, not per row.
-        let attention = Dictionary(app.sessions.map { ($0.id, app.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
-        let waiting = app.sessions.filter { attention[$0.id] == .waiting }
-        let running = app.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
-        let pinned = app.sessions.filter { $0.isPinned && attention[$0.id] != .waiting }
-            .sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+        let sections = SidebarSections(app)
         List(selection: $pane) {
             Section {
                 HostMenu()
@@ -29,28 +25,24 @@ struct Sidebar: View {
                     }
                 }
             }
-            if !waiting.isEmpty {
+            if !sections.waiting.isEmpty {
                 Section("Needs You") {
-                    ForEach(waiting) { row($0, attention: .waiting) }
+                    ForEach(sections.waiting) { row($0, attention: .waiting) }
                 }
             }
-            if !running.isEmpty {
+            if !sections.running.isEmpty {
                 Section("In Progress") {
-                    ForEach(running) { row($0, attention: .running) }
+                    ForEach(sections.running) { row($0, attention: .running) }
                 }
             }
-            if !pinned.isEmpty {
+            if !sections.pinned.isEmpty {
                 Section("Pinned") {
-                    ForEach(pinned) { row($0, attention: attention[$0.id] ?? .none) }
+                    ForEach(sections.pinned) { row($0, attention: sections.attention[$0.id] ?? .none) }
                 }
             }
-            ForEach(app.groups) { group in
-                // A session that needs you, works or is pinned is in its section above, not twice.
-                let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
-                if !resting.isEmpty {
-                    Section(group.name) {
-                        ForEach(resting) { row($0, attention: .none) }
-                    }
+            ForEach(sections.folders) { folder in
+                Section(folder.name) {
+                    ForEach(folder.sessions) { row($0, attention: .none) }
                 }
             }
             if app.hasMoreSessions {
@@ -97,6 +89,38 @@ struct Sidebar: View {
                     Button("Copy Folder Path") { Pasteboard.copy(cwd) }
                 }
             }
+    }
+}
+
+/// The sidebar's sections, in the order it shows them: the sessions that need you, those that
+/// work, the pinned ones, then each folder's other sessions. ⌥⌘↑ and ⌥⌘↓ go through them in the
+/// same order.
+@MainActor
+struct SidebarSections {
+    let attention: [String: SessionAttention]
+    let waiting: [SessionInfo]
+    let running: [SessionInfo]
+    let pinned: [SessionInfo]
+    /// Each folder with only its sessions not in the sections above.
+    let folders: [ProjectGroup]
+
+    init(_ app: AppModel) {
+        let attention = Dictionary(app.sessions.map { ($0.id, app.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        self.attention = attention
+        waiting = app.sessions.filter { attention[$0.id] == .waiting }
+        running = app.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
+        pinned = app.sessions.filter { $0.isPinned && attention[$0.id] != .waiting }
+            .sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+        // A session that needs you, works or is pinned is in its section above, not twice.
+        folders = app.groups.compactMap { group in
+            let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
+            return resting.isEmpty ? nil : ProjectGroup(id: group.id, name: group.name, sessions: resting)
+        }
+    }
+
+    /// Every session, top to bottom.
+    var order: [SessionInfo] {
+        waiting + running + pinned + folders.flatMap(\.sessions)
     }
 }
 

@@ -28,7 +28,9 @@ struct RunSettingsCard: View {
     let onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var isShown = false
+    @FocusState private var isFocused: Bool
     @State private var page = Page.main
     @State private var showsOthers = false
     @State private var resets = 0
@@ -67,7 +69,20 @@ struct RunSettingsCard: View {
             }
         }
         .ignoresSafeArea()
+        #if os(macOS)
+        // ← → move the slider on the Mac, toward its start and its end; esc closes the card.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onKeyPress(.leftArrow) { stepEffort(layoutDirection == .rightToLeft ? 1 : -1) }
+        .onKeyPress(.rightArrow) { stepEffort(layoutDirection == .rightToLeft ? -1 : 1) }
+        .onKeyPress(.escape) {
+            close()
+            return .handled
+        }
+        #endif
         .onAppear {
+            isFocused = true
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.3)) { isShown = true }
         }
     }
@@ -117,6 +132,26 @@ struct RunSettingsCard: View {
     /// A model without effort thinks or not by a switch the Mac's session doesn't take from here.
     private var hasSlider: Bool { !levels.isEmpty || !isMacSession }
 
+    /// The slider's stops: the model's levels, or thinking off and on.
+    private var effortStops: Int { levels.isEmpty ? 2 : levels.count }
+    private var effortIndex: Int { level.flatMap { levels.firstIndex(of: $0) } ?? (choice.thinking ? 1 : 0) }
+
+    private func pickEffort(_ index: Int) {
+        if levels.isEmpty {
+            update { $0.thinking = index == 1 }
+        } else {
+            update { $0 = $0.setting(level: levels[index], in: models) }
+        }
+    }
+
+    /// One stop along the slider, from a key; past either end, nothing.
+    private func stepEffort(_ delta: Int) -> KeyPress.Result {
+        guard page == .main, hasSlider else { return .ignored }
+        let next = effortIndex + delta
+        if (0..<effortStops).contains(next) { pickEffort(next) }
+        return .handled
+    }
+
     /// Nothing differs from what the reset button goes back to.
     private var isBaseline: Bool {
         choice.model == baseline.model && level == baseline.level(in: models) && isFast == baseline.isFast(in: models)
@@ -143,18 +178,13 @@ struct RunSettingsCard: View {
             }
             if hasSlider {
                 EffortSlider(
-                    count: levels.isEmpty ? 2 : levels.count,
-                    index: level.flatMap { levels.firstIndex(of: $0) } ?? (choice.thinking ? 1 : 0),
+                    count: effortStops,
+                    index: effortIndex,
                     isMax: level == "max",
                     label: levels.isEmpty ? String(localized: "Thinking") : String(localized: "Effort"),
-                    value: title
-                ) { index in
-                    if levels.isEmpty {
-                        update { $0.thinking = index == 1 }
-                    } else {
-                        update { $0 = $0.setting(level: levels[index], in: models) }
-                    }
-                }
+                    value: title,
+                    onPick: pickEffort
+                )
                 .padding(.top, 14)
             }
         }

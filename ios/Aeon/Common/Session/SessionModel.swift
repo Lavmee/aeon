@@ -259,6 +259,16 @@ final class SessionModel {
         return total > 1 && !openPrompts.isEmpty ? (answeredInRow + 1, total) : nil
     }
 
+    /// The requests that only ask to run something: Claude's questions and plans need answers of
+    /// their own and are left out of "Allow All".
+    var plainPrompts: [PermissionRequest] {
+        openPrompts.filter { $0.toolName != "AskUserQuestion" && $0.toolName != "ExitPlanMode" }
+    }
+
+    /// The last request answered here was denied: its card leaves to the side, an allowed one
+    /// drops away. Read as the card goes, not drawn from.
+    @ObservationIgnored private(set) var deniedLast = false
+
     /// The Mac is out of reach: the chat shows what was kept, and what is written waits for it.
     var isOffline: Bool { streamError != nil && isLoaded }
 
@@ -1345,6 +1355,7 @@ final class SessionModel {
     func answer(_ request: PermissionRequest, allow: Bool, note: String? = nil, input: JSONValue? = nil,
                 mode: PermissionMode? = nil) {
         guard let ref = promptRefs[request.requestId] else { return }
+        deniedLast = !allow
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let message = switch request.toolName {
         case "ExitPlanMode": trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
@@ -1427,9 +1438,17 @@ final class SessionModel {
         }
     }
 
+    /// Allows every plain request that waits, as Claude asked them.
+    func allowAll() {
+        for request in plainPrompts {
+            answer(request, allow: true)
+        }
+    }
+
     /// Leaves a request from the Mac's Claude to the person at the Mac: it shows its own dialog there.
     func passToMac(_ request: PermissionRequest) {
         guard let ref = promptRefs[request.requestId], isFromMac(request) else { return }
+        deniedLast = false
         decideOnMac(request, at: ref, decision: .ask, message: nil, shown: .passedToMac)
     }
 

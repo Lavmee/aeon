@@ -40,7 +40,7 @@ struct AeonMacApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 800)
-        .commands { AeonCommands() }
+        .commands { AeonCommands(app: model) }
 
         // A session in a window of its own.
         WindowGroup("Session", for: SessionRoute.self) { $route in

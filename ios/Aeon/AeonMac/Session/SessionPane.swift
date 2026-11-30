@@ -62,7 +62,7 @@ private struct SessionContent: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if model.diffTotal.added + model.diffTotal.removed > 0 {
                         Button {
-                            model.showsChanges = true
+                            withAnimation(.smooth(duration: 0.35)) { model.showsChanges = true }
                         } label: {
                             DiffLabel.text(model.diffTotal)
                                 .font(.system(size: 13, weight: .semibold))
@@ -70,7 +70,9 @@ private struct SessionContent: View {
                         .help("Changes")
                         .accessibilityLabel("Changes: lines added \(model.diffTotal.added), removed \(model.diffTotal.removed)")
                     }
-                    Button("Session Panel", systemImage: "sidebar.right") { showsInspector.toggle() }
+                    Button("Session Panel", systemImage: "sidebar.right") {
+                        withAnimation(.smooth(duration: 0.35)) { showsInspector.toggle() }
+                    }
                 }
             }
             // The panel on the right; the changes slide in in its place.
@@ -82,7 +84,7 @@ private struct SessionContent: View {
                             ChangesView(model: model)
                                 .toolbar {
                                     ToolbarItem(placement: .cancellationAction) {
-                                        Button("Done") { model.showsChanges = false }
+                                        Button("Done") { withAnimation(.smooth(duration: 0.35)) { model.showsChanges = false } }
                                     }
                                 }
                         }
@@ -152,10 +154,10 @@ struct SessionTitleMenu: View {
         Toggle(isOn: Binding(get: { !model.isDetailed }, set: { if $0 { model.setDetailed(false) } })) {
             Text("Compact View")
         }
-                Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
+        Toggle(isOn: Binding(get: { model.isDetailed }, set: { if $0 { model.setDetailed(true) } })) {
             Text("Detailed View")
         }
-                Divider()
+        Divider()
         Toggle("Session Panel", isOn: $showsInspector)
         if model.diffTotal.added + model.diffTotal.removed > 0 {
             Button("Changes") { model.showsChanges = true }
