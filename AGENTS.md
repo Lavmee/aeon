@@ -294,6 +294,26 @@ new ones.
   never to a link opened by its scheme, which any app may claim. The device it pairs is `local` in
   `devices.json`: "this Mac" in the Devices menu, and no dot on the helmet.
 
+## The Mac app
+
+- `ios/Aeon/AeonMac/` is the client on the Mac; the models, the chat's rows, the cards and the
+  composer are the iPhone's (`ios/Aeon/Common/`). Its window (`Window/MainWindow.swift`) is a
+  sidebar of sessions, the session (`Session/SessionPane.swift`: its own transcript column, the
+  shared `SessionComposer`, the session panel or the changes in the inspector) and ⌘K
+  (`Window/SearchPalette.swift`, the daemon's `search`).
+- A window watches its session only while it is in front (`SessionModel.watches`, `subscribe`'s
+  `watch`): otherwise it would take decisions away from Claude's own window on the same Mac.
+- With no window open it lives in the menu bar (`App/MacApp.swift`): it follows the shown Mac's
+  list and its decisions (`watch_sessions` with `decisions`), and `App/Notifier.swift` posts a
+  notification with Allow and Deny for a plain permission while the app isn't in front. What
+  waits in the Mac's run that another device follows shows in the session too
+  (`SessionModel.adopt`) and is answered through `run_input`.
+- "This Mac" pairs through the menu bar Aeon (`Pairing/MacPairingView.swift`, `ThisMac`, the
+  `aeon-host://` handshake in "The menu bar app"); a link `aeon://session?host=…&id=…` opens a
+  session.
+- Without the owner's signing it runs only ad hoc and without its keychain group: it pairs anew at
+  every launch then. It is tried against a daemon of its own (the `check` skill).
+
 ## The daemon on a Linux server
 
 - The daemon also runs on Linux (`scripts/install-linux.sh`, the systemd service `aeond`). It tells
