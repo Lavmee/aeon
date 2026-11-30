@@ -310,7 +310,11 @@ new ones.
   (`SessionModel.adopt`) and is answered through `run_input`.
 - "This Mac" pairs through the menu bar Aeon (`Pairing/MacPairingView.swift`, `ThisMac`, the
   `aeon-host://` handshake in "The menu bar app"); a link `aeon://session?host=…&id=…` opens a
-  session.
+  session. Another computer's QR code comes through the camera (`Pairing/QRCameraSheet.swift`):
+  VisionKit's scanner, which the iPhone uses, is iOS only, so the frames go to Vision.
+- Several requests waiting in a session lie in a stack over the field (`MacPromptStack` in
+  `SessionComposer.swift`); "Allow All" (⌥↩) answers the plain ones, not Claude's questions and
+  plans. In `scripts/fake-claude.py` the message "agents [count]" asks that many at once.
 - Without the owner's signing it runs only ad hoc and without its keychain group: it pairs anew at
   every launch then. It is tried against a daemon of its own (the `check` skill).
 
