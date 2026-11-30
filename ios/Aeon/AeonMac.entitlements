@@ -13,6 +13,9 @@
 	     punches a hole to a Mac behind a NAT. -->
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- The pairing QR code of another Mac or a server, when its link can't be copied over. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
 	<!-- Files attached to a message, through the open panel. -->
 	<key>com.apple.security.files.user-selected.read-only</key>
 	<true/>

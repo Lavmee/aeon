@@ -3,7 +3,8 @@ import AppKit
 import SwiftUI
 
 /// Connecting a computer: this Mac, through Aeon in its menu bar, with no code; another Mac or a
-/// server by the link its Aeon menu or `aeond pair` gives. While it connects, and once it has.
+/// server by the link its Aeon menu or `aeond pair` gives, pasted or as its QR code through the
+/// camera. While it connects, and once it has.
 struct MacPairingView: View {
     /// Called with "Open Sessions" once connected: the window that asked closes then.
     var onDone: (() -> Void)?
@@ -12,6 +13,7 @@ struct MacPairingView: View {
     @State private var connecting: String?
     @State private var connected: String?
     @State private var errorMessage: String?
+    @State private var isScanning = false
     /// The hosts before connecting: the new one is the one not among them.
     @State private var before: Set<String> = []
 
@@ -39,6 +41,12 @@ struct MacPairingView: View {
             guard connecting != nil, let new = app.hosts.first(where: { !before.contains($0.id) }) ?? app.hosts.first(where: { ids.contains($0.id) && $0.id == app.currentHostId }) else { return }
             connected = new.name
             connecting = nil
+        }
+        .sheet(isPresented: $isScanning) {
+            QRCameraSheet { code in
+                link = code
+                useLink()
+            }
         }
         .onChange(of: app.pairingError) { _, error in
             guard let error, connecting != nil else { return }
@@ -103,6 +111,14 @@ struct MacPairingView: View {
                                 .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         .padding(.top, 8)
+                        // The other computer's QR code, when its link can't be copied over.
+                        Button {
+                            isScanning = true
+                        } label: {
+                            Label("Scan QR Code…", systemImage: "qrcode.viewfinder")
+                        }
+                        .buttonStyle(.link)
+                        .padding(.top, 4)
                     }
                 }
             }

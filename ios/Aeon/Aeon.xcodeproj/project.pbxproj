@@ -505,6 +505,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera scans the pairing QR code of another Mac or a server.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon connects to your Mac directly when it is on the same network.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -535,6 +536,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Aeon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera scans the pairing QR code of another Mac or a server.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Aeon connects to your Mac directly when it is on the same network.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
