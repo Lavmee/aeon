@@ -530,6 +530,9 @@ scopes in [`.agents/skills/commit`](.agents/skills/commit/SKILL.md). Code, comme
 in English; the interface is in English, with translations into the 17 languages of the privacy
 policy. No real Claude is needed for testing: `scripts/fake-claude.py` stands in.
 
+A bug goes in an issue (the form asks for versions and logs), a vulnerability privately (see
+[SECURITY.md](SECURITY.md)). Everyone here keeps to the [code of conduct](CODE_OF_CONDUCT.md).
+
 Everything builds, the iOS app included: only the official build's chat is closed, and without it
 the app takes the open one (see "The app's chat").
 
