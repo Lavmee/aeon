@@ -78,15 +78,21 @@ uid). Without the daemon every call fails quietly, and the session behaves as wi
 The mod leaves alone the runs the daemon starts itself (`AEON_DAEMON_RUN=1`) and headless
 `claude -p` with no interface.
 
-## The iOS app
+## The iPhone and Mac apps
 
 ```
-mobile/             the Rust core for iOS: iroh and the protocol, exported to Swift through uniffi
+mobile/             the Rust core for iOS and the Mac: iroh and the protocol, exported to Swift through uniffi
 ios/AeonCore/       Swift package: the core's xcframework, protocol types, RemoteHost/RunChannel
-ios/Aeon/           the SwiftUI app (looks and navigates like NewChat)
-ios/AeonChat/       the app's chat: the open one, or ForeskoChatSDK in the official build
+ios/Aeon/           the SwiftUI apps (they look and navigate like NewChat):
+  Aeon/             the iPhone's own code
+  AeonMac/          the Mac's own code
+  Common/           what both compile: the models, the session list, the transcript
+ios/AeonChat/       the iPhone's chat: the open one, or ForeskoChatSDK in the official build
 scripts/build-ios-core.sh — builds the xcframework and the Swift bindings
 ```
+
+The Mac app (the `AeonMac` scheme) is a client like the phone, in the App Store's sandbox: it
+drives Claude Code on this Mac and on others. The daemon stays in the menu bar Aeon.
 
 ```bash
 ./scripts/build-ios-core.sh
@@ -119,6 +125,9 @@ cp ios/Aeon/Signing.local.example.xcconfig ios/Aeon/Signing.local.xcconfig
   the relay needs the APNs key, not every machine.
 - It builds with the open chat of `ios/AeonChat`; the closed `ForeskoChatSDK` is only for the
   official build (see "The app's chat").
+- The Mac app keeps its own entitlements (`AeonMac.entitlements`) whatever your file says: the
+  sandbox and the keychain group its key lives in, which Xcode signs with a development profile
+  of your team.
 
 What the app does:
 

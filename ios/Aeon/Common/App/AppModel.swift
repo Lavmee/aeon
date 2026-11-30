@@ -65,7 +65,9 @@ final class AppModel {
         currentHostId = hosts.contains { $0.id == saved } ? saved : hosts.first?.id
         limits = currentHostId.flatMap(Self.keptLimits(host:))
         Task { await store.prune() }
+        #if os(iOS)
         PushNotifications.shared.attach(self)
+        #endif
     }
 
     /// The Mac whose sessions are shown.
@@ -154,8 +156,10 @@ final class AppModel {
         } else {
             select(hostId: host.id)
         }
+        #if os(iOS)
         // A Mac paired now hears where this phone takes pushes, if it takes them.
         PushNotifications.shared.tell(hostId: host.id)
+        #endif
     }
 
     func receive(_ url: URL) {
@@ -185,7 +189,9 @@ final class AppModel {
     func forget(hostId: String) {
         hosts.removeAll { $0.id == hostId }
         saveHosts()
+        #if os(iOS)
         PushNotifications.shared.forgot(hostId: hostId)
+        #endif
         for key in sessionModels.keys where key.hasPrefix(hostId + "|") {
             sessionModels[key] = nil
         }
@@ -510,6 +516,11 @@ final class AppModel {
         // the run until QUIC gives up on it. The phone may also have changed networks while
         // locked, which iroh can't see from here.
         guard oldPhase == .background, newPhase != .background else { return }
+        await resume()
+    }
+
+    /// Starts the connections over after a sleep: the phone's suspension, the Mac's sleep.
+    func resume() async {
         // What the chats know of Claude is from before: they say so until they catch up.
         for model in sessionModels.values {
             model.connectionDropped()

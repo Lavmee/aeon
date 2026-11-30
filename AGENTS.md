@@ -27,7 +27,7 @@ Procedures are skills in `.agents/skills/` (Claude Code finds them through the `
 | `apns/` | signing and sending to APNs, shared by the daemon and the push relay | Rust |
 | `push-relay/` | `aeon-push`: the push relay for the App Store app | Rust |
 | `ios/AeonCore/` | Swift package: protocol, connection, `RemoteHost`, `RunChannel` | Swift |
-| `ios/Aeon/` | the iOS app (SwiftUI, iOS 26) | Swift |
+| `ios/Aeon/` | the apps (SwiftUI): the iPhone's own code in `Aeon/` (iOS 26), the Mac's in `AeonMac/` (macOS 26), what both compile in `Common/` | Swift |
 | `ios/Aeon/Notifications/` | the notification service extension: opens the push relay's pushes | Swift |
 | `ios/AeonChat/` | the chat: the open one, or the closed ForeskoChatSDK with `AEON_CHAT_SDK=1` | Swift |
 | `mac/` | Aeon, the menu bar app; it runs the daemon | Swift |
@@ -61,9 +61,11 @@ new ones.
   signing, and the bundle id is also the phone's pairings, cache and pushes. The notification
   service extension takes the bundle id `$(AEON_BUNDLE_ID).notifications` and its entitlements in
   its own target's settings; both take the version from the project's settings, as an extension's
-  must be its app's. One's own signing goes in `Signing.local.xcconfig` (gitignored; the sample is
-  `Signing.local.example.xcconfig`). The "Signing settings" step of the iOS workflow checks both,
-  for both targets; the runner doesn't clean its folder between runs, so TestFlight removes
+  must be its app's. The Mac app (`AeonMac`) takes the app's bundle id and team from the xcconfig
+  and its own entitlements (`AeonMac.entitlements`) in its target's settings. One's own signing
+  goes in `Signing.local.xcconfig` (gitignored; the sample is `Signing.local.example.xcconfig`).
+  The "Signing settings" step of the iOS workflow checks both, for every target; the runner doesn't
+  clean its folder between runs, so TestFlight removes
   `Signing.local.xcconfig` before archiving.
 - Don't change what leaves the devices (a new server or SDK, analytics, what the push relay keeps
   or logs, a new permission on the phone) without the privacy policy: `site/privacy/index.html`
@@ -348,5 +350,13 @@ looked for: walking the home folder would ask for access to Documents.
   the ends of the turns it ran (`TurnEnd`), which the transcript doesn't have, by the Mac's number
   of the line each goes before: they stay when the lines are dropped, and the chat built anew puts
   them back after their turn's last records.
-- New `.swift` files join the project by themselves (synchronized groups: the app's `Aeon/`, the
-  extension's `Notifications/`); no need to touch `project.pbxproj`.
+- New `.swift` files join the project by themselves (synchronized groups: the iPhone's `Aeon/`,
+  the Mac's `AeonMac/`, `Common/` in both, the extension's `Notifications/`); no need to touch
+  `project.pbxproj`. A file name is unique within a target: `Common/` and `Aeon/` can't both have
+  one.
+- The Mac app (`AeonMac` target) is a client like the phone, sandboxed, with the same bundle id
+  from `Signing.xcconfig`; its entitlements are its own target's (`AeonMac.entitlements`), and its
+  key is in the data protection keychain (`Keychain.swift`). A view the Mac needs moves from
+  `Aeon/` to `Common/` with `git mv`; what differs by platform stays in `#if os(iOS)`. Both apps
+  share one String Catalog, `Common/Localizable.xcstrings`. The Mac's chat is its own view: the
+  ForeskoChatSDK is iOS only, and `AeonChat` gives the Mac only its types.

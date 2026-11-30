@@ -34,7 +34,8 @@ Only the header is required.
 | `cli` | `cli/` |
 | `mobile` | `mobile/`: the Rust core for iOS |
 | `core` | `ios/AeonCore/` |
-| `ios` | `ios/Aeon/`: the iOS app |
+| `ios` | `ios/Aeon/Aeon/` and `ios/Aeon/Common/`: the iPhone app and what it shares with the Mac's |
+| `macos` | `ios/Aeon/AeonMac/`: the Mac app, the client |
 | `notifications` | `ios/Aeon/Notifications/`: the notification service extension |
 | `chat` | `ios/AeonChat/` |
 | `mac` | `mac/`: the menu bar app |

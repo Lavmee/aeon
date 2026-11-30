@@ -1,7 +1,8 @@
 import Foundation
+import OSLog
 import Security
 
-/// Small generic-password store for this phone's key and the paired Mac.
+/// Small generic-password store for this device's key and the paired Macs.
 enum Keychain {
     enum Item: String {
         case secretKey = "secret-key"
@@ -31,7 +32,12 @@ enum Keychain {
         var query = baseQuery(item)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        // A key that isn't kept makes the device a new one to every Mac at the next launch: say why.
+        if status != errSecSuccess {
+            Logger(subsystem: "tech.annexflow.aeon", category: "keychain")
+                .error("Keeping \(item.rawValue, privacy: .public) failed: \(status)")
+        }
     }
 
     static func set(_ string: String, for item: Item) {
@@ -43,10 +49,16 @@ enum Keychain {
     }
 
     private static func baseQuery(_ item: Item) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: item.rawValue,
         ]
+        #if os(macOS)
+        // The keychain that works as the iPhone's does: without it the Mac's file keychain asks
+        // for access again after every new build, and takes no `kSecAttrAccessible`.
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
     }
 }
