@@ -19,9 +19,12 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     /// The last turn ended in an error and nothing was said since: its kind, as Claude Code names
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     public let lastError: String?
-    /// Pinned in the sidebar of Claude's desktop app on the Mac: its place among the pinned there,
-    /// from 0, as arranged there. Older daemons don't say.
+    /// In the Pinned section of Claude's desktop app on the Mac: its place among the section's rows
+    /// there, from 0. Older daemons don't say.
     public let pinned: Int?
+    /// The session (its id) it is shown under in the Pinned section: it was started from that
+    /// pinned one.
+    public let pinnedUnder: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, project, cwd, title, running, entrypoint, desktop
@@ -32,6 +35,7 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
         case busySinceMs = "busy_since_ms"
         case lastError = "last_error"
         case pinned
+        case pinnedUnder = "pinned_under"
     }
 
     /// Pinned in the sidebar of Claude's desktop app on the Mac.
@@ -56,5 +60,26 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
 
     public var displayTitle: String {
         title ?? lastPrompt ?? folderName
+    }
+}
+
+extension Array where Element == SessionInfo {
+    /// How far each of these sessions, the Pinned section as shown, is indented: one step for each
+    /// session above it that it was started from and that is shown too. One whose parent is
+    /// elsewhere, or not loaded yet, stands at the left as a pin of its own.
+    public func pinnedDepths() -> [String: Int] {
+        let parents = Dictionary(map { ($0.id, $0.pinnedUnder) }, uniquingKeysWith: { first, _ in first })
+        var depths: [String: Int] = [:]
+        for session in self {
+            var depth = 0
+            var parent = session.pinnedUnder
+            // A parent missing from the list ends the walk; the count ends a loop of them.
+            while let id = parent, let next = parents[id], depth < count {
+                depth += 1
+                parent = next
+            }
+            depths[session.id] = depth
+        }
+        return depths
     }
 }

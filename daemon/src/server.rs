@@ -585,9 +585,9 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
                 Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
             }
         }
-        let pinned = sidebar.pinned();
+        let pins = sidebar.pinned();
         for info in &mut out {
-            info.pinned = pinned.get(&info.id).copied();
+            crate::sidebar::mark(info, &pins);
         }
         Ok((out, candidates.peek().is_some()))
     })
@@ -649,9 +649,9 @@ async fn search(
     let (found, mut hits) = tokio::sync::mpsc::channel(16);
     let (index, sidebar) = (daemon.index.clone(), daemon.sidebar.clone());
     let walking = tokio::task::spawn_blocking(move || {
-        let pinned = sidebar.pinned();
+        let pins = sidebar.pinned();
         crate::search::walk(&index, &files, &query, &bounds, &stop, |mut info, messages| {
-            info.pinned = pinned.get(&info.id).copied();
+            crate::sidebar::mark(&mut info, &pins);
             found.blocking_send((info, messages)).is_ok()
         })
     });

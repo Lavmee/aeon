@@ -764,10 +764,14 @@ pub struct SessionInfo {
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    /// Pinned in the sidebar of Claude's desktop app on the Mac: its place among the pinned
-    /// there, from 0, as the person arranged them.
+    /// In the Pinned section of Claude's desktop app on the Mac: its place among the section's
+    /// rows there, from 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<u32>,
+    /// The session (its id) it is shown under in the Pinned section: it was started from that one,
+    /// which is pinned. An app that doesn't know it shows the session as pinned, in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_under: Option<String>,
 }
 
 /// A slash command a phone can run: a message `/name args`.
