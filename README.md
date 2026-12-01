@@ -559,7 +559,9 @@ Unless you say otherwise, whatever you send to the project is under the same ter
 licenses, with no additional terms.
 
 `ForeskoChatSDK`, the official build's chat, is not part of the repository, and these licenses
-don't cover it. Dependencies have their own licenses, mostly MIT and Apache-2.0, and MPL-2.0 for
+don't cover it. The fonts of the landing page in `site/assets/` (Bricolage Grotesque, Instrument
+Serif, JetBrains Mono, cut down to the page's characters) are under the
+[SIL Open Font License 1.1](https://openfontlicense.org). Dependencies have their own licenses, mostly MIT and Apache-2.0, and MPL-2.0 for
 uniffi. The app itself shows the libraries its core is built from and their licenses: Settings ›
 Licenses. `scripts/licenses.py` writes the list; after a change to `Cargo.lock` run it again, or
 the iOS check fails.

@@ -33,7 +33,7 @@ Procedures are skills in `.agents/skills/` (Claude Code finds them through the `
 | `mac/` | Aeon, the menu bar app; it runs the daemon | Swift |
 | `plugin/` | the `aeon` mod for Claude Code: sessions open on the Mac | TypeScript |
 | `scripts/` | building the iOS core and the Mac app, a stand-in for Claude | bash, Python |
-| `site/` | `aeon.annexflow.tech`: the privacy policy for the App Store | HTML |
+| `site/` | `aeon.annexflow.tech`: the landing page and the privacy policy for the App Store | HTML |
 
 Everything is called Aeon: the apps on the iPhone (`tech.annexflow.aeon`) and in the Mac's menu bar
 (`tech.annexflow.aeon.mac`), the daemon `aeond`, the CLI `aeon`, the mod and marketplace `aeon`,
