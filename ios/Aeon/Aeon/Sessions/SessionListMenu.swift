@@ -55,9 +55,11 @@ struct SessionListMenu: View {
                 }
             }
             if !pinned.isEmpty {
+                // As in the desktop's section: a session started from a pinned one, under it.
+                let depths = pinned.pinnedDepths()
                 header(String(localized: "Pinned"))
                 ForEach(pinned) { session in
-                    row(session, attention: attention[session.id] ?? .none, showsFolder: true)
+                    row(session, attention: attention[session.id] ?? .none, showsFolder: true, depth: depths[session.id] ?? 0)
                 }
             }
             ForEach(model.groups) { group in
@@ -208,7 +210,8 @@ struct SessionListMenu: View {
         }
     }
 
-    private func row(_ session: SessionInfo, attention: SessionAttention, showsFolder: Bool = false) -> some View {
+    /// - Parameter depth: how many sessions up the one it was started from is, in the Pinned section.
+    private func row(_ session: SessionInfo, attention: SessionAttention, showsFolder: Bool = false, depth: Int = 0) -> some View {
         Button {
             if let hostId = model.currentHostId {
                 open(.session(SessionRoute(session, hostId: hostId)))
@@ -220,7 +223,7 @@ struct SessionListMenu: View {
                        unsent: model.unsent(for: session), ranWhenLost: model.ranWhenLost(session))
         }
         // 44 points a row, 2 between them: the highlight leaves a point above and below.
-        .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+        .listRowInsets(EdgeInsets(top: 12, leading: 20 + 18 * CGFloat(depth), bottom: 12, trailing: 20))
         .listRowSeparator(.hidden)
         // The others clear: in the iPad's sidebar a row's own white would show on its glass.
         .listRowBackground(Self.highlight.opacity(session.id == current.sessionId ? 1 : 0))

@@ -196,11 +196,15 @@ new ones.
   (`sessionsFormat` in `AppModel`): it doesn't otherwise ask for old pages of the list.
 - Pinning in the desktop's sidebar is the `isStarred` field in its session file
   (`~/Library/Application Support/Claude/claude-code-sessions/<account>/<organization>/local_<id>.json`),
-  and the transcript is `cliSessionId`. The order of the "Pinned" section is manual, `pinnedOrder`
-  in `claude_desktop_config.json` (the section's sort setting doesn't affect it); pinned sessions
-  not there go last. The daemon only reads all this (`daemon/src/sidebar.rs`): the desktop keeps the
-  files in memory and would overwrite someone else's change. The desktop doesn't show archived
-  pinned sessions, and neither does the phone.
+  and the transcript is `cliSessionId`. The "Pinned" section sorts as its menu says, by
+  `sortBy` and `ascending` of the `pinned` section in `dframe-code-sections`, under the key
+  `<account>/<organization>`, of `claude_desktop_config.json`: by default the last activity
+  (`lastActivityAt`), newest first. Under a pinned session it shows the sessions started from it
+  (`spawnedFrom`), sorted the same way, without side chats (`btw`) unless the section shows them;
+  the phone gets these with `pinned_under` and indents them. A desktop without those sections
+  keeps the order as dragged, `pinnedOrder`. The daemon only reads all this
+  (`daemon/src/sidebar.rs`): the desktop keeps the files in memory and would overwrite someone
+  else's change. The desktop doesn't show archived pinned sessions, and neither does the phone.
 - Where decisions of mod sessions go is the route a device picked (`DecisionRoute`, Settings ›
   Where to Answer, `decisions.json`): to a phone while it watches the session (the default), to
   the phones first with a push, or only to the Mac (`State::reachable` in `daemon/src/desktop.rs`).

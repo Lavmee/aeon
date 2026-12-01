@@ -37,7 +37,9 @@ struct Sidebar: View {
             }
             if !sections.pinned.isEmpty {
                 Section("Pinned") {
-                    ForEach(sections.pinned) { row($0, attention: sections.attention[$0.id] ?? .none) }
+                    ForEach(sections.pinned) {
+                        row($0, attention: sections.attention[$0.id] ?? .none, depth: sections.pinnedDepths[$0.id] ?? 0)
+                    }
                 }
             }
             ForEach(sections.folders) { folder in
@@ -81,10 +83,12 @@ struct Sidebar: View {
         .buttonStyle(.plain)
     }
 
-    private func row(_ session: SessionInfo, attention: SessionAttention) -> some View {
+    /// - Parameter depth: how many sessions up the one it was started from is, in the Pinned section.
+    private func row(_ session: SessionInfo, attention: SessionAttention, depth: Int = 0) -> some View {
         let route = SessionRoute(session, hostId: app.currentHostId ?? "")
         return SessionRow(session: session, isCompact: true, attention: attention, isLive: app.connection == .connected,
                           unsent: app.unsent(for: session), ranWhenLost: app.ranWhenLost(session))
+            .padding(.leading, 14 * CGFloat(depth))
             .tag(Pane.session(route))
             .contextMenu {
                 Button("Open in New Window") { openWindow(value: route) }
@@ -104,6 +108,9 @@ struct SidebarSections {
     let waiting: [SessionInfo]
     let running: [SessionInfo]
     let pinned: [SessionInfo]
+    /// How far each pinned one is indented: as in the desktop's section, a session started from a
+    /// pinned one is under it.
+    let pinnedDepths: [String: Int]
     /// Each folder with only its sessions not in the sections above.
     let folders: [ProjectGroup]
 
@@ -114,6 +121,7 @@ struct SidebarSections {
         running = app.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
         pinned = app.sessions.filter { $0.isPinned && attention[$0.id] != .waiting }
             .sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+        pinnedDepths = pinned.pinnedDepths()
         // A session that needs you, works or is pinned is in its section above, not twice.
         folders = app.groups.compactMap { group in
             let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }

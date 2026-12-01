@@ -259,6 +259,7 @@ impl Summary {
             busy_since_ms: None,
             last_error: self.last_error.clone(),
             pinned: None,
+            pinned_under: None,
         })
     }
 }
