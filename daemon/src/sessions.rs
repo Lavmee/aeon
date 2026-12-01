@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 
@@ -16,18 +17,23 @@ pub fn is_valid_session_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+/// The session's transcript. A session that moved into a worktree has a copy in each project
+/// folder it was in, and only the newest goes on.
 pub fn find_session_file(projects_dir: &Path, session_id: &str) -> Result<PathBuf> {
     if !is_valid_session_id(session_id) {
         bail!("invalid session id");
     }
     let file_name = format!("{session_id}.jsonl");
+    let mut newest: Option<(SystemTime, PathBuf)> = None;
     for project in std::fs::read_dir(projects_dir).context("reading projects dir")? {
         let candidate = project?.path().join(&file_name);
-        if candidate.is_file() {
-            return Ok(candidate);
+        let Ok(meta) = std::fs::metadata(&candidate) else { continue };
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        if meta.is_file() && newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+            newest = Some((modified, candidate));
         }
     }
-    bail!("session {session_id} not found")
+    newest.map(|(_, path)| path).with_context(|| format!("session {session_id} not found"))
 }
 
 /// Follows a transcript file like `tail -f` from a line whose offset the index found, handing
@@ -115,6 +121,32 @@ mod tests {
         write_session(&dir, "-Users-x-proj", "aaaa-1111", &[r#"{"type":"user","cwd":"/Users/x/proj"}"#]);
         assert_eq!(find_session_file(&dir, "aaaa-1111").unwrap().file_name().unwrap(), "aaaa-1111.jsonl");
         assert_eq!(cwd_of(&find_session_file(&dir, "aaaa-1111").unwrap()).unwrap(), PathBuf::from("/Users/x/proj"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_copied_into_a_worktree_is_its_newest_copy() {
+        let dir = std::env::temp_dir().join(format!("ccr-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = r#"{"type":"user","message":{"content":"hi"}}"#;
+        let main = write_session(&dir, "-x-proj", "bbbb", &[line]);
+        let worktree = write_session(&dir, "-x-proj--worktrees-w", "bbbb", &[line]);
+        write_session(&dir, "-x-proj", "cccc", &[line]);
+        let touch = |path: &Path, secs: u64| {
+            let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+        };
+        let listed =
+            || -> Vec<PathBuf> { crate::index::Index::files(&dir).unwrap().into_iter().map(|f| f.path).collect() };
+        // Either way round, whichever order the folders are read in.
+        for (newer, older) in [(&main, &worktree), (&worktree, &main)] {
+            touch(older, 1_000);
+            touch(newer, 2_000);
+            assert_eq!(&find_session_file(&dir, "bbbb").unwrap(), newer);
+            let listed = listed();
+            assert_eq!(listed.len(), 2, "one row for each session: {listed:?}");
+            assert!(listed.contains(newer));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

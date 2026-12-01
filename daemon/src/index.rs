@@ -4,7 +4,7 @@
 //! Transcripts only grow, so both are brought up to date by reading what was appended since; a
 //! file that got shorter or was replaced is read again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ struct Lines {
 }
 
 impl Index {
-    /// Every transcript under `projects_dir`, newest first. Blocking.
+    /// Every session's transcript under `projects_dir`, newest first. Blocking.
     pub fn files(projects_dir: &Path) -> Result<Vec<FileStat>> {
         let mut files = Vec::new();
         for project in std::fs::read_dir(projects_dir).context("reading projects dir")? {
@@ -94,6 +94,10 @@ impl Index {
             }
         }
         files.sort_by_key(|f| std::cmp::Reverse(f.modified));
+        // A session that moves into a worktree has its transcript copied to the worktree's project
+        // folder, and Claude Code goes on in one copy: the newest is the session.
+        let mut sessions = HashSet::new();
+        files.retain(|f| sessions.insert(f.path.file_name().map(ToOwned::to_owned)));
         Ok(files)
     }
 
