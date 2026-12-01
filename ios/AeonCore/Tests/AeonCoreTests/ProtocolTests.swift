@@ -139,6 +139,26 @@ struct ProtocolTests {
         #expect(sessions.pinnedDepths() == ["a": 0, "b": 1, "c": 2, "d": 1, "f": 0])
     }
 
+    @Test func pinsInTheDesktopsSidebar() throws {
+        let request = try JSONEncoder().encode(Request.pin(sessionId: "s", pinned: false))
+        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(object["type"] as? String == "pin")
+        #expect(object["session_id"] as? String == "s")
+        #expect(object["pinned"] as? Bool == false)
+
+        func session(_ fields: String) throws -> SessionInfo {
+            let json = #"{"id":"a","project":"-x","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":1,"running":false\#(fields)}"#
+            return try JSONDecoder().decode(SessionInfo.self, from: Data(json.utf8))
+        }
+        // An older Mac doesn't say, and offers nothing to pin.
+        #expect(try !session("").canPin)
+        let pinned = try session(#","pinned":0,"in_sidebar":true"#)
+        #expect(pinned.canPin && pinned.isPinnedItself)
+        // Shown under the pinned session it was started from, it isn't pinned itself: Pin, not Unpin.
+        let under = try session(#","pinned":1,"pinned_under":"b","in_sidebar":true"#)
+        #expect(under.isPinned && !under.isPinnedItself)
+    }
+
     @Test func speaksTheDesktopBridge() throws {
         let request = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(requestId: "r", decision: .ask, message: nil)))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

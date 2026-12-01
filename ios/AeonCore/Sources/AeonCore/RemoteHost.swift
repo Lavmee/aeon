@@ -155,6 +155,13 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it, once the
+    /// app has it. Throws why not: no session open in the app to do it through, the app refused;
+    /// an older Mac throws `outdated`.
+    public func pin(sessionId: String, pinned: Bool) async throws {
+        try await done(.pin(sessionId: sessionId, pinned: pinned))
+    }
+
     /// Sessions and messages with the words, the newest sessions first, as the Mac finds them;
     /// stopping the iteration stops the search there. An older Mac, which can't search, throws
     /// `outdated`: then only the list at hand can be filtered.

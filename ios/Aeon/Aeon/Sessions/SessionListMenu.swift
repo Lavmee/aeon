@@ -97,6 +97,7 @@ struct SessionListMenu: View {
         .refreshable {
             await model.refresh()
         }
+        .pinFailureAlert()
         .navigationTitle("Sessions")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
@@ -222,6 +223,7 @@ struct SessionListMenu: View {
                        activity: attention == .running ? model.activity(for: session) : nil,
                        unsent: model.unsent(for: session), ranWhenLost: model.ranWhenLost(session))
         }
+        .contextMenu { PinButton(session: session) }
         // 44 points a row, 2 between them: the highlight leaves a point above and below.
         .listRowInsets(EdgeInsets(top: 12, leading: 20 + 18 * CGFloat(depth), bottom: 12, trailing: 20))
         .listRowSeparator(.hidden)

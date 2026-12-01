@@ -25,6 +25,9 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     /// The session (its id) it is shown under in the Pinned section: it was started from that
     /// pinned one.
     public let pinnedUnder: String?
+    /// It has a row in the sidebar of Claude's desktop app on the Mac, so it can be pinned there or
+    /// unpinned. Older daemons don't say.
+    public let inSidebar: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, project, cwd, title, running, entrypoint, desktop
@@ -36,11 +39,23 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
         case lastError = "last_error"
         case pinned
         case pinnedUnder = "pinned_under"
+        case inSidebar = "in_sidebar"
     }
 
     /// Pinned in the sidebar of Claude's desktop app on the Mac.
     public var isPinned: Bool {
         pinned != nil
+    }
+
+    /// Pinned in that sidebar itself, not only shown under a pinned session it was started from:
+    /// what Unpin undoes.
+    public var isPinnedItself: Bool {
+        pinned != nil && pinnedUnder == nil
+    }
+
+    /// Can be pinned in that sidebar from here, or unpinned.
+    public var canPin: Bool {
+        inSidebar == true
     }
 
     /// When the turn Claude is in started.

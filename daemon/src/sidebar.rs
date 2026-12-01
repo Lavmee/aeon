@@ -9,8 +9,10 @@
 //! the person dragged it (`dframe-local-slice.pinnedOrder`), pins not there yet after the rest.
 //!
 //! The daemon only reads these, each again only once it changed: the app keeps them in memory and
-//! would write over anything written here. The format is the app's own and not documented, so what
-//! reads differently counts as not pinned, or as sorted by the app's default.
+//! would write over anything written here. A phone pins through the app itself, which a mod in one
+//! of its sessions asks (`Request::Pin`); the app's id of the session, which its tools take, is
+//! here. The format is the app's own and not documented, so what reads differently counts as not
+//! pinned, or as sorted by the app's default.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -39,11 +41,25 @@ pub struct Pin {
     pub under: Option<String>,
 }
 
-/// Marks a session listed for a client with its row in the Pinned section, if it has one.
-pub fn mark(info: &mut SessionInfo, pins: &HashMap<String, Pin>) {
-    let pin = pins.get(&info.id);
-    info.pinned = pin.map(|p| p.place);
-    info.pinned_under = pin.and_then(|p| p.under.clone());
+/// What the sidebar shows, by the sessions' transcripts.
+#[derive(Debug, Default)]
+pub struct Shown {
+    /// The rows of the Pinned section.
+    pub pins: HashMap<String, Pin>,
+    /// The app's id (`local_…`) of each session with a row of its own, pinned or not: what the
+    /// app's tools take.
+    pub rows: HashMap<String, String>,
+}
+
+impl Shown {
+    /// Marks a session listed for a client with its row in the Pinned section, if it has one, and
+    /// whether the sidebar shows it at all.
+    pub fn mark(&self, info: &mut SessionInfo) {
+        let pin = self.pins.get(&info.id);
+        info.pinned = pin.map(|p| p.place);
+        info.pinned_under = pin.and_then(|p| p.under.clone());
+        info.in_sidebar = self.rows.contains_key(&info.id);
+    }
 }
 
 #[derive(Default)]
@@ -76,6 +92,8 @@ struct Session {
     parent: Option<String>,
     /// A side chat (`/btw`), which the section hides unless it is set to show them.
     side_chat: bool,
+    /// A run of a scheduled task: the sidebar shows it under its task, not as a row of its own.
+    scheduled: bool,
 }
 
 /// The settings as last read.
@@ -174,13 +192,12 @@ impl Sidebar {
             .is_some_and(|n| (n.starts_with("local_") && n.ends_with(".json")) || n == CONFIG_FILE)
     }
 
-    /// The rows of the sidebar's Pinned section, by their transcripts. An archived session the
-    /// sidebar doesn't show, so it has none. Blocking.
-    pub fn pinned(&self) -> HashMap<String, Pin> {
-        let Some(root) = &self.root else { return HashMap::new() };
+    /// What the sidebar shows now. An archived session it doesn't show, so it has no row. Blocking.
+    pub fn shown(&self) -> Shown {
+        let Some(root) = &self.root else { return Shown::default() };
         let mut kept = self.kept.lock().unwrap();
         kept.refresh(root);
-        kept.pins()
+        Shown { pins: kept.pins(), rows: kept.rows() }
     }
 }
 
@@ -236,6 +253,15 @@ impl Kept {
             }
             None => self.config = None,
         }
+    }
+
+    fn rows(&self) -> HashMap<String, String> {
+        self.files
+            .values()
+            .filter_map(|k| k.session.as_ref())
+            .filter(|s| !s.archived && !s.scheduled)
+            .map(|s| (s.cli.clone(), s.local.clone()))
+            .collect()
     }
 
     fn pins(&self) -> HashMap<String, Pin> {
@@ -324,6 +350,7 @@ fn read_session(path: &Path, scope: String) -> Option<Session> {
         active_ms: ms("lastActivityAt").or_else(|| ms("createdAt")).unwrap_or(0),
         parent,
         side_chat: spawned["btw"].as_bool().unwrap_or(false),
+        scheduled: text("scheduledTaskId").is_some(),
     })
 }
 
@@ -397,7 +424,7 @@ mod tests {
 
     /// The section top to bottom: each transcript, after `>` the one it is under.
     fn rows(sidebar: &Sidebar) -> Vec<String> {
-        let mut pins: Vec<(String, Pin)> = sidebar.pinned().into_iter().collect();
+        let mut pins: Vec<(String, Pin)> = sidebar.shown().pins.into_iter().collect();
         pins.sort_by_key(|(_, pin)| pin.place);
         assert!(pins.iter().enumerate().all(|(n, (_, pin))| pin.place == n as u32), "places go 0, 1, 2…");
         pins.into_iter().map(|(id, pin)| pin.under.map_or(id.clone(), |under| format!("{id}>{under}"))).collect()
@@ -470,7 +497,36 @@ mod tests {
 
         // Without the settings the pins still count, in an order of their own.
         std::fs::remove_file(desk.root.join(CONFIG_FILE)).unwrap();
-        assert_eq!(sidebar.pinned().len(), 2);
-        assert!(Sidebar::new(None).pinned().is_empty());
+        assert_eq!(sidebar.shown().pins.len(), 2);
+        assert!(Sidebar::new(None).shown().pins.is_empty());
+    }
+
+    #[test]
+    fn only_a_session_with_a_row_of_its_own_can_be_pinned_and_by_the_apps_id() {
+        let desk = Desk::new("rows");
+        desk.session("a", r#""isStarred":true"#);
+        desk.session("b", r#""spawnedFrom":{"sessionId":"local_a","btw":true}"#);
+        desk.session("c", r#""isArchived":true"#);
+        desk.session("d", r#""scheduledTaskId":"task""#);
+        desk.session("e", r#""scheduledTaskId":null"#);
+        let shown = Sidebar::new(Some(desk.root.clone())).shown();
+        let mut rows: Vec<(&str, &str)> = shown.rows.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        rows.sort_unstable();
+        // The app's tools refuse an archived session and a scheduled task's run.
+        assert_eq!(rows, [("aa", "local_a"), ("bb", "local_b"), ("ee", "local_e")]);
+
+        let info = |id: &str| -> SessionInfo {
+            serde_json::from_value(serde_json::json!({"id": id, "project": "p", "cwd": null, "title": null,
+                "last_prompt": null, "git_branch": null, "entrypoint": null, "updated_at_ms": 0, "size_bytes": 0,
+                "running": false}))
+            .unwrap()
+        };
+        let (mut pinned, mut archived, mut terminal) = (info("aa"), info("cc"), info("zz"));
+        for session in [&mut pinned, &mut archived, &mut terminal] {
+            shown.mark(session);
+        }
+        assert!(pinned.in_sidebar && pinned.pinned == Some(0));
+        assert!(!archived.in_sidebar && archived.pinned.is_none());
+        assert!(!terminal.in_sidebar, "a session the app never had");
     }
 }

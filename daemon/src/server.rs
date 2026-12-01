@@ -247,6 +247,16 @@ async fn dispatch(
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
         }
+        Request::Pin { session_id, pinned } => {
+            let sidebar = daemon.sidebar.clone();
+            let id = session_id.clone();
+            let app_id = tokio::task::spawn_blocking(move || sidebar.shown().rows.remove(&id))
+                .await?
+                .context("This session isn't in the sidebar of Claude on the Mac")?;
+            daemon.desktop.pin(&session_id, &app_id, pinned).await?;
+            tracing::info!(peer = %peer.fmt_short(), session = %session_id, pinned, "sidebar pin set");
+            write_frame(send, &Response::Done).await
+        }
         Request::ListCommands { cwd } => {
             write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await
         }
@@ -585,9 +595,9 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
                 Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
             }
         }
-        let pins = sidebar.pinned();
+        let shown = sidebar.shown();
         for info in &mut out {
-            crate::sidebar::mark(info, &pins);
+            shown.mark(info);
         }
         Ok((out, candidates.peek().is_some()))
     })
@@ -649,9 +659,9 @@ async fn search(
     let (found, mut hits) = tokio::sync::mpsc::channel(16);
     let (index, sidebar) = (daemon.index.clone(), daemon.sidebar.clone());
     let walking = tokio::task::spawn_blocking(move || {
-        let pins = sidebar.pinned();
+        let shown = sidebar.shown();
         crate::search::walk(&index, &files, &query, &bounds, &stop, |mut info, messages| {
-            crate::sidebar::mark(&mut info, &pins);
+            shown.mark(&mut info);
             found.blocking_send((info, messages)).is_ok()
         })
     });
@@ -882,6 +892,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::RunInput { .. } => "run_input",
         Request::Search { .. } => "search",
         Request::Desktop { .. } => "desktop",
+        Request::Pin { .. } => "pin",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
         Request::ListModels => "list_models",

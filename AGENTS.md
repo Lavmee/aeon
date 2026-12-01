@@ -205,6 +205,12 @@ new ones.
   keeps the order as dragged, `pinnedOrder`. The daemon only reads all this
   (`daemon/src/sidebar.rs`): the desktop keeps the files in memory and would overwrite someone
   else's change. The desktop doesn't show archived pinned sessions, and neither does the phone.
+  Pin and Unpin from the phone (a row's menu, `PinButton`) go through the desktop itself: the
+  daemon gives `pin` to the mod of the session when it is open in the desktop (`self`), else of
+  any session open there, by the session's `local_…` id, and the mod calls the desktop's
+  `ccd_sidebar` `set_pinned`. With no session open in the desktop, nothing can pin. Only a mod
+  that polls with `pins: true` gets `pin`: an older one would take it for Stop. A session shown
+  under a pinned one isn't pinned itself (`pinned_under`): its menu says Pin.
 - Where decisions of mod sessions go is the route a device picked (`DecisionRoute`, Settings ›
   Where to Answer, `decisions.json`): to a phone while it watches the session (the default), to
   the phones first with a push, or only to the Mac (`State::reachable` in `daemon/src/desktop.rs`).

@@ -47,6 +47,8 @@ final class AppModel {
     /// Shown when a pairing link for another Mac arrives.
     var isConfirmingNewHost = false
     var pairingError: String?
+    /// A pin or an unpin the Mac couldn't do, for the list to say why.
+    var pinFailure: PinFailure?
 
     @ObservationIgnored private let node: RemoteNode?
     @ObservationIgnored private let startupError: String?
@@ -406,6 +408,17 @@ final class AppModel {
         } catch {
             guard currentHostId == hostId else { return }
             connection = .failed(explain(error))
+        }
+    }
+
+    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it. The list
+    /// moves it once the Mac tells of the change; one the Mac couldn't make is `pinFailure`.
+    func setPinned(_ pinned: Bool, _ session: SessionInfo) async {
+        guard let remote else { return }
+        do {
+            try await remote.pin(sessionId: session.id, pinned: pinned)
+        } catch {
+            pinFailure = PinFailure(pinned: pinned, message: RemoteError.isOffline(error) ? unreachable : error.localizedDescription)
         }
     }
 

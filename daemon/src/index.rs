@@ -260,6 +260,7 @@ impl Summary {
             last_error: self.last_error.clone(),
             pinned: None,
             pinned_under: None,
+            in_sidebar: false,
         })
     }
 }

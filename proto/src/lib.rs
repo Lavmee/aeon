@@ -29,7 +29,8 @@
 //! reached through the `aeon` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
 //! their permission requests, and `Request::Desktop` sends messages, stops turns,
-//! compacts and answers permissions.
+//! compacts and answers permissions. `Pin` pins a session in the desktop app's sidebar, or
+//! unpins it, through the mod of any session open in that app.
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
@@ -137,6 +138,12 @@ pub enum Request {
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
     Desktop { session_id: String, action: DesktopAction },
+    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it, as the
+    /// app's own menu does: only one the sidebar shows (`SessionInfo::in_sidebar`). The daemon only
+    /// reads the app's files, so the `aeon` mod of a session open in the app asks the app for it,
+    /// the session's own when it is open. Answered with `Done` once the app has it; `Error` when
+    /// no session is open in the app, or the app refused. An older daemon closes the stream.
+    Pin { session_id: String, pinned: bool },
     /// Sessions and messages with these words, the newest sessions first: `SearchHits` frames as
     /// they are found, then `SearchEnd`. Sessions match by their name, last prompt, folder or
     /// branch; messages by what the person or Claude wrote, not tools' input and output. Closing
@@ -772,6 +779,10 @@ pub struct SessionInfo {
     /// which is pinned. An app that doesn't know it shows the session as pinned, in its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_under: Option<String>,
+    /// It has a row in the sidebar of Claude's desktop app on the Mac, so `Request::Pin` can pin or
+    /// unpin it there: a session of that app, not archived.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_sidebar: bool,
 }
 
 /// A slash command a phone can run: a message `/name args`.
@@ -1122,6 +1133,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(info.desktop, None, "older daemons send no desktop field");
+    }
+
+    #[test]
+    fn pin_json_shape() {
+        let json = serde_json::to_string(&Request::Pin { session_id: "s".into(), pinned: false }).unwrap();
+        assert_eq!(json, r#"{"type":"pin","session_id":"s","pinned":false}"#);
+        let bare = r#"{"id":"s","project":"p","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":0,"size_bytes":0,"running":false}"#;
+        let mut info: SessionInfo = serde_json::from_str(bare).unwrap();
+        assert!(!info.in_sidebar, "an older daemon's sessions offer no pinning");
+        assert_eq!(serde_json::to_string(&info).unwrap(), bare, "a session out of the sidebar says nothing of it");
+        info.in_sidebar = true;
+        assert!(serde_json::to_string(&info).unwrap().ends_with(r#","in_sidebar":true}"#));
     }
 
     #[test]

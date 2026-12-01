@@ -7,8 +7,8 @@
 //!
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
-//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?}` | `{commands, watched}` |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused, error?}` | `{}` |
+//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?}` | `{commands, watched}` |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused/pinned, id?, error?}` | `{}` |
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
@@ -28,6 +28,10 @@
 //!
 //! A session's context, as its mod last measured it, is kept while the daemon runs, after the
 //! session closes too: the window it tells is what a phone can't read from the transcript.
+//!
+//! The desktop app's sidebar a phone changes through a mod too: `pin` goes to the mod of the
+//! session pinned, when it is open in the app, or else of any other open there, and the mod says
+//! how it went with a `pinned` event of the same `id`.
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -68,6 +72,8 @@ const AWAY_WAIT: Duration = Duration::from_secs(60 * 60);
 const LINGER: Duration = Duration::from_secs(30);
 /// Largest request body the mod may send (a permission's tool input).
 const MAX_BODY: usize = 8 * 1024 * 1024;
+/// How long a phone's pin waits for a mod to say how it went: the app answers in a moment.
+const PIN_WAIT: Duration = Duration::from_secs(15);
 
 pub struct Desktop {
     state: Mutex<State>,
@@ -94,6 +100,9 @@ struct State {
     contexts: HashMap<String, ContextUsage>,
     /// Nobody uses the Mac and a phone takes pushes: every session's decisions go to phones.
     away: bool,
+    /// Pins a phone asked for, by their command's id, until a mod says how each went: why not,
+    /// or nothing when done.
+    pins: HashMap<String, oneshot::Sender<Option<String>>>,
     next_id: u64,
 }
 
@@ -179,17 +188,41 @@ struct Presence {
     compacts: bool,
     /// Its mode, model and effort, as its mod last told them.
     settings: Option<DesktopSettings>,
+    /// Its mod pins sessions in the desktop app's sidebar: a mod of before takes `pin` for a stop.
+    pins: bool,
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Command {
-    Message { id: String, text: String },
-    Interrupt { id: String },
-    Compact { id: String },
-    Mode { id: String, mode: String },
-    Override { id: String, model: Option<String>, effort: Option<String>, title: Option<String> },
+    Message {
+        id: String,
+        text: String,
+    },
+    Interrupt {
+        id: String,
+    },
+    Compact {
+        id: String,
+    },
+    Mode {
+        id: String,
+        mode: String,
+    },
+    Override {
+        id: String,
+        model: Option<String>,
+        effort: Option<String>,
+        title: Option<String>,
+    },
+    /// Pins a session in the desktop app's sidebar, or unpins it: `target` is the app's id of the
+    /// session, or `self` for the mod's own.
+    Pin {
+        id: String,
+        target: String,
+        pinned: bool,
+    },
 }
 
 struct Pending {
@@ -410,6 +443,49 @@ impl Desktop {
         false
     }
 
+    /// Pins a session in the desktop app's sidebar, or unpins it, through a mod: the session's own,
+    /// when it is open in the app, or else any other's there. Returns once the app has it, with
+    /// the app's words when it refused.
+    ///
+    /// - Parameters:
+    ///   - transcript: the session's id, as phones know it.
+    ///   - app_id: the app's id of it (`local_…`), for another session's mod to name it by.
+    pub async fn pin(&self, transcript: &str, app_id: &str, pinned: bool) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut state = self.state.lock().unwrap();
+            let (by, target) = if state.sessions.get(transcript).is_some_and(|p| p.pins) {
+                (transcript.to_string(), "self".to_string())
+            } else {
+                // The one heard from last is the likeliest to be there still.
+                let Some((by, _)) = state.sessions.iter().filter(|(_, p)| p.pins).max_by_key(|(_, p)| p.seen) else {
+                    bail!("To pin from here, open any session in Claude on the Mac");
+                };
+                (by.clone(), app_id.to_string())
+            };
+            state.next_id += 1;
+            let id = state.next_id.to_string();
+            state.pins.insert(id.clone(), tx);
+            state.queues.entry(by).or_default().push_back(Command::Pin { id: id.clone(), target, pinned });
+            id
+        };
+        self.wake.notify_waiters();
+        let answer = tokio::time::timeout(PIN_WAIT, rx).await;
+        {
+            // Not done by now, it is not done at all: no mod pins it later, unasked.
+            let mut state = self.state.lock().unwrap();
+            state.pins.remove(&id);
+            for queue in state.queues.values_mut() {
+                queue.retain(|c| !matches!(c, Command::Pin { id: pin, .. } if *pin == id));
+            }
+        }
+        match answer {
+            Ok(Ok(None)) => Ok(()),
+            Ok(Ok(Some(error))) => bail!("{error}"),
+            _ => bail!("Claude on the Mac didn't answer"),
+        }
+    }
+
     /// Nobody uses the Mac and a phone takes pushes.
     pub fn is_away(&self) -> bool {
         self.state.lock().unwrap().away
@@ -567,6 +643,7 @@ impl Desktop {
                 Some(p) => {
                     let changed = p.public() != presence;
                     p.compacts = compacts;
+                    p.pins = poll.pins;
                     p.surface = poll.surface;
                     p.set_busy(poll.busy);
                     p.seen = Instant::now();
@@ -585,6 +662,7 @@ impl Desktop {
                             busy_since: poll.busy.then(now_ms),
                             compacts,
                             settings: None,
+                            pins: poll.pins,
                         },
                     );
                     Some(presence)
@@ -662,6 +740,15 @@ impl Desktop {
                 let error = event.error.unwrap_or_else(|| "the mod gave no reason".into());
                 tracing::info!(session = %event.session, %error, "desktop session settings not changed");
                 self.emit(DesktopEvent::Refused { session: event.session, error });
+            }
+            "pinned" => {
+                if let Some(error) = &event.error {
+                    tracing::info!(by = %event.session, %error, "sidebar pin not changed");
+                }
+                let waiting = event.id.and_then(|id| self.state.lock().unwrap().pins.remove(&id));
+                if let Some(reply) = waiting {
+                    let _ = reply.send(event.error);
+                }
             }
             other => tracing::debug!(kind = other, "unknown desktop event"),
         }
@@ -856,6 +943,9 @@ struct PollBody {
     /// stop: in a session between turns, nothing at all.
     #[serde(default)]
     compacts: bool,
+    /// The mod pins sessions in the desktop app's sidebar: it is in that app, and knows `pin`.
+    #[serde(default)]
+    pins: bool,
 }
 
 #[derive(Deserialize)]
@@ -867,7 +957,10 @@ struct LimitsBody {
 struct EventBody {
     session: String,
     kind: String,
-    /// Why a compaction did not happen.
+    /// The command it answers: a `pin`'s.
+    #[serde(default)]
+    id: Option<String>,
+    /// Why a compaction, a change of the settings or a pin did not happen.
     #[serde(default)]
     error: Option<String>,
 }
@@ -1043,6 +1136,7 @@ mod tests {
                 watched: None,
                 wait_ms: None,
                 compacts: false,
+                pins: false,
             })
             .await
     }
@@ -1101,6 +1195,7 @@ mod tests {
             watched: None,
             wait_ms: Some(0),
             compacts: false,
+            pins: false,
         };
         desktop.poll(first).await;
         assert!(!desktop.presence("old").unwrap().compacts);
@@ -1116,6 +1211,7 @@ mod tests {
             watched: None,
             wait_ms: Some(0),
             compacts: true,
+            pins: false,
         };
         desktop.poll(today).await;
         assert!(desktop.presence("new").unwrap().compacts);
@@ -1165,7 +1261,12 @@ mod tests {
         assert_eq!(answer["commands"][1]["kind"], "override");
         assert_eq!(answer["commands"][1]["model"], "sonnet");
 
-        desktop.event(EventBody { session: "s".into(), kind: "refused".into(), error: Some("not allowed".into()) });
+        desktop.event(EventBody {
+            session: "s".into(),
+            kind: "refused".into(),
+            id: None,
+            error: Some("not allowed".into()),
+        });
         assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Refused { error, .. } if error == "not allowed"));
     }
 
@@ -1214,6 +1315,7 @@ mod tests {
                         watched: Some(watched),
                         wait_ms: Some(25_000),
                         compacts: false,
+                        pins: false,
                     })
                     .await
             })
@@ -1249,9 +1351,9 @@ mod tests {
             desktop.presence("s"),
             Some(DesktopPresence { surface: Some("desktop".into()), busy: false, compacts: false, settings: None })
         );
-        desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), error: None });
+        desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), id: None, error: None });
         assert!(desktop.presence("s").unwrap().busy);
-        desktop.event(EventBody { session: "s".into(), kind: "end".into(), error: None });
+        desktop.event(EventBody { session: "s".into(), kind: "end".into(), id: None, error: None });
         assert!(desktop.presence("s").is_none());
     }
 
@@ -1482,6 +1584,7 @@ mod tests {
                         watched: Some(false),
                         wait_ms: Some(20_000),
                         compacts: false,
+                        pins: false,
                     })
                     .await
             }
@@ -1508,5 +1611,79 @@ mod tests {
         let answer = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("released").unwrap();
         assert_eq!(answer["decision"], "ask");
         assert!(desktop.pending("s").is_empty());
+    }
+
+    /// A poll of a mod in the desktop app, which says whether it knows `pin`.
+    async fn poll_pins(desktop: &Arc<Desktop>, session: &str, pins: bool) -> Value {
+        desktop
+            .poll(PollBody {
+                session: session.into(),
+                cwd: None,
+                surface: Some("desktop".into()),
+                busy: false,
+                watched: None,
+                wait_ms: None,
+                compacts: true,
+                pins,
+            })
+            .await
+    }
+
+    fn pinned(desktop: &Desktop, by: &str, id: &Value, error: Option<&str>) {
+        desktop.event(EventBody {
+            session: by.into(),
+            kind: "pinned".into(),
+            id: id.as_str().map(str::to_string),
+            error: error.map(str::to_string),
+        });
+    }
+
+    #[tokio::test]
+    async fn a_pin_goes_through_the_sessions_own_mod_or_another_that_knows_it() {
+        let desktop = Arc::new(Desktop::default());
+        poll_pins(&desktop, "old", false).await;
+        let error = desktop.pin("a", "local_a", true).await.unwrap_err();
+        assert!(error.to_string().contains("open any session"), "a mod of before would take it for a stop");
+        assert_eq!(poll_pins(&desktop, "old", false).await["commands"].as_array().unwrap().len(), 0);
+
+        // Open in the app itself: its own mod pins it as "self".
+        poll_pins(&desktop, "a", true).await;
+        poll_pins(&desktop, "b", true).await;
+        let asked = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { desktop.pin("a", "local_a", true).await }
+        });
+        tokio::task::yield_now().await;
+        let command = poll_pins(&desktop, "a", true).await["commands"][0].clone();
+        assert_eq!((command["kind"].as_str(), command["target"].as_str()), (Some("pin"), Some("self")));
+        assert_eq!(command["pinned"], true);
+        pinned(&desktop, "a", &command["id"], None);
+        asked.await.unwrap().unwrap();
+
+        // Closed, it is pinned by another's mod, by the app's id; the app's refusal comes back.
+        let asked = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { desktop.pin("c", "local_c", false).await }
+        });
+        tokio::task::yield_now().await;
+        let mut commands = Vec::new();
+        for by in ["a", "b"] {
+            if let Some(command) = poll_pins(&desktop, by, true).await["commands"].get(0).cloned() {
+                commands.push((by, command));
+            }
+        }
+        let [(by, command)] = &commands[..] else { panic!("one mod pins: {commands:?}") };
+        assert_eq!((command["target"].as_str(), command["pinned"].as_bool()), (Some("local_c"), Some(false)));
+        pinned(&desktop, by, &command["id"], Some("Session \"local_c\" is archived"));
+        assert!(asked.await.unwrap().unwrap_err().to_string().contains("archived"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pin_nobody_did_in_time_is_not_done_later() {
+        let desktop = Arc::new(Desktop::default());
+        poll_pins(&desktop, "a", true).await;
+        let error = desktop.pin("c", "local_c", true).await.unwrap_err();
+        assert!(error.to_string().contains("didn't answer"));
+        assert_eq!(poll_pins(&desktop, "a", true).await["commands"].as_array().unwrap().len(), 0);
     }
 }
