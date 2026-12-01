@@ -93,16 +93,23 @@ starting.
 
 ## The site
 
-- `site/` is `https://aeon.annexflow.tech`: the privacy policy App Store Connect links to and a
-  page about the app at `/`. The policy is English at `/privacy/`, which lists the translations,
-  and each translation is at `/<language>/privacy/` (`/ru/privacy/`, `/zh-hans/privacy/`); the
-  English one applies where they differ.
+- `site/` is `https://aeon.annexflow.tech`: the landing page at `/` and the privacy policy App
+  Store Connect links to. The policy is English at `/privacy/`, which lists the translations, and
+  each translation is at `/<language>/privacy/` (`/ru/privacy/`, `/zh-hans/privacy/`); the English
+  one applies where they differ.
+- The landing (`site/index.html`, `site/assets/`) is built from the owner's Claude Design artifact
+  "CC Remote", page "Лендинг" (`Landing.dc.html`): its markup and styles as they are, with a short
+  script for the demo, the setup tabs, the questions and the copy buttons. The files in
+  `site/assets/` carry a hash of their content in their name.
 - Caddy serves a copy of it from `/opt/caddy/sites/aeon` (`/etc/caddy/sites/aeon` in the container,
   which mounts `/opt/caddy` read-only): the `@aeon` handler in the `*.annexflow.tech` block, before
-  the 404 for unknown sites.
-- To update: `git pull` in `/home/aeon`, then `cp -r /home/aeon/site/. /opt/caddy/sites/aeon/`.
+  the 404 for unknown sites. The handler compresses text (`encode zstd gzip`), gives `/assets/*` a
+  year's `immutable` cache and everything else `no-cache`.
+- To update: `git pull` in `/home/aeon`, then the assets first and the pages after, so that no page
+  points at an asset that isn't there yet (a 404 under `/assets/` would be cached for a year):
+  `cp -r /home/aeon/site/assets/. /opt/caddy/sites/aeon/assets/ && cp -r /home/aeon/site/. /opt/caddy/sites/aeon/`.
   Caddy needs no reload for new files. A file removed from `site/` stays there until removed by
-  hand.
+  hand; old assets can go once no page names them.
 
 ## Releases
 
