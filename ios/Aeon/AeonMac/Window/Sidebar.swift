@@ -56,6 +56,7 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .pinFailureAlert()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let week = app.limits?.windows.first(where: { $0.kind == "seven_day" }) {
                 // Over the list's end: the rows go under it, not through it.
@@ -92,6 +93,7 @@ struct Sidebar: View {
             .tag(Pane.session(route))
             .contextMenu {
                 Button("Open in New Window") { openWindow(value: route) }
+                PinButton(session: session)
                 if let cwd = session.cwd {
                     Button("Copy Folder Path") { Pasteboard.copy(cwd) }
                 }

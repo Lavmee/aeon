@@ -97,6 +97,15 @@ enum Command {
         session_id: String,
         mode: String,
     },
+    /// Pin a session in the sidebar of Claude's desktop app, as its menu does; it goes through
+    /// the mod of a session open in the app.
+    Pin {
+        session_id: String,
+    },
+    /// Unpin a session in the sidebar of Claude's desktop app.
+    Unpin {
+        session_id: String,
+    },
     /// Put a model and effort over the Mac's for a session open there; neither takes them off.
     Override {
         session_id: String,
@@ -327,6 +336,14 @@ async fn main() -> Result<()> {
             let conn = connect(&endpoint, &home).await?;
             desktop(&conn, &session_id, DesktopAction::Message { text, id: None }).await?;
             println!("sent");
+        }
+        Command::Pin { session_id } => {
+            pin(&connect(&endpoint, &home).await?, session_id, true).await?;
+            println!("pinned");
+        }
+        Command::Unpin { session_id } => {
+            pin(&connect(&endpoint, &home).await?, session_id, false).await?;
+            println!("unpinned");
         }
         Command::Upload { file } => {
             let data = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
@@ -646,6 +663,17 @@ async fn desktop(conn: &Connection, session_id: &str, action: DesktopAction) -> 
     match recv.next::<Response>().await? {
         Some(Response::Done) => Ok(()),
         Some(Response::Error { message }) => bail!(message),
+        other => bail!("unexpected answer: {other:?}"),
+    }
+}
+
+async fn pin(conn: &Connection, session_id: String, pinned: bool) -> Result<()> {
+    let (mut send, mut recv) = request(conn, &Request::Pin { session_id, pinned }).await?;
+    send.finish()?;
+    match recv.next::<Response>().await? {
+        Some(Response::Done) => Ok(()),
+        Some(Response::Error { message }) => bail!(message),
+        None => bail!("the daemon is older than pinning: update it"),
         other => bail!("unexpected answer: {other:?}"),
     }
 }

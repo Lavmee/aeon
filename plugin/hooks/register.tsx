@@ -34,6 +34,8 @@ type Command =
   | { kind: 'compact'; id: string }
   | { kind: 'mode'; id: string; mode: string }
   | { kind: 'override'; id: string; model?: string | null; effort?: string | null; title?: string | null }
+  /** `target`: the desktop app's id of a session (`local_…`), or `self` for this one. */
+  | { kind: 'pin'; id: string; target: string; pinned: boolean }
 
 type PollAnswer = { commands?: Command[]; watched?: boolean }
 
@@ -79,6 +81,8 @@ const overridden = atom({ plugin: 'aeon', key: 'override' } as const, null)
 
 /** The desktop app's own tools, which every session of it has: its menus, as calls. */
 const DESKTOP_TOOLS = 'ccd_session_mgmt'
+/** The desktop app's tools for its sidebar: groups, pins. */
+const SIDEBAR_TOOLS = 'ccd_sidebar'
 
 async function call<T>(
   $: EngineInterface,
@@ -134,8 +138,18 @@ async function poll($: EngineInterface): Promise<void> {
     const answer = await call<PollAnswer>(
       $,
       '/v1/poll',
-      // `compacts`: this mod takes `compact` (`$.session.compact()`); the first ones took it for a stop.
-      { session: sessionId, cwd, surface, busy, watched: isWatched, wait_ms: POLL_WAIT_MS, compacts: true },
+      // `compacts`: this mod takes `compact` (`$.session.compact()`); the first ones took it for a
+      // stop. `pins`: it takes `pin`, which only the desktop app's tools can do.
+      {
+        session: sessionId,
+        cwd,
+        surface,
+        busy,
+        watched: isWatched,
+        wait_ms: POLL_WAIT_MS,
+        compacts: true,
+        pins: surface === 'desktop',
+      },
       POLL_WAIT_MS + POLL_GRACE_MS,
     )
     failures = 0
@@ -158,6 +172,8 @@ async function poll($: EngineInterface): Promise<void> {
         void setMode($, command.mode)
       } else if (command.kind === 'override') {
         void setOverride($, { model: command.model ?? undefined, effort: command.effort ?? undefined, title: command.title ?? undefined })
+      } else if (command.kind === 'pin') {
+        void pin($, command.id, command.target, command.pinned)
       } else if (command.kind === 'interrupt' && turnId !== undefined) {
         // Only a stop stops: a kind a later daemon has is not one.
         await $.turn.abort({ turnId }).catch(() => undefined)
@@ -437,6 +453,23 @@ async function compact($: EngineInterface, instructions?: string): Promise<void>
   }
   await call($, '/v1/event', { session: sessionId, kind: 'compacted', error }).catch(() => undefined)
   void reportContext($)
+}
+
+/**
+ * Pins a session in the desktop app's sidebar, or unpins it, for a phone: this one, or any other
+ * of the app's, which the phone can't reach itself. Tells the daemon how it went.
+ */
+async function pin($: EngineInterface, id: string, target: string, pinned: boolean): Promise<void> {
+  let error: string | undefined
+  try {
+    const result = await $.mcp.call(SIDEBAR_TOOLS, 'set_pinned', { session_id: target, pinned })
+    if (result.isError) {
+      error = result.content.map(block => block.text ?? '').join(' ').trim() || 'the desktop app refused'
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+  }
+  await call($, '/v1/event', { session: sessionId, kind: 'pinned', id, error }).catch(() => undefined)
 }
 
 /** Joins the daemon's list once this session is one a person works in. */

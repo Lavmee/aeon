@@ -15,6 +15,8 @@ public enum Request: Encodable, Sendable {
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
     case desktop(sessionId: String, action: DesktopAction)
+    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it.
+    case pin(sessionId: String, pinned: Bool)
     /// Sessions and messages with these words; with `sessionId`, in that session only.
     case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
     /// Input for the Mac's run in the session without taking it over: a notification's answer.
@@ -46,7 +48,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -103,6 +105,10 @@ public enum Request: Encodable, Sendable {
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(action, forKey: .action)
+        case .pin(let sessionId, let pinned):
+            try container.encode("pin", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(pinned, forKey: .pinned)
         case .search(let query, let limit, let beforeMs, let sessionId):
             try container.encode("search", forKey: .type)
             try container.encode(query, forKey: .query)

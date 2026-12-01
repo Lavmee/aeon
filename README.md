@@ -158,6 +158,9 @@ What the app does:
   `aeon://pair?…` link.
 - The Mac's sessions, the transcript live, sending messages, Allow/Deny on a tool's card,
   stopping, a new session in a folder.
+- Pinned sessions as in the Claude desktop app's sidebar, in its order. A session's menu (a long
+  press on the iPhone, a right click on the Mac) pins it there or unpins it; the Mac does it
+  through any session open in the desktop app, so one must be.
 - Laid out like NewChat: on iPhone the session lies over the list in a drawer (swipe sideways or
   "≡"), on iPad the list is at the side; search and settings take the whole screen. A new session
   is an empty chat: the folder over the field, the mode and model in it, and the first message
