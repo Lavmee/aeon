@@ -17791,108 +17791,108 @@
         }
       }
     },
-    "Compacting the conversation. Usually under a minute": {
+    "Compacting the conversation. Usually 1–2 minutes": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يضغط المحادثة. يستغرق ذلك عادةً أقل من دقيقة"
+            "value": "يضغط المحادثة. يستغرق ذلك عادةً دقيقة أو دقيقتين"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Komprimiert die Unterhaltung. Meist unter einer Minute"
+            "value": "Komprimiert die Unterhaltung. Meist 1–2 Minuten"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compactando la conversación. Suele tardar menos de un minuto"
+            "value": "Compactando la conversación. Suele tardar 1–2 minutos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compactage de la conversation. En général moins d’une minute"
+            "value": "Compactage de la conversation. En général 1 à 2 minutes"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "बातचीत कॉम्पैक्ट कर रहा है। आमतौर पर एक मिनट से कम लगता है"
+            "value": "बातचीत कॉम्पैक्ट कर रहा है। आमतौर पर 1–2 मिनट लगते हैं"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meringkas percakapan. Biasanya kurang dari semenit"
+            "value": "Meringkas percakapan. Biasanya 1–2 menit"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compattazione della conversazione. Di solito meno di un minuto"
+            "value": "Compattazione della conversazione. Di solito 1–2 minuti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "会話を圧縮中。通常1分以内に終わります"
+            "value": "会話を圧縮中。通常1〜2分かかります"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "대화 압축 중. 보통 1분 이내에 끝납니다"
+            "value": "대화 압축 중. 보통 1~2분 걸립니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comprimeert het gesprek. Meestal minder dan een minuut"
+            "value": "Comprimeert het gesprek. Meestal 1–2 minuten"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kompresuje rozmowę. Zwykle trwa to krócej niż minutę"
+            "value": "Kompresuje rozmowę. Zwykle trwa to 1–2 minuty"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compactando a conversa. Normalmente leva menos de um minuto"
+            "value": "Compactando a conversa. Normalmente leva de 1 a 2 minutos"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сжимает разговор. Обычно это меньше минуты"
+            "value": "Сжимает разговор. Обычно это 1–2 минуты"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sohbet sıkıştırılıyor. Genellikle bir dakikadan kısa sürer"
+            "value": "Sohbet sıkıştırılıyor. Genellikle 1–2 dakika sürer"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Стискає розмову. Зазвичай це менше хвилини"
+            "value": "Стискає розмову. Зазвичай це 1–2 хвилини"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在压缩对话。通常不到一分钟"
+            "value": "正在压缩对话。通常需要 1–2 分钟"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在壓縮對話。通常不到一分鐘"
+            "value": "正在壓縮對話。通常需要 1–2 分鐘"
           }
         }
       }
@@ -56843,108 +56843,108 @@
         }
       }
     },
-    "Usually under a minute": {
+    "Usually 1–2 minutes": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يستغرق ذلك عادةً أقل من دقيقة"
+            "value": "يستغرق ذلك عادةً دقيقة أو دقيقتين"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meist unter einer Minute"
+            "value": "Meist 1–2 Minuten"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suele tardar menos de un minuto"
+            "value": "Suele tardar 1–2 minutos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "En général moins d’une minute"
+            "value": "En général 1 à 2 minutes"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "आमतौर पर एक मिनट से कम"
+            "value": "आमतौर पर 1–2 मिनट लगते हैं"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Biasanya kurang dari semenit"
+            "value": "Biasanya 1–2 menit"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Di solito meno di un minuto"
+            "value": "Di solito 1–2 minuti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "通常1分以内に終わります"
+            "value": "通常1〜2分かかります"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보통 1분 이내에 끝납니다"
+            "value": "보통 1~2분 걸립니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meestal minder dan een minuut"
+            "value": "Meestal 1–2 minuten"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zwykle trwa to krócej niż minutę"
+            "value": "Zwykle trwa to 1–2 minuty"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Normalmente leva menos de um minuto"
+            "value": "Normalmente leva de 1 a 2 minutos"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обычно это меньше минуты"
+            "value": "Обычно это 1–2 минуты"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Genellikle bir dakikadan kısa sürer"
+            "value": "Genellikle 1–2 dakika sürer"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Зазвичай це менше хвилини"
+            "value": "Зазвичай це 1–2 хвилини"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通常不到一分钟"
+            "value": "通常需要 1–2 分钟"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "通常不到一分鐘"
+            "value": "通常需要 1–2 分鐘"
           }
         }
       }

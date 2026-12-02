@@ -13,12 +13,27 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     public let compacts: Bool
     /// Its mode, model and effort, as its mod last read them; none from a mod or daemon of before.
     public let settings: DesktopSettings?
+    /// Claude Code is compacting the conversation there since this moment, in ms since the epoch;
+    /// none between compactions, and from a mod or daemon of before.
+    public let compactingSinceMs: UInt64?
 
-    public init(surface: String?, busy: Bool, compacts: Bool = false, settings: DesktopSettings? = nil) {
+    public init(surface: String?, busy: Bool, compacts: Bool = false, settings: DesktopSettings? = nil,
+                compactingSinceMs: UInt64? = nil) {
         self.surface = surface
         self.busy = busy
         self.compacts = compacts
         self.settings = settings
+        self.compactingSinceMs = compactingSinceMs
+    }
+
+    /// When the compaction under way began.
+    public var compactingSince: Date? {
+        compactingSinceMs.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case surface, busy, compacts, settings
+        case compactingSinceMs = "compacting_since"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -27,6 +42,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         busy = try c.decode(Bool.self, forKey: .busy)
         compacts = try c.decodeIfPresent(Bool.self, forKey: .compacts) ?? false
         settings = try c.decodeIfPresent(DesktopSettings.self, forKey: .settings)
+        compactingSinceMs = try c.decodeIfPresent(UInt64.self, forKey: .compactingSinceMs)
     }
 }
 

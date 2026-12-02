@@ -8,7 +8,7 @@
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
 //! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?}` | `{commands, watched}` |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused/pinned/settled, id?, error?}` | `{}` |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compact_start/compact_end/compacted/refused/pinned/settled, id?, error?}` | `{}` |
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?, beside?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
@@ -196,6 +196,8 @@ struct Presence {
     settings: Option<DesktopSettings>,
     /// Its mod pins sessions in the desktop app's sidebar: a mod of before takes `pin` for a stop.
     pins: bool,
+    /// When the compaction under way began, in ms since the epoch.
+    compacting_since: Option<u64>,
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
@@ -670,7 +672,14 @@ impl Desktop {
             let known = state.sessions.get(&poll.session);
             let compacts = poll.compacts || known.is_some_and(|p| p.compacts);
             let settings = known.and_then(|p| p.settings.clone());
-            let presence = DesktopPresence { surface: poll.surface.clone(), busy: poll.busy, compacts, settings };
+            let compacting_since = known.and_then(|p| p.compacting_since);
+            let presence = DesktopPresence {
+                surface: poll.surface.clone(),
+                busy: poll.busy,
+                compacts,
+                settings,
+                compacting_since,
+            };
             match state.sessions.get_mut(&poll.session) {
                 Some(p) => {
                     let changed = p.public() != presence;
@@ -695,6 +704,7 @@ impl Desktop {
                             compacts,
                             settings: None,
                             pins: poll.pins,
+                            compacting_since: None,
                         },
                     );
                     Some(presence)
@@ -740,6 +750,11 @@ impl Desktop {
                     let mut state = self.state.lock().unwrap();
                     let Some(p) = state.sessions.get_mut(&event.session) else { return };
                     p.set_busy(busy);
+                    if !busy {
+                        // A compaction ends before its turn does: a word of its end that was lost
+                        // must not leave the phones waiting on it.
+                        p.compacting_since = None;
+                    }
                     p.seen = Instant::now();
                     p.public()
                 };
@@ -761,6 +776,20 @@ impl Desktop {
                 if existed {
                     self.emit(DesktopEvent::State { session: event.session, presence: None });
                 }
+            }
+            "compact_start" | "compact_end" => {
+                let presence = {
+                    let mut state = self.state.lock().unwrap();
+                    let Some(p) = state.sessions.get_mut(&event.session) else { return };
+                    let since = (event.kind == "compact_start").then(|| p.compacting_since.unwrap_or_else(now_ms));
+                    if p.compacting_since == since {
+                        return;
+                    }
+                    p.compacting_since = since;
+                    p.seen = Instant::now();
+                    p.public()
+                };
+                self.emit(DesktopEvent::State { session: event.session, presence: Some(presence) });
             }
             "compacted" => {
                 if let Some(error) = &event.error {
@@ -888,6 +917,7 @@ impl Presence {
             busy: self.busy,
             compacts: self.compacts,
             settings: self.settings.clone(),
+            compacting_since: self.compacting_since,
         }
     }
 }
@@ -1391,12 +1421,41 @@ mod tests {
         poll(&desktop, "s", false).await;
         assert_eq!(
             desktop.presence("s"),
-            Some(DesktopPresence { surface: Some("desktop".into()), busy: false, compacts: false, settings: None })
+            Some(DesktopPresence {
+                surface: Some("desktop".into()),
+                busy: false,
+                compacts: false,
+                settings: None,
+                compacting_since: None
+            })
         );
         desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), id: None, error: None });
         assert!(desktop.presence("s").unwrap().busy);
         desktop.event(EventBody { session: "s".into(), kind: "end".into(), id: None, error: None });
         assert!(desktop.presence("s").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_compaction_shows_from_its_start_to_its_end() {
+        let desktop = Arc::new(Desktop::default());
+        let event = |kind: &str| EventBody { session: "s".into(), kind: kind.into(), id: None, error: None };
+        poll(&desktop, "s", true).await;
+        let mut events = desktop.events();
+        desktop.event(event("compact_start"));
+        let since = desktop.presence("s").unwrap().compacting_since.expect("compacting");
+        assert!(
+            matches!(&*events.try_recv().unwrap(), DesktopEvent::State { presence: Some(p), .. } if p.compacting_since == Some(since))
+        );
+        // A poll in the middle tells only what the mod knows of its turn: the compaction stays.
+        poll(&desktop, "s", true).await;
+        assert_eq!(desktop.presence("s").unwrap().compacting_since, Some(since));
+        desktop.event(event("compact_end"));
+        assert_eq!(desktop.presence("s").unwrap().compacting_since, None);
+
+        // Its end lost, the turn's end ends it.
+        desktop.event(event("compact_start"));
+        desktop.event(event("turn_complete"));
+        assert_eq!(desktop.presence("s").unwrap().compacting_since, None);
     }
 
     #[tokio::test]

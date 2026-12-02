@@ -547,6 +547,23 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A compaction of the conversation (`/compact`, the threshold, a phone's button) takes a minute
+  // or two in which no step shows: the phone says so meanwhile. A subagent's own, and one computed
+  // ahead of time, keep nobody waiting.
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined || e.trigger === 'precompute') {
+      return next(e)
+    }
+    // Not awaited: the compaction starts at once. Its end goes once the daemon has its start (or
+    // never will), so a short one can't end before it began.
+    const started = call($, '/v1/event', { session: sessionId, kind: 'compact_start' }).catch(() => undefined)
+    try {
+      return await next(e)
+    } finally {
+      void started.then(() => report($, 'compact_end'))
+    }
+  })
+
   on('turn.start', async ($, e, next) => {
     const started = await next(e)
     if (e.agentId === undefined) {

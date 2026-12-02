@@ -132,7 +132,8 @@ private struct ThoughtWords: View {
 }
 
 /// What Claude does now, as the chat's last row, as the step under way is shown: thinking, with
-/// its time, or writing, or starting; or the phone getting back to the Mac.
+/// its time, or writing, or starting, or compacting the conversation; or the phone getting back to
+/// the Mac.
 struct LiveStatusView: View {
     let status: LiveStatus
 
@@ -147,6 +148,10 @@ struct LiveStatusView: View {
                 working(String(localized: "Writing…"))
             case .starting:
                 working(String(localized: "Starting Claude…"))
+            case .compacting:
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    CompactingNowRow(since: status.since, now: context.date)
+                }
             case .reconnecting(let host):
                 working(String(localized: "Reconnecting to \(host)…"))
             }
@@ -218,5 +223,37 @@ struct ThinkingNowRow: View {
             let seconds = max(0, now.timeIntervalSince(since))
             return Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
         }
+    }
+}
+
+/// Claude Code compacting the conversation, as Claude on the Mac shows it: the dot, `Compacting the
+/// conversation 0:51`, and under it how long that takes.
+struct CompactingNowRow: View {
+    let since: Date?
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                WorkingDot()
+                Text("Compacting the conversation")
+                    .fontWeight(.medium)
+                    .shimmering()
+                if let since {
+                    Text(Duration.seconds(max(0, now.timeIntervalSince(since))).formatted(.time(pattern: .minuteSecond)))
+                        .foregroundStyle(.inkSecondary)
+                        .monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            // Under the words, past the dot's column.
+            Text("Usually 1–2 minutes")
+                .font(.footnote)
+                .foregroundStyle(.inkSecondary)
+                .padding(.leading, 23)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

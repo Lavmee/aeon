@@ -577,6 +577,9 @@ pub enum Response {
         /// Its mode, model and effort (`DesktopPresence::settings`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         settings: Option<DesktopSettings>,
+        /// Claude Code is compacting the conversation (`DesktopPresence::compacting_since`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        compacting_since: Option<u64>,
     },
     /// The session's mod could not do a `DesktopAction::SetMode` or `Override` (`Subscribe`):
     /// why, in the desktop app's words.
@@ -847,6 +850,11 @@ pub struct DesktopPresence {
     /// Its mode, model and effort, as its mod last read them; none from a mod of before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<DesktopSettings>,
+    /// Claude Code is compacting the conversation there (`/compact`, its own threshold, a phone's
+    /// `DesktopAction::Compact`) since this moment, in ms since the epoch: no turn's work shows
+    /// meanwhile. None between compactions, and from a mod of before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compacting_since: Option<u64>,
 }
 
 /// What a session open on the Mac runs with, as its mod read it: the desktop app's own menus
@@ -1212,10 +1220,11 @@ mod tests {
             surface: Some("desktop".into()),
             compacts: true,
             settings: Some(settings),
+            compacting_since: Some(1_764_700_000_000),
         };
         assert_eq!(
             serde_json::to_string(&state).unwrap(),
-            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true}}"#
+            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000}"#
         );
         let refused = serde_json::to_string(&Response::DesktopRefused { error: "no".into() }).unwrap();
         assert_eq!(refused, r#"{"type":"desktop_refused","error":"no"}"#);
