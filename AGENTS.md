@@ -113,7 +113,20 @@ new ones.
 - Claude's questions (`AskUserQuestion`) and a plan to approve (`ExitPlanMode`) the desktop shows in
   a card of its own, and an answer to the `PermissionRequest` hook doesn't close it. The mod answers
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
-  plan can't be started from the phone: only the card on the Mac can leave plan mode.
+  plan can't be started from the phone: only the card on the Mac can leave plan mode, and both
+  Claude Code (2.1.334) and the desktop keep it to the person there:
+  - For a tool that needs the person (a question, a plan) a hook's `allow` at `tool.check` or
+    `PermissionRequest` doesn't dismiss the dialog, and the mod's own `$.tool.call` of
+    `ExitPlanMode` raises it too.
+  - The mode is the engine's state (`{plugin: 'engine', key: 'mode'}`): a mod reads it and can't
+    write it. Answering `ExitPlanMode` with its result from `tool.call` tells Claude the plan is
+    approved while the session stays in `plan`, its edits held.
+  - The desktop's `set_session_permission_mode` ranks `plan` lowest, so leaving it is going up,
+    which the person at the Mac confirms (the mode below). None of its tools answers its plan card.
+
+  A daemon run is the exception: the daemon answers Claude's permissions itself, so the phone
+  starts the plan there and picks the mode. Look again when `tool.check`'s doc in the engine's
+  types or the desktop's `ccd_session_mgmt` tools change.
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,

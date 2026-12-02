@@ -788,7 +788,8 @@ export const register: Register = on => {
   // permission hook answers: its allow leaves the card waiting. While a phone has the session
   // open, the phone answers them here instead, before the card is raised. Answers to the questions
   // are the tool's result; a plan sent back with what to change is a refusal. Starting on a plan
-  // leaves plan mode, which only the card can do: it, "ask" and no answer go to the card on the Mac.
+  // leaves plan mode, which only the card can do: the engine takes no hook's allow for a plan, and
+  // a mod can't set the mode (AGENTS.md says more). It, "ask" and no answer go to the card on the Mac.
   // Questions that go to the card are put to the phones beside it as well.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (socket === undefined) {
