@@ -108,7 +108,7 @@ struct SessionChatView: View {
         .sensoryFeedback(.warning, trigger: model.unansweredPrompts) { old, new in new > old }
         .onChange(of: model.unansweredPrompts) { old, new in
             if new > old, let request = model.pendingPrompt {
-                AccessibilityNotification.Announcement(String(localized: "Claude wants: \(ToolSummary.displayName(tool: request.toolName))")).post()
+                AccessibilityNotification.Announcement(String(localized: "Claude wants: \(request.tool.name)")).post()
             }
         }
         .sheet(item: $model.selectedTool) { detail in

@@ -33,6 +33,8 @@ let package = Package(
         // their Russian is in its own String Catalog.
         .target(name: "AeonCore", dependencies: ["AeonFFI"], path: "Sources/AeonCore", resources: [.process("Resources")]),
         .target(name: "AeonPush", path: "Sources/AeonPush"),
-        .testTarget(name: "AeonCoreTests", dependencies: ["AeonCore", "AeonPush"], path: "Tests/AeonCoreTests"),
+        // The parity test reads its fixtures by their path: the daemon's tests write them too.
+        .testTarget(name: "AeonCoreTests", dependencies: ["AeonCore", "AeonPush"], path: "Tests/AeonCoreTests",
+                    exclude: ["Fixtures"]),
     ]
 )

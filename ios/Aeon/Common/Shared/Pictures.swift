@@ -3,20 +3,6 @@ import CryptoKit
 import ImageIO
 import SwiftUI
 
-/// A picture in a transcript line: its number among the line's pictures, and its size in pixels
-/// when the Mac told it with the line.
-struct PicturePlace: Hashable, Sendable {
-    let index: Int
-    var width: Int?
-    var height: Int?
-
-    /// Width over height.
-    var aspect: CGFloat? {
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return CGFloat(width) / CGFloat(height)
-    }
-}
-
 /// A picture of a transcript line, by its place: the line, and where in it. The Mac sends lines
 /// without the pictures' bytes; this is how one is asked for.
 struct LinePicture: Hashable, Sendable {

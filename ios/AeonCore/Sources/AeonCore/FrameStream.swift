@@ -19,9 +19,9 @@ final class FrameStream: Sendable {
         }
         guard let text else { return nil }
         let data = Data(text.utf8)
-        // Most frames of a session are its lines: those skip the decoder.
-        if let entry = Response.entry(fromFrame: data) {
-            return entry
+        // Most frames of a session are its lines: those skip the decoder of the rest.
+        if let record = Response.record(fromFrame: data) {
+            return record
         }
         return try JSONDecoder().decode(Response.self, from: data)
     }

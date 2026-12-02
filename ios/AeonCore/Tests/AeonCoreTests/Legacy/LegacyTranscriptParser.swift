@@ -1,12 +1,16 @@
-import AeonCore
+@testable import AeonCore
 import Foundation
+
+// The parser the apps had before the timeline, frozen as it was: the oracle the Mac's records are
+// held to (`TimelineParityTests`). It reads Claude Code's transcript lines as the Mac sent them
+// then. Its texts are the English the apps showed.
 
 /// Turns Claude Code's JSONL transcript entries into chat pieces, skipping
 /// bookkeeping entries, meta messages, system reminders and subagent chatter. What Claude Code
 /// itself puts in the user's turn (a background task ending, another session's message) is a
 /// quiet line, not your message.
-enum TranscriptParser {
-    static func pieces(of entry: JSONValue) -> [TranscriptPiece] {
+enum LegacyTranscriptParser {
+    static func pieces(of entry: JSONValue) -> [LegacyPiece] {
         guard let type = entry["type"]?.string,
               entry["isSidechain"]?.bool != true,
               entry["isMeta"]?.bool != true,
@@ -29,7 +33,7 @@ enum TranscriptParser {
             if isNoResponse(entry["message"]) { return [] }
             return assistantPieces(entry["message"]?["content"])
         case "system" where entry["subtype"]?.string == "compact_boundary":
-            return [.notice(String(localized: "Context compacted"))]
+            return [.notice("Context compacted")]
         case "attachment" where entry["attachment"]?["type"]?.string == "queued_command":
             return queuedPieces(entry["attachment"])
         default:
@@ -47,18 +51,18 @@ enum TranscriptParser {
 
     /// - Parameter result: the line's `toolUseResult`, which tells of its one tool result: for an
     ///   edit, its hunks.
-    private static func userPieces(_ content: JSONValue?, result: JSONValue?) -> [TranscriptPiece] {
+    private static func userPieces(_ content: JSONValue?, result: JSONValue?) -> [LegacyPiece] {
         switch content {
         case .string(let text):
-            if text.hasPrefix("[Request interrupted") { return [.notice(String(localized: "Interrupted"))] }
+            if text.hasPrefix("[Request interrupted") { return [.notice("Interrupted")] }
             // Older transcripts don't say where a turn came from.
             if isTaskNotification(text) { return taskPieces(text) }
             if isCommandOutput(text) { return commandOutput(text).map { [.notice($0)] } ?? [] }
             return visibleText(text).map { [.userText($0)] } ?? []
         case .array(let blocks):
             let results = blocks.filter { $0["type"]?.string == "tool_result" }.count
-            let hunks = results == 1 ? result?["structuredPatch"].flatMap(FileEdit.hunks(patch:)) : nil
-            var pieces: [TranscriptPiece] = []
+            let hunks = results == 1 ? result?["structuredPatch"].flatMap(LegacyMeaning.hunks(patch:)) : nil
+            var pieces: [LegacyPiece] = []
             var texts: [String] = []
             // Numbered as the Mac numbers them to send one: the blocks in order, a tool result's
             // own where the result is.
@@ -68,7 +72,7 @@ enum TranscriptParser {
                 switch block["type"]?.string {
                 case "text":
                     if block["text"]?.string?.hasPrefix("[Request interrupted") == true {
-                        pieces.append(.notice(String(localized: "Interrupted")))
+                        pieces.append(.notice("Interrupted"))
                     } else if let text = block["text"]?.string, isTaskNotification(text) {
                         pieces += taskPieces(text)
                     } else if let text = block["text"]?.string, isCommandOutput(text) {
@@ -111,7 +115,7 @@ enum TranscriptParser {
         return PicturePlace(index: index, width: source?["width"]?.number.map(Int.init), height: source?["height"]?.number.map(Int.init))
     }
 
-    private static func assistantPieces(_ content: JSONValue?) -> [TranscriptPiece] {
+    private static func assistantPieces(_ content: JSONValue?) -> [LegacyPiece] {
         guard let blocks = content?.array else {
             return content?.string.map { [.assistantText($0)] } ?? []
         }
@@ -158,7 +162,7 @@ enum TranscriptParser {
 
     /// What reached Claude while it worked, joined to the turn rather than a turn of its own: your
     /// message, a background task ending, another session's message.
-    private static func queuedPieces(_ queued: JSONValue?) -> [TranscriptPiece] {
+    private static func queuedPieces(_ queued: JSONValue?) -> [LegacyPiece] {
         let prompt = queued?["prompt"]
         if queued?["commandMode"]?.string == "task-notification" || queued?["origin"]?["kind"]?.string == "task-notification" {
             return taskPieces(text(of: prompt))
@@ -173,7 +177,7 @@ enum TranscriptParser {
 
     /// `Report from agent “general-purpose”`, or another session's message.
     private static func peerNotice(_ origin: JSONValue?) -> String {
-        origin?["name"]?.string.map { String(localized: "Report from agent “\($0)”") } ?? String(localized: "Message from another session")
+        origin?["name"]?.string.map { "Report from agent “\($0)”" } ?? "Message from another session"
     }
 
     /// A slash command as it was typed, `/review 12`, from what Claude Code records of it:
@@ -208,8 +212,8 @@ enum TranscriptParser {
     }
 
     /// A background task's end: the line in the chat, and the end of the task the call started.
-    private static func taskPieces(_ text: String) -> [TranscriptPiece] {
-        var pieces: [TranscriptPiece] = [.notice(taskNotice(text))]
+    private static func taskPieces(_ text: String) -> [LegacyPiece] {
+        var pieces: [LegacyPiece] = [.notice(taskNotice(text))]
         if let toolUseId = tag("tool-use-id", in: text) {
             // `Background command "Build" failed (exit code 2)`
             let exitCode = tag("summary", in: text)
@@ -236,11 +240,11 @@ enum TranscriptParser {
         let name = parts.count >= 3 ? String(parts[1]) : nil
         switch tag("status")?.lowercased() {
         case "failed", "error":
-            return name.map { String(localized: "Background task “\($0)” failed") } ?? String(localized: "Background task failed")
+            return name.map { "Background task “\($0)” failed" } ?? "Background task failed"
         case "killed", "stopped", "cancelled", "canceled":
-            return name.map { String(localized: "Background task “\($0)” stopped") } ?? String(localized: "Background task stopped")
+            return name.map { "Background task “\($0)” stopped" } ?? "Background task stopped"
         default:
-            return name.map { String(localized: "Background task “\($0)” finished") } ?? String(localized: "Background task finished")
+            return name.map { "Background task “\($0)” finished" } ?? "Background task finished"
         }
     }
 

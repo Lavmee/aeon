@@ -29,15 +29,17 @@ struct DecisionCard: View {
     }
 
     private var summary: String {
-        ToolSummary.text(tool: request.toolName, input: request.input, cwd: cwd)
+        ToolSummary.text(request.tool, cwd: cwd)
     }
+
+    private var traits: ToolTraits { ToolTraits(request.tool) }
 
     // MARK: The question
 
     @ViewBuilder
     private var question: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ToolSummary.symbol(tool: request.toolName))
+            Image(systemName: traits.step.symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.waiting)
                 .frame(width: 32, height: 32)
@@ -45,7 +47,7 @@ struct DecisionCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(ToolSummary.question(tool: request.toolName))
+                    Text(ToolSummary.question(traits))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,7 +153,7 @@ struct DecisionCard: View {
 
     /// An edit asked about in a session that asks before each: the answer can stop the asking.
     private var allowsAllEdits: Bool {
-        ["Edit", "MultiEdit", "Write", "NotebookEdit"].contains(request.toolName)
+        traits.step == .edit
             && (model.isFromMac(request) ? model.macMode == "default" : model.mode == .standard)
     }
 
@@ -162,22 +164,22 @@ struct DecisionCard: View {
     }
 
     private var about: String? {
-        let input = request.input
-        switch request.toolName {
-        case "Edit", "MultiEdit", "Write":
-            let diff = DiffStat(tool: request.toolName, input: input)
+        let tool = request.tool
+        switch tool.kind {
+        case .edit(_?), .write:
+            let diff = DiffStat(tool)
             return [summary, diff.map { "+\($0.added) −\($0.removed)" }].compactMap { $0 }.joined(separator: " · ")
-        case "WebFetch":
-            return input["url"]?.string.flatMap { URL(string: $0)?.host() }
+        case .fetch:
+            return tool.args["url"]?.string.flatMap { URL(string: $0)?.host() }
         default:
-            let description = request.description ?? input["description"]?.string
+            let description = request.description ?? ToolSummary.description(of: tool)
             return description == summary ? nil : description
         }
     }
 
     /// What the request is: the command, or the lines an edit changes.
     private var blockContent: AnyView? {
-        if let hunks = FileEdit.hunks(tool: request.toolName, input: request.input) {
+        if let hunks = FileEdit.hunks(of: request.tool) {
             let lines = hunks.flatMap(\.lines).filter { $0.kind != .kept }
             guard !lines.isEmpty else { return nil }
             return AnyView(VStack(alignment: .leading, spacing: 2) {
@@ -194,7 +196,7 @@ struct DecisionCard: View {
             .font(.system(size: 13, design: .monospaced)))
         }
         guard !summary.isEmpty else { return nil }
-        let text = request.toolName == "Bash" ? request.input["command"]?.string ?? summary : summary
+        let text = if case .command(let command, _, _) = request.tool.kind { command } else { summary }
         return AnyView(Text(text)
             .font(.system(size: 14, design: .monospaced))
             .foregroundStyle(.ink)
@@ -207,7 +209,7 @@ struct DecisionCard: View {
     @ViewBuilder
     private var explanation: some View {
         HStack(spacing: 12) {
-            Text(ToolSummary.denial(tool: request.toolName))
+            Text(ToolSummary.denial(traits))
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)

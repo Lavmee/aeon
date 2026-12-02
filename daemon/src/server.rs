@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aeon_proto::{
-    DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, SubscribeInput, write_entry, write_frame,
+    DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, SubscribeInput, write_frame,
 };
 use anyhow::{Context, Result, bail};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -15,6 +15,7 @@ use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::agents::claude;
 use crate::changes::Changes;
 use crate::commands::Commands;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
@@ -24,8 +25,8 @@ use crate::limits::Limits;
 use crate::models::Models;
 use crate::push::Pusher;
 use crate::run::{self, PERMISSION_MODES, RunSpec};
-use crate::sessions::{self, Tail};
-use crate::shape::{self, Base};
+use crate::sessions::{self, Batch, Form, Tail};
+use crate::shape::Base;
 use crate::sidebar::Sidebar;
 use crate::store::{Store, now_ms};
 use crate::uploads;
@@ -200,7 +201,7 @@ async fn dispatch(
         Request::WatchSessions { limit, decisions } => {
             watch_sessions(daemon, limit, decisions == Some(true), reader, send).await
         }
-        Request::Subscribe { session_id, from_line, tail, watch } => {
+        Request::Subscribe { session_id, from_line, tail, watch, timeline } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
             let p = path.clone();
@@ -215,21 +216,21 @@ async fn dispatch(
             })
             .await??;
             let watch = watch.unwrap_or(true);
-            subscribe(daemon, &session_id, &path, offset, line, watch, reader, send).await
+            let form = form(timeline);
+            subscribe(daemon, &session_id, &path, offset, line, form, watch, reader, send).await
         }
-        Request::History { session_id, before_line, limit } => {
+        Request::History { session_id, before_line, limit, timeline } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let from_line = before_line.saturating_sub(limit.clamp(1, 2000));
             let index = daemon.index.clone();
-            let entries = tokio::task::spawn_blocking(move || -> Result<Vec<(u64, Vec<u8>)>> {
+            let form = form(timeline);
+            let batch = tokio::task::spawn_blocking(move || -> Result<Batch> {
                 let (offset, count) = index.locate(&path, from_line)?;
-                let mut tail = Tail::open_at(&path, offset, from_line.min(count))?;
+                let mut tail = Tail::open_at(&path, offset, from_line.min(count), form)?;
                 tail.read_available(before_line.min(count).saturating_sub(from_line))
             })
             .await??;
-            for (line, entry) in &entries {
-                write_entry(send, *line, entry).await?;
-            }
+            send.write_all(&batch.frames).await?;
             write_frame(send, &Response::HistoryEnd { from_line }).await
         }
         Request::Upload { name, data } => {
@@ -474,6 +475,7 @@ async fn subscribe(
     path: &Path,
     offset: u64,
     first_line: u64,
+    form: Form,
     watch: bool,
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
@@ -482,14 +484,11 @@ async fn subscribe(
     let mut events = daemon.desktop.events();
     let mut changes = daemon.changes.subscribe();
     let mut watching = watch.then(|| daemon.desktop.watch(session_id));
-    let mut tail = Some(Tail::open_at(path, offset, first_line)?);
+    let mut tail = Some(Tail::open_at(path, offset, first_line, form)?);
     loop {
         let batch = read(&mut tail, BATCH).await?;
-        let done = (batch.len() as u64) < BATCH;
-        for (line, entry) in &batch {
-            write_entry(send, *line, entry).await?;
-        }
-        if done {
+        send.write_all(&batch.frames).await?;
+        if batch.lines < BATCH {
             break;
         }
     }
@@ -557,10 +556,8 @@ async fn subscribe(
         };
         if look {
             let batch = read(&mut tail, u64::MAX).await?;
-            for (line, entry) in &batch {
-                write_entry(send, *line, entry).await?;
-            }
-            if batch.iter().any(|(_, entry)| shape::is_stub(entry)) {
+            send.write_all(&batch.frames).await?;
+            if batch.shape {
                 let now = context_base(daemon, path).await;
                 if let Some(now) = now
                     && base != Some(now)
@@ -573,8 +570,13 @@ async fn subscribe(
     }
 }
 
+/// How a client asked for transcript lines.
+fn form(timeline: Option<bool>) -> Form {
+    if timeline == Some(true) { Form::Record } else { Form::Entry }
+}
+
 /// Reads on a blocking thread, the tail going there and back.
-async fn read(tail: &mut Option<Tail>, max: u64) -> Result<Vec<(u64, Vec<u8>)>> {
+async fn read(tail: &mut Option<Tail>, max: u64) -> Result<Batch> {
     let mut t = tail.take().context("tail lost")?;
     let (t, batch) = tokio::task::spawn_blocking(move || {
         let batch = t.read_available(max);
@@ -867,6 +869,7 @@ fn permission_request(ask: &PermissionAsk) -> Response {
         input: ask.input.clone(),
         tool_use_id: ask.tool_use_id.clone(),
         description: ask.description.clone(),
+        tool: Some(claude::tool(&ask.tool_name, &ask.input)),
     }
 }
 

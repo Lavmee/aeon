@@ -114,7 +114,7 @@ private struct DecisionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(decision.title ?? ToolSummary.displayName(tool: decision.request.toolName))
+            Text(decision.title ?? decision.request.tool.name)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
             if let what = decision.request.input["command"]?.string ?? decision.request.input["file_path"]?.string {
@@ -146,6 +146,6 @@ private struct DecisionRow: View {
     }
 
     private var isPlain: Bool {
-        decision.request.toolName != "AskUserQuestion" && decision.request.toolName != "ExitPlanMode"
+        decision.request.tool.lone == nil
     }
 }

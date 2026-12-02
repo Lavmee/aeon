@@ -71,7 +71,9 @@ public final class RemoteHost: Sendable {
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
-                            case .entry(let line, let entry, let raw): continuation.yield(.entry(line: line, entry: entry, raw: raw))
+                            case .record(let line): continuation.yield(.record(line))
+                            // A Mac from before the timeline sends lines this app can't read.
+                            case .entry: throw RemoteError.outdated
                             case .caughtUp(let next, let first): continuation.yield(.caughtUp(nextLine: next, firstLine: first))
                             case .desktopState(let presence): continuation.yield(.desktop(presence))
                             case .permissionRequest(let request): continuation.yield(.permission(request))
@@ -135,7 +137,8 @@ public final class RemoteHost: Sendable {
         var lines: [TranscriptLine] = []
         while let frame = try await stream.next() {
             switch frame {
-            case .entry(let line, let entry, let raw): lines.append(TranscriptLine(line: line, entry: entry, raw: raw))
+            case .record(let line): lines.append(line)
+            case .entry: throw RemoteError.outdated
             case .historyEnd(let from): return HistoryPage(lines: lines, fromLine: from)
             case .error(let message): throw RemoteError(message)
             default: break
@@ -440,15 +443,16 @@ public enum SessionListEvent: Sendable {
     case decisions(waiting: [WaitingDecision], settled: [DecisionKey])
 }
 
-/// One transcript line, parsed and as sent.
+/// One transcript line as the timeline has it, and as the Mac sent it, for keeping.
 public struct TranscriptLine: Sendable {
-    public let line: UInt64
-    public let entry: JSONValue
+    public let record: TimelineRecord
+    /// The frame it came in; empty when it came another way.
     public let raw: Data
 
-    public init(line: UInt64, entry: JSONValue, raw: Data) {
-        self.line = line
-        self.entry = entry
+    public var line: UInt64 { record.line }
+
+    public init(record: TimelineRecord, raw: Data) {
+        self.record = record
         self.raw = raw
     }
 }

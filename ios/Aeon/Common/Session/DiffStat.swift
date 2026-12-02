@@ -1,7 +1,7 @@
 import AeonCore
 import Foundation
 
-/// Lines added and removed by an Edit, MultiEdit or Write call, from its input.
+/// Lines added and removed by a call that edits or writes a file, from what it was given.
 struct DiffStat: Hashable, Sendable, Codable {
     let added: Int
     let removed: Int
@@ -11,8 +11,8 @@ struct DiffStat: Hashable, Sendable, Codable {
         self.removed = removed
     }
 
-    init?(tool: String, input: JSONValue) {
-        guard let hunks = FileEdit.hunks(tool: tool, input: input) else { return nil }
+    init?(_ tool: Tool) {
+        guard let hunks = FileEdit.hunks(of: tool) else { return nil }
         self.init(hunks)
     }
 
@@ -65,19 +65,13 @@ struct FileEdit: Hashable, Sendable {
     let path: String
     let hunks: [Hunk]
 
-    /// The hunks of an Edit, MultiEdit or Write call; `nil` for other tools.
-    static func hunks(tool: String, input: JSONValue) -> [Hunk]? {
-        switch tool {
-        case "Edit":
-            return [hunk(old: input["old_string"]?.string ?? "", new: input["new_string"]?.string ?? "")]
-        case "MultiEdit":
-            return (input["edits"]?.array ?? []).map {
-                hunk(old: $0["old_string"]?.string ?? "", new: $0["new_string"]?.string ?? "")
-            }
-        case "Write":
-            return [newFile(input["content"]?.string ?? "")]
-        default:
-            return nil
+    /// The hunks of a call that replaces text in a file or writes a whole one; `nil` for other
+    /// calls, and for an edit that doesn't say what it replaces.
+    static func hunks(of tool: Tool) -> [Hunk]? {
+        switch tool.kind {
+        case .edit(let edits?): edits.map { hunk(old: $0.old, new: $0.new) }
+        case .write(let content): [newFile(content)]
+        default: nil
         }
     }
 
@@ -87,18 +81,14 @@ struct FileEdit: Hashable, Sendable {
         return Hunk(lines: numbered, oldStart: 0, oldCount: 0, newStart: numbered.isEmpty ? 0 : 1, newCount: numbered.count, isNewFile: true)
     }
 
-    /// The hunks of an edit's result (`structuredPatch`), numbered as the file was before and after
-    /// it. `[]` for a file the edit made, whose result has none.
-    static func hunks(patch: JSONValue) -> [Hunk]? {
-        guard let items = patch.array else { return nil }
-        return items.compactMap { item in
-            guard let oldStart = item["oldStart"]?.number.map(Int.init), let newStart = item["newStart"]?.number.map(Int.init),
-                  let texts = item["lines"]?.array?.compactMap(\.string)
-            else { return nil }
-            var old = oldStart
-            var new = newStart
+    /// The hunks of an edit's result, each line numbered as the file was before and after it.
+    /// `[]` for a file the edit made, whose result has none.
+    static func hunks(_ result: [AeonCore.Hunk]) -> [Hunk] {
+        result.map { given in
+            var old = given.oldStart
+            var new = given.newStart
             var lines: [Line] = []
-            for text in texts {
+            for text in given.lines {
                 switch text.first {
                 case "-":
                     lines.append(Line(kind: .removed, text: String(text.dropFirst()), old: old))
@@ -115,8 +105,7 @@ struct FileEdit: Hashable, Sendable {
                     new += 1
                 }
             }
-            return Hunk(lines: lines, oldStart: oldStart, oldCount: item["oldLines"]?.number.map(Int.init) ?? old - oldStart,
-                        newStart: newStart, newCount: item["newLines"]?.number.map(Int.init) ?? new - newStart)
+            return Hunk(lines: lines, oldStart: given.oldStart, oldCount: given.oldCount, newStart: given.newStart, newCount: given.newCount)
         }
     }
 

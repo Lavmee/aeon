@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 
+use aeon_proto::timeline::{Item, Subject};
 use aeon_proto::{
     ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
     parse_pair_uri, truncate, write_frame,
@@ -78,6 +79,9 @@ enum Command {
         /// Answer permission requests of a session open at the Mac: allow | deny | ask.
         #[arg(long)]
         answer: Option<String>,
+        /// The transcript's lines as Claude wrote them, rather than as the timeline has them.
+        #[arg(long)]
+        entries: bool,
     },
     /// Send a message to a session open in Claude on the Mac (through the mod). During a turn it
     /// waits for the turn to end.
@@ -301,16 +305,26 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::Tail { session_id, from, no_follow, answer } => {
+        Command::Tail { session_id, from, no_follow, answer, entries } => {
             let conn = connect(&endpoint, &home).await?;
-            let subscribe =
-                Request::Subscribe { session_id: session_id.clone(), from_line: Some(from), tail: None, watch: None };
+            let subscribe = Request::Subscribe {
+                session_id: session_id.clone(),
+                from_line: Some(from),
+                tail: None,
+                watch: None,
+                timeline: (!entries).then_some(true),
+            };
             let (mut send, mut recv) = request(&conn, &subscribe).await?;
             while let Some(resp) = recv.next::<Response>().await? {
                 match resp {
                     Response::Entry { line, entry } => {
                         if let Some(text) = describe_entry(&entry) {
                             println!("{line:>5} {text}");
+                        }
+                    }
+                    Response::Record(record) => {
+                        for text in record.items.iter().filter_map(describe_item) {
+                            println!("{:>5} {text}", record.line);
                         }
                     }
                     Response::CaughtUp { next_line, .. } => {
@@ -723,6 +737,34 @@ fn short_path(p: &str) -> String {
 }
 
 /// One line for a transcript entry, or None for bookkeeping entries.
+/// One line of a record's item, as the tail prints it.
+fn describe_item(item: &Item) -> Option<String> {
+    let line = |text: &str| truncate(&text.replace('\n', " "), 160);
+    Some(match item {
+        Item::User { text, pictures } if pictures.is_empty() => format!("user      {}", line(text)),
+        Item::User { text, pictures } => format!("user      {} [{} pictures]", line(text), pictures.len()),
+        Item::Text { text } => format!("assistant {}", line(text)),
+        Item::TurnError { kind, text } => format!("error     {kind}: {}", line(text)),
+        Item::Thinking { text } if text.is_empty() => "thinking".into(),
+        Item::Thinking { text } => format!("thinking  {}", line(text)),
+        Item::Call { tool, .. } => {
+            let subject = match &tool.subject {
+                Some(Subject::Path(path)) => path.as_str(),
+                Some(Subject::Text(text)) => text.as_str(),
+                None => "",
+            };
+            let kind = serde_json::to_value(&tool.kind).ok()?.get("kind")?.as_str()?.to_string();
+            format!("call      {kind} {} {}", tool.name, line(subject))
+        }
+        Item::Result(result) => {
+            format!("{}    {}", if result.error { "failed" } else { "result" }, line(&result.output))
+        }
+        Item::Notice { notice } => format!("notice    {}", serde_json::to_string(notice).ok()?),
+        Item::TaskEnded { status, .. } => format!("task      {status:?}"),
+        Item::Unknown => return None,
+    })
+}
+
 fn describe_entry(e: &Value) -> Option<String> {
     let kind = e.get("type")?.as_str()?;
     match kind {

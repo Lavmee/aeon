@@ -102,7 +102,7 @@ final class Notifier {
         for (id, decision) in waiting where !told.contains(id) {
             told.insert(id)
             guard defaults.bool(forKey: Setting.decisions), !quiet else { continue }
-            post(id: id, title: decision.title ?? "Claude", subtitle: ToolSummary.displayName(tool: decision.request.toolName),
+            post(id: id, title: decision.title ?? "Claude", subtitle: decision.request.tool.name,
                  body: Self.what(decision.request), category: Self.isPlain(decision.request) ? Self.decisionCategory : Self.questionCategory)
         }
 
@@ -125,7 +125,7 @@ final class Notifier {
 
     /// Claude asks only to run something, not a question or a plan: Allow and Deny answer it.
     private static func isPlain(_ request: PermissionRequest) -> Bool {
-        request.toolName != "AskUserQuestion" && request.toolName != "ExitPlanMode"
+        request.tool.lone == nil
     }
 
     /// The command, the file, or what Claude says it is about.

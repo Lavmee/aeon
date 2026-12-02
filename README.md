@@ -447,8 +447,8 @@ is in [llms.txt](llms.txt).
 | `pair {token, device_name}` | `paired` (open to anyone; the token is single use) |
 | `list_sessions {limit, before_ms?}` | `sessions {sessions, more}`: id, title, cwd, branch, entrypoint, running; `before_ms` for the next page |
 | `watch_sessions {limit}` | `sessions {sessions, more}`, `limits {windows, observed_at_ms}`, then `sessions_changed {sessions, removed}` and new `limits` on every change |
-| `subscribe {session_id, from_line \| tail}` | `entry {line, entry}` × N, `caught_up {next_line, first_line}`, then new `entry` live |
-| `history {session_id, before_line, limit}` | `entry` × N (the lines before `before_line`), `history_end {from_line}` |
+| `subscribe {session_id, from_line \| tail, timeline}` | `record {line, time, items, meta}` × N, `caught_up {next_line, first_line}`, then new `record` live; without `timeline`, `entry {line, entry}` |
+| `history {session_id, before_line, limit, timeline}` | `record` × N (the lines before `before_line`), `history_end {from_line}` |
 | `run {session_id \| cwd, prompt, permission_mode, model}` | `claude {event}` (raw stream-json), `permission_request`, `run_finished` |
 | `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `decide {request_id, decision: allow\|deny\|ask, message, updated_permissions?}`, `set_mode {mode}` (only below the current one), `override {model?, effort?, title?}` (the model and effort over the Mac's menu; neither, to lift it). A message during a turn waits for its end |
 | `upload {name, data}` | `uploaded {path}`; `data` is base64, up to 20 MB |
