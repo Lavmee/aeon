@@ -1,0 +1,1242 @@
+[
+  {
+    "line": 0
+  },
+  {
+    "line": 1
+  },
+  {
+    "line": 2,
+    "time": "2026-11-20T10:00:02.002Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "/model opus"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 3,
+    "time": "2026-11-20T10:00:03.003Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "command_output",
+          "text": "Set model to opus x"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 4,
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 5,
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 6,
+    "time": "2026-11-20T10:00:06.006Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "Fix the build, please."
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 7,
+    "time": "2026-11-20T10:00:07.007Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "Look at this error: boom\n\nAnd this",
+        "pictures": [
+          {
+            "index": 0,
+            "width": 3,
+            "height": 2
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 8,
+    "time": "2026-11-20T10:00:08.008Z",
+    "items": [
+      {
+        "type": "thinking",
+        "text": "Let me look."
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main",
+      "context_tokens": 3210
+    }
+  },
+  {
+    "line": 9,
+    "time": "2026-11-20T10:00:09.009Z",
+    "items": [
+      {
+        "type": "thinking",
+        "text": ""
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 10,
+    "time": "2026-11-20T10:00:10.010Z",
+    "items": [
+      {
+        "type": "text",
+        "text": "I'll check the logs."
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 11,
+    "time": "2026-11-20T10:00:11.011Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t1",
+        "tool": {
+          "name": "Bash",
+          "subject": {
+            "text": "swift build"
+          },
+          "kind": "command",
+          "command": "cd /Users/dev/app && cd sub && swift build\nswift test",
+          "description": "Build the app\nand more"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 12,
+    "time": "2026-11-20T10:00:12.012Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t1",
+        "output": "Build complete!"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 13,
+    "time": "2026-11-20T10:00:13.013Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t2",
+        "tool": {
+          "name": "Bash",
+          "subject": {
+            "text": "sleep 100"
+          },
+          "kind": "command",
+          "command": "\nsleep 100",
+          "description": "Wait a while",
+          "background": true
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 14,
+    "time": "2026-11-20T10:00:14.014Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t2",
+        "output": "Command running in background with ID: b1",
+        "background": true
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 15,
+    "time": "2026-11-20T10:00:15.015Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t3",
+        "tool": {
+          "name": "Read",
+          "subject": {
+            "path": "/Users/dev/app/Sources/Main.swift"
+          },
+          "kind": "read",
+          "args": {
+            "file_path": "/Users/dev/app/Sources/Main.swift",
+            "limit": 5,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 16,
+    "time": "2026-11-20T10:00:16.016Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t3",
+        "output": "1 import Foundation",
+        "pictures": [
+          {
+            "index": 0,
+            "width": 3,
+            "height": 2
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 17,
+    "time": "2026-11-20T10:00:17.017Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t4",
+        "tool": {
+          "name": "Edit",
+          "subject": {
+            "path": "/Users/dev/app/Sources/Main.swift"
+          },
+          "kind": "edit",
+          "edits": [
+            {
+              "old": "let a = 1\nlet b = 2",
+              "new": "let a = 1\nlet b = 3"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 18,
+    "time": "2026-11-20T10:00:18.018Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t4",
+        "output": "The file has been updated.",
+        "hunks": [
+          {
+            "old_start": 5,
+            "old_count": 2,
+            "new_start": 5,
+            "new_count": 2,
+            "lines": [
+              " let a = 1",
+              "-let b = 2",
+              "+let b = 3",
+              "\\ No newline at end of file"
+            ]
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 19,
+    "time": "2026-11-20T10:00:19.019Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t5",
+        "tool": {
+          "name": "Write",
+          "subject": {
+            "path": "/Users/dev/app/New.swift"
+          },
+          "kind": "write",
+          "content": "one\ntwo\n"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 20,
+    "time": "2026-11-20T10:00:20.020Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t5",
+        "output": "File created",
+        "hunks": []
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 21,
+    "time": "2026-11-20T10:00:21.021Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t6",
+        "tool": {
+          "name": "MultiEdit",
+          "subject": {
+            "path": "/elsewhere/x.txt"
+          },
+          "kind": "edit",
+          "edits": [
+            {
+              "old": "a",
+              "new": "b"
+            },
+            {
+              "old": "c\nd",
+              "new": "c"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 22,
+    "time": "2026-11-20T10:00:22.022Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t6",
+        "error": true,
+        "output": "Error: no match"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 23,
+    "time": "2026-11-20T10:00:23.023Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t7",
+        "tool": {
+          "name": "Grep",
+          "subject": {
+            "path": "/Users/dev/app/Sources"
+          },
+          "kind": "search",
+          "args": {
+            "output_mode": "content",
+            "path": "/Users/dev/app/Sources",
+            "pattern": "TODO"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t8",
+        "tool": {
+          "name": "Glob",
+          "subject": {
+            "text": "**/*.swift"
+          },
+          "kind": "search",
+          "args": {
+            "pattern": "**/*.swift"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 24,
+    "time": "2026-11-20T10:00:24.024Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t7",
+        "output": "a.swift:1: TODO"
+      },
+      {
+        "type": "result",
+        "call": "t8",
+        "output": "a.swift"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 25,
+    "time": "2026-11-20T10:00:25.025Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t9",
+        "tool": {
+          "name": "WebFetch",
+          "subject": {
+            "text": "https://example.com/docs"
+          },
+          "kind": "fetch",
+          "args": {
+            "prompt": "Summarize",
+            "url": "https://example.com/docs\nmore"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t10",
+        "tool": {
+          "name": "WebSearch",
+          "subject": {
+            "text": "swift regex"
+          },
+          "kind": "web_search",
+          "args": {
+            "query": "swift regex"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 26,
+    "time": "2026-11-20T10:00:26.026Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t11",
+        "tool": {
+          "name": "Task",
+          "kind": "agent",
+          "agent": "Explore",
+          "description": "Find callers",
+          "background": true,
+          "args": {
+            "description": "Find callers",
+            "prompt": "Look for every caller",
+            "run_in_background": true,
+            "subagent_type": "Explore"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 27,
+    "time": "2026-11-20T10:00:27.027Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t11",
+        "output": "Async agent launched successfully. agentId: a1",
+        "background": true
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 28,
+    "time": "2026-11-20T10:00:28.028Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t12",
+        "tool": {
+          "name": "TodoWrite",
+          "kind": "todo",
+          "items": [
+            {
+              "text": "Build",
+              "active_text": "Building",
+              "status": "done"
+            },
+            {
+              "text": "Test",
+              "active_text": "Testing",
+              "status": "in_progress"
+            },
+            {
+              "text": "Ship",
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 29,
+    "time": "2026-11-20T10:00:29.029Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t13",
+        "tool": {
+          "name": "AskUserQuestion",
+          "kind": "question",
+          "questions": [
+            {
+              "question": "Which way?",
+              "header": "Way",
+              "options": [
+                {
+                  "label": "Left",
+                  "description": "The short one"
+                },
+                {
+                  "label": "Right"
+                }
+              ]
+            },
+            {
+              "question": "Ship today?",
+              "header": "Ship",
+              "options": [
+                {
+                  "label": "Yes"
+                },
+                {
+                  "label": "No"
+                }
+              ],
+              "multi_select": true
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 30,
+    "time": "2026-11-20T10:00:30.030Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t13",
+        "output": "The user answered: \"Which way?\"=\"Left\", \"Ship today?\"=\"[No preference]\". Read the answers carefully.",
+        "answers": [
+          {
+            "question": "Which way?",
+            "answer": "Left"
+          },
+          {
+            "question": "Ship today?"
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 31,
+    "time": "2026-11-20T10:00:31.031Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t14",
+        "tool": {
+          "name": "AskUserQuestion",
+          "kind": "question",
+          "questions": [
+            {
+              "question": "Colour?",
+              "options": [
+                {
+                  "label": "Red"
+                },
+                {
+                  "label": "Blue"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 32,
+    "time": "2026-11-20T10:00:32.032Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t14",
+        "output": "User has answered your questions: \"Colour?\"=\"Blue\". You can now continue.",
+        "answers": [
+          {
+            "question": "Colour?",
+            "answer": "Blue"
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 33,
+    "time": "2026-11-20T10:00:33.033Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t15",
+        "tool": {
+          "name": "ExitPlanMode",
+          "kind": "plan",
+          "plan": "# Plan\n1. Do it"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 34,
+    "time": "2026-11-20T10:00:34.034Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t15",
+        "output": "User has approved your plan."
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 35,
+    "time": "2026-11-20T10:00:35.035Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t16",
+        "tool": {
+          "name": "ccd_turn · update_plan",
+          "kind": "progress",
+          "items": [
+            {
+              "text": "Read",
+              "status": "done"
+            },
+            {
+              "text": "Write",
+              "status": "in_progress"
+            },
+            {
+              "text": "Check",
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 36,
+    "time": "2026-11-20T10:00:36.036Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t17",
+        "tool": {
+          "name": "ccd_turn · update_plan",
+          "kind": "progress",
+          "advance": true
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 37,
+    "time": "2026-11-20T10:00:37.037Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t18",
+        "tool": {
+          "name": "ccd_turn · update_plan",
+          "kind": "progress",
+          "done": [
+            1,
+            2
+          ],
+          "start": 3
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 38,
+    "time": "2026-11-20T10:00:38.038Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t19",
+        "tool": {
+          "name": "ToolSearch",
+          "subject": {
+            "text": "select:Read"
+          },
+          "kind": "internal"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 39,
+    "time": "2026-11-20T10:00:39.039Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t19",
+        "output": "Loaded"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 40,
+    "time": "2026-11-20T10:00:40.040Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t20",
+        "tool": {
+          "name": "github · create_issue",
+          "subject": {
+            "text": "Crash on start"
+          },
+          "kind": "other",
+          "args": {
+            "body": "Steps\n1. open",
+            "title": "Crash on start"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 41,
+    "time": "2026-11-20T10:00:41.041Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "t20",
+        "output": "{\"message\":\"Created issue #4\"}"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 42,
+    "time": "2026-11-20T10:00:42.042Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t21",
+        "tool": {
+          "name": "TaskOutput",
+          "kind": "task_control",
+          "action": "output",
+          "target": "task",
+          "args": {
+            "task_id": "b1"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t22",
+        "tool": {
+          "name": "KillShell",
+          "kind": "task_control",
+          "action": "stop",
+          "target": "command",
+          "args": {
+            "shell_id": "b1"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t23",
+        "tool": {
+          "name": "TaskStop",
+          "kind": "task_control",
+          "action": "stop",
+          "target": "task",
+          "args": {
+            "task_id": "a1"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t24",
+        "tool": {
+          "name": "BashOutput",
+          "kind": "task_control",
+          "action": "output",
+          "target": "command",
+          "args": {
+            "bash_id": "b1"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 43,
+    "time": "2026-11-20T10:00:43.043Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t25",
+        "tool": {
+          "name": "Artifact",
+          "subject": {
+            "text": "Report"
+          },
+          "kind": "artifact",
+          "args": {
+            "file_path": "/Users/dev/app/report.html",
+            "title": "Report"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t26",
+        "tool": {
+          "name": "Skill",
+          "subject": {
+            "text": "check"
+          },
+          "kind": "skill",
+          "args": {
+            "skill": "check"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t27",
+        "tool": {
+          "name": "SendMessage",
+          "kind": "message",
+          "args": {
+            "message": "hi",
+            "to": "a1"
+          }
+        }
+      },
+      {
+        "type": "call",
+        "id": "t28",
+        "tool": {
+          "name": "NotebookEdit",
+          "subject": {
+            "path": "/Users/dev/app/n.ipynb"
+          },
+          "kind": "edit",
+          "args": {
+            "cell_id": "c1",
+            "new_source": "x=1",
+            "notebook_path": "/Users/dev/app/n.ipynb"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 44,
+    "time": "2026-11-20T10:00:44.044Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "task",
+          "name": "Wait a while",
+          "status": "failed"
+        }
+      },
+      {
+        "type": "task_ended",
+        "call": "t2",
+        "status": "failed",
+        "exit_code": 2
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 45,
+    "time": "2026-11-20T10:00:45.045Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "task",
+          "name": "Find callers",
+          "status": "finished"
+        }
+      },
+      {
+        "type": "task_ended",
+        "call": "t11",
+        "status": "finished"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 46,
+    "time": "2026-11-20T10:00:46.046Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "also update the README"
+      }
+    ]
+  },
+  {
+    "line": 47
+  },
+  {
+    "line": 48,
+    "time": "2026-11-20T10:00:48.048Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "task",
+          "name": "Server",
+          "status": "stopped"
+        }
+      }
+    ]
+  },
+  {
+    "line": 49,
+    "time": "2026-11-20T10:00:49.049Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "report",
+          "from": "general-purpose"
+        }
+      }
+    ]
+  },
+  {
+    "line": 50
+  },
+  {
+    "line": 51,
+    "time": "2026-11-20T10:00:51.051Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "report"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 52,
+    "time": "2026-11-20T10:00:52.052Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "interrupted"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 53,
+    "time": "2026-11-20T10:00:53.053Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "interrupted"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 54,
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 55,
+    "time": "2026-11-20T10:00:55.055Z",
+    "items": [
+      {
+        "type": "turn_error",
+        "kind": "rate_limit",
+        "text": "You've hit your limit"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 56,
+    "time": "2026-11-20T10:00:56.056Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "compacted"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "feature",
+      "compacted": {
+        "pre_tokens": 155000
+      }
+    }
+  },
+  {
+    "line": 57,
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 58,
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 59,
+    "time": "2026-11-20T10:00:59.059Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "t29",
+        "tool": {
+          "name": "ccd_turn · wrap_up",
+          "kind": "next_step",
+          "recap": "Built it.",
+          "ask": "Ship it?",
+          "replies": [
+            "Yes, ship"
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 60,
+    "time": "2026-11-20T10:01:00.060Z",
+    "items": [
+      {
+        "type": "text",
+        "text": "plain string reply"
+      }
+    ],
+    "meta": {
+      "cwd": "/Users/dev/app",
+      "branch": "main"
+    }
+  },
+  {
+    "line": 61
+  }
+]

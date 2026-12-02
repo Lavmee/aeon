@@ -319,14 +319,21 @@ new ones.
   inside the SDK and can't draw past its edges. Where the chip and the field's top are, the card
   learns in window coordinates through UIKit (`WindowFrame`): SwiftUI's `.global` is its own hosting
   controller's space.
-- The daemon lightens lines for the phone (`daemon/src/light.rs`): it drops images' bytes (keeping
-  the size: `width`/`height` next to `omitted_bytes`), thinking signatures, the files in edits'
-  results, and cuts long texts.
+- The apps don't read Claude's transcripts: the daemon turns each line into a record of the
+  timeline (`daemon/src/agents/claude.rs`, the types in `proto/src/timeline.rs`, "The timeline" in
+  `llms.txt`), and the apps draw records (`TranscriptState`), what a call is and does from its
+  `Tool` (`ToolTraits` in `AeonCore`, the words in `Shared/ToolSummary.swift`). A change in how
+  Claude Code writes something goes in the adapter; `TimelineParityTests` hold its reading to the
+  apps' reading from before (`Legacy/` in the tests): run it on real sessions after such a change.
+  An app that doesn't ask for the timeline gets lines lightened (`daemon/src/light.rs`): images
+  without their bytes (keeping the size: `width`/`height` next to `omitted_bytes`), thinking
+  signatures, the files in edits' results, long texts cut. A line too big to go whole is read
+  that way for a record too.
 - The phone asks for an image with an `image` request (`daemon/src/images.rs`) when it shows it: by
   the transcript line and its number among the line's images (the message's blocks in order, inside
   a `tool_result` its own) or by the path of a file uploaded from the phone, only from the uploads
-  folder. On the phone `TranscriptParser` counts the numbers by the same rule; change one, change
-  both. The image cache is `Shared/Pictures.swift` (memory and Caches).
+  folder. The adapter numbers a record's pictures by the same rule; change one, change both. The
+  image cache is `Shared/Pictures.swift` (memory and Caches).
 
 ## The menu bar app
 
@@ -420,8 +427,9 @@ looked for: walking the home folder would ask for access to Documents.
 - The chat lies in a drawer (`Sessions/SessionDrawer.swift`): the session list slides out on the
   left, and the open session's panel on the right (`Session/SessionPanel.swift`). Both sides are one
   `DrawerState` and one gesture.
-- The phone app keeps transcript lines in SQLite (`Shared/LocalStore.swift`). If the daemon starts
-  giving lines differently, raise `linesFormat`: the lines are dropped once. Beside them it keeps
+- The phone app keeps the transcript's records in SQLite (`Shared/LocalStore.swift`), as the frames
+  they came in. If the daemon starts giving records differently, raise `linesFormat`: the lines
+  are dropped once. Beside them it keeps
   the ends of the turns it ran (`TurnEnd`), which the transcript doesn't have, by the Mac's number
   of the line each goes before: they stay when the lines are dropped, and the chat built anew puts
   them back after their turn's last records.

@@ -13,20 +13,13 @@ struct NextStep: Hashable, Sendable {
     /// a pull request) are buttons only on the Mac.
     let replies: [String]
 
-    /// `{"recap": …, "ask": …, "actions": [{"label": …}, {"action": "commit"}]}`; none without a
-    /// question: a recap alone draws no box.
-    init?(id: String, input: JSONValue) {
-        guard let question = input["ask"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty
-        else { return nil }
+    /// None without a question: a recap alone draws no box.
+    init?(id: String, recap: String, question: String?, replies: [String]) {
+        guard let question, !question.isEmpty else { return nil }
         self.id = id
+        self.recap = recap
         self.question = question
-        recap = input["recap"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        replies = (input["actions"]?.array ?? []).compactMap { action in
-            guard action["action"]?.string == nil,
-                  let label = action["label"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty
-            else { return nil }
-            return label
-        }
+        self.replies = replies
     }
 }
 

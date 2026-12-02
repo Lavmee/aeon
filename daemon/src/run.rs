@@ -19,6 +19,7 @@ use tokio::process::{ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
+use crate::agents::claude;
 use crate::desktop::PermissionAsk;
 
 pub const PERMISSION_MODES: &[&str] =
@@ -790,6 +791,7 @@ fn permission_request(request_id: String, req: &Value) -> Response {
         input: req.get("input").cloned().unwrap_or(Value::Null),
         tool_use_id: s("tool_use_id"),
         description: s("description").or_else(|| s("title")).or_else(|| s("decision_reason")),
+        tool: Some(claude::tool(&s("tool_name").unwrap_or_default(), req.get("input").unwrap_or(&Value::Null))),
     }
 }
 
@@ -873,7 +875,10 @@ mod tests {
             let mut before_answer = Some(before_answer);
             loop {
                 match replies.next::<Response>().await.unwrap().unwrap() {
-                    Response::PermissionRequest { request_id, .. } => {
+                    Response::PermissionRequest { request_id, tool, .. } => {
+                        // The phone's card reads the call from the timeline's tool, not Claude's input.
+                        let kind = tool.map(|tool| tool.kind);
+                        assert!(matches!(kind, Some(aeon_proto::timeline::ToolKind::Command { .. })), "{kind:?}");
                         if let Some(first) = before_answer.take() {
                             first(to_run).await;
                         }

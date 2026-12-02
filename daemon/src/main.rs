@@ -1,6 +1,7 @@
 //! `aeond`: lets paired phones watch and drive Claude Code sessions on this Mac
 //! over iroh (direct QUIC with hole punching, relay fallback, mDNS on the LAN).
 
+mod agents;
 mod changes;
 mod claude_files;
 mod commands;

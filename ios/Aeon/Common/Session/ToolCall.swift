@@ -11,8 +11,8 @@ struct ToolCall: Hashable, Sendable {
     }
 
     let toolUseId: String
-    /// The raw tool name, e.g. `Bash` or `mcp__github__create_issue`.
-    let tool: String
+    /// What kind of call it is, for its words and its symbol.
+    let tool: ToolTraits
     let summary: String
     /// What a command does in words, as Claude described it when it ran it (`Build the app for
     /// the simulator`): the chat shows it over the command itself. None for other tools.
@@ -57,14 +57,9 @@ struct StepGroup: Hashable, Sendable {
     var thoughts: [Thought] = []
     var isExpanded = false
 
-    /// A plan to approve and questions to answer: each a message of its own, not a step.
-    static func standsAlone(_ tool: String) -> Bool {
-        tool == "ExitPlanMode" || tool == "AskUserQuestion"
-    }
-
-    /// The call, when the group is one that stands alone.
+    /// The call, when the group is one that stands alone: a plan to approve, questions to answer.
     var lone: ToolCall? {
-        guard calls.count == 1, let call = calls.first, Self.standsAlone(call.tool) else { return nil }
+        guard calls.count == 1, let call = calls.first, call.tool.standsAlone else { return nil }
         return call
     }
 
@@ -133,10 +128,7 @@ struct Thought: Hashable, Sendable {
 /// Something Claude set going that works beside the chat: a command left running in the
 /// background, or an agent.
 struct BackgroundTask: Hashable, Sendable, Identifiable {
-    enum Kind: Hashable, Sendable {
-        case command
-        case agent
-    }
+    typealias Kind = BackgroundWork.Kind
 
     enum State: Hashable, Sendable {
         case running
@@ -160,43 +152,4 @@ struct BackgroundTask: Hashable, Sendable, Identifiable {
     var ended: Date?
     /// A command's exit code, when its end told it.
     var exitCode: Int?
-}
-
-/// One item of the plan Claude keeps with TodoWrite, or of the task list the desktop app shows.
-struct PlanItem: Hashable, Sendable {
-    enum Status: Hashable, Sendable {
-        case pending
-        case inProgress
-        case done
-    }
-
-    let text: String
-    /// How it reads while under way: `Checking the build`.
-    let activeText: String
-    let status: Status
-
-    func with(_ status: Status) -> PlanItem {
-        PlanItem(text: text, activeText: activeText, status: status)
-    }
-}
-
-/// One of Claude's questions, and what the person answered.
-struct QuestionAnswer: Hashable, Sendable {
-    let question: String
-    /// `nil` when it was left without an answer.
-    let answer: String?
-
-    /// The answers from the tool's result, which says them as `"question"="answer"`.
-    static func parse(questions: [JSONValue], output: String) -> [QuestionAnswer] {
-        questions.compactMap { item in
-            guard let question = item["question"]?.string else { return nil }
-            guard let start = output.range(of: "\"\(question)\"=\"") else { return QuestionAnswer(question: question, answer: nil) }
-            let rest = output[start.upperBound...]
-            // The answer ends at the quote that a separator or the end follows.
-            let ends = ["\", \"", "\". ", "\"\n"].compactMap { rest.range(of: $0)?.lowerBound }
-            let end = ends.min() ?? (rest.hasSuffix("\"") ? rest.index(before: rest.endIndex) : rest.endIndex)
-            let answer = String(rest[..<end])
-            return QuestionAnswer(question: question, answer: answer.isEmpty || answer == "[No preference]" ? nil : answer)
-        }
-    }
 }

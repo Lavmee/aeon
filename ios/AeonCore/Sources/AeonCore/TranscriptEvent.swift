@@ -1,8 +1,8 @@
 import Foundation
 
 public enum TranscriptEvent: Sendable {
-    /// One line of the session's JSONL transcript, parsed, and as sent, for keeping.
-    case entry(line: UInt64, entry: JSONValue, raw: Data)
+    /// One line of the session's transcript as the timeline has it, and as sent, for keeping.
+    case record(TranscriptLine)
     /// The backlog is done; later entries are live. It began at `firstLine`.
     case caughtUp(nextLine: UInt64, firstLine: UInt64?)
     /// The session opened or closed in Claude on the Mac, or started or finished a turn there.

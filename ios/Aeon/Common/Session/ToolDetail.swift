@@ -4,8 +4,7 @@ import Foundation
 /// Everything known about one tool call, for its sheet.
 struct ToolDetail: Identifiable {
     let id: String
-    let tool: String
-    let input: JSONValue
+    let tool: Tool
     let output: String?
     /// The result's pictures, on the Mac.
     let pictures: [PictureItem]

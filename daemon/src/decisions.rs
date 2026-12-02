@@ -34,6 +34,7 @@ pub fn named(projects: &Path, index: &Index, asks: Vec<(String, PermissionAsk, H
                 titles.entry(session.clone()).or_insert_with(|| crate::push::session_title(projects, index, &session));
             Decision {
                 title: title.clone(),
+                tool: Some(crate::agents::claude::tool(&ask.tool_name, &ask.input)),
                 session_id: session,
                 request_id: ask.request_id,
                 tool_name: ask.tool_name,
@@ -86,6 +87,7 @@ mod tests {
             input: serde_json::json!({"command": "ls"}),
             tool_use_id: None,
             description: None,
+            tool: None,
             title: None,
             held_by: Holder::Run,
             asked_at_ms: at,

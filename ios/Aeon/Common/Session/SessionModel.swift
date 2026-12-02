@@ -268,7 +268,7 @@ final class SessionModel {
     /// The requests that only ask to run something: Claude's questions and plans need answers of
     /// their own and are left out of "Allow All".
     var plainPrompts: [PermissionRequest] {
-        openPrompts.filter { $0.toolName != "AskUserQuestion" && $0.toolName != "ExitPlanMode" }
+        openPrompts.filter { $0.tool.lone == nil }
     }
 
     /// The last request answered here was denied: its card leaves to the side, an allowed one
@@ -287,7 +287,8 @@ final class SessionModel {
     /// The subagent a request comes from, by what it was sent to do: `Tests`.
     func agent(of request: PermissionRequest) -> String? {
         guard let id = request.toolUseId, let parent = agentCalls[id] else { return nil }
-        return transcript.toolInputs[parent]?["description"]?.string ?? String(localized: "agent")
+        if case .agent(_, let description?, _) = transcript.tools[parent]?.kind { return description }
+        return String(localized: "agent")
     }
 
     var hasQueued: Bool {
@@ -509,12 +510,11 @@ final class SessionModel {
                                     watching: says)
         for try await event in events {
             switch event {
-            case .entry(let line, let entry, let raw):
-                let line = TranscriptLine(line: line, entry: entry, raw: raw)
+            case .record(let line):
                 if caughtUp {
                     let asked = transcript.openQuestions.count
                     // In place: a copy would copy every tool's input and output for one line.
-                    transcript.apply(line: line.line, entry: line.entry)
+                    transcript.apply(line.record)
                     if transcript.openQuestions.count > asked {
                         lookForQuestionsAskedElsewhere()
                     }
@@ -607,7 +607,7 @@ final class SessionModel {
         } else {
             // In place, in one go on the main thread: the chat draws once for all of them.
             for line in lines {
-                transcript.apply(line: line.line, entry: line.entry)
+                transcript.apply(line.record)
                 // A turn's end goes after its last record, before what the next turn said.
                 if !endsAwaitingLines.isEmpty {
                     showTurnEnds(upTo: line.line + 1)
@@ -816,7 +816,7 @@ final class SessionModel {
 
     /// Claude's plan in full, over the chat.
     func showPlan(toolUseId: String) {
-        guard let text = transcript.toolInputs[toolUseId]?["plan"]?.string else { return }
+        guard let text = transcript.tools[toolUseId]?.planText else { return }
         shownPlan = ShownPlan(id: toolUseId, text: text)
     }
 
@@ -824,8 +824,7 @@ final class SessionModel {
         guard let call = transcript.call(toolUseId) else { return }
         selectedTool = ToolDetail(
             id: toolUseId,
-            tool: call.tool,
-            input: transcript.toolInputs[toolUseId] ?? .null,
+            tool: transcript.tools[toolUseId] ?? Tool(name: call.tool.name),
             output: transcript.toolOutputs[toolUseId],
             pictures: (transcript.toolPictures[toolUseId] ?? []).map(pictureItem),
             state: call.state,
@@ -1462,15 +1461,15 @@ final class SessionModel {
         guard let ref = promptRefs[request.requestId] else { return }
         deniedLast = !allow
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let message = switch request.toolName {
-        case "ExitPlanMode": trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
-        case "AskUserQuestion": String(localized: "The person chose not to answer the questions.")
-        default: Self.denial(trimmed)
+        let message = switch request.tool.lone {
+        case .plan: trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
+        case .questions: String(localized: "The person chose not to answer the questions.")
+        case nil: Self.denial(trimmed)
         }
         let updates: JSONValue? = mode.map {
             .array([.object(["type": .string("setMode"), "mode": .string($0.rawValue), "destination": .string("session")])])
         }
-        if allow, let mode, isFromMac(request), request.toolName != "ExitPlanMode" {
+        if allow, let mode, isFromMac(request), request.tool.lone != .plan {
             // The session on the Mac takes it with the answer (a plan only its own card starts).
             pendingMacMode = mode.rawValue
         }

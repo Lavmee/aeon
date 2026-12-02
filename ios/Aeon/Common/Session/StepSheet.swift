@@ -48,7 +48,7 @@ struct StepSheet: View {
         .pictureViewer($shownPicture, host: model.pictureHost)
     }
 
-    private var kind: ToolSummary.Kind { ToolSummary.kind(of: detail.tool) }
+    private var kind: StepKind { ToolTraits(detail.tool).step }
 
     private var title: String {
         switch kind {
@@ -60,7 +60,7 @@ struct StepSheet: View {
         case .web: String(localized: "Page")
         case .agent: String(localized: "Agent")
         case .plan: String(localized: "Plan")
-        case .other: ToolSummary.displayName(tool: detail.tool)
+        case .other: detail.tool.name
         }
     }
 
@@ -108,14 +108,12 @@ struct StepSheet: View {
     // MARK: What it ran
 
     private var mainText: String {
-        let input = detail.input
-        if kind == .command, let command = input["command"]?.string { return command }
-        return ToolSummary.text(tool: detail.tool, input: input, cwd: detail.cwd)
+        if case .command(let command, _, _) = detail.tool.kind { return command }
+        return ToolSummary.text(detail.tool, cwd: detail.cwd)
     }
 
     @ViewBuilder
     private var inputCard: some View {
-        let input = detail.input
         VStack(alignment: .leading, spacing: 10) {
             if !mainText.isEmpty {
                 Text(verbatim: mainText)
@@ -124,7 +122,7 @@ struct StepSheet: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let hunks = FileEdit.hunks(tool: detail.tool, input: input) {
+            if let hunks = FileEdit.hunks(of: detail.tool) {
                 let lines = hunks.flatMap(\.lines).filter { $0.kind != .kept }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.prefix(200).enumerated()), id: \.offset) { _, line in
@@ -137,8 +135,11 @@ struct StepSheet: View {
                     }
                 }
                 .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            } else if kind != .command, let fields = input.object {
+            } else if case .todo(let items) = detail.tool.kind {
+                PlanList(plan: items)
+            } else if kind != .command {
                 // What else it was given, besides what the line above says.
+                let fields = detail.tool.args
                 ForEach(fields.keys.sorted().filter { fields[$0]?.string != mainText }, id: \.self) { key in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(key)
@@ -152,7 +153,7 @@ struct StepSheet: View {
                 }
             }
             HStack(spacing: 12) {
-                if let description = input["description"]?.string, kind == .command {
+                if case .command(_, let description?, _) = detail.tool.kind {
                     Text(description)
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)

@@ -20,8 +20,8 @@ struct QuestionCard: View {
     /// Taller lists scroll inside the card, so its buttons stay in reach.
     private static let maxOptionsHeight: CGFloat = 300
 
-    private var questions: [AskedQuestion] {
-        AskedQuestion.list(in: request.input)
+    private var questions: [Question] {
+        request.tool.questions
     }
 
     var body: some View {
@@ -48,7 +48,7 @@ struct QuestionCard: View {
         .sensoryFeedback(.selection, trigger: picks)
     }
 
-    private func header(_ question: AskedQuestion, number: Int, of count: Int) -> some View {
+    private func header(_ question: Question, number: Int, of count: Int) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "questionmark.bubble")
                 .font(.system(size: 15, weight: .semibold))
@@ -57,7 +57,7 @@ struct QuestionCard: View {
                 .background(.waitingSoft, in: .rect(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(question.text)
+                Text(question.question)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.ink)
                     .lineLimit(6)
@@ -78,7 +78,7 @@ struct QuestionCard: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func options(_ question: AskedQuestion, at index: Int) -> some View {
+    private func options(_ question: Question, at index: Int) -> some View {
         VStack(spacing: 8) {
             ForEach(Array(question.options.enumerated()), id: \.offset) { offset, option in
                 let isOn = picks[index]?.contains(offset) == true
@@ -91,7 +91,7 @@ struct QuestionCard: View {
                             Text(option.label)
                                 .font(.body)
                                 .foregroundStyle(.ink)
-                            if let note = option.note, !note.isEmpty {
+                            if let note = option.description, !note.isEmpty {
                                 Text(note)
                                     .font(.footnote)
                                     .foregroundStyle(.inkSecondary)
@@ -247,7 +247,7 @@ struct QuestionCard: View {
         for (offset, question) in questions.enumerated() where !skipped.contains(offset) {
             let labels = (picks[offset] ?? []).sorted().compactMap { question.options.indices.contains($0) ? question.options[$0].label : nil }
             let all = labels + [ownText(offset)].compactMap { $0 }
-            if !all.isEmpty { answers[question.text] = .string(all.joined(separator: ", ")) }
+            if !all.isEmpty { answers[question.question] = .string(all.joined(separator: ", ")) }
         }
         guard !answers.isEmpty, case .object(var input) = request.input else {
             model.answer(request, allow: false)
@@ -255,26 +255,6 @@ struct QuestionCard: View {
         }
         input["answers"] = .object(answers)
         model.answer(request, allow: true, input: .object(input))
-    }
-}
-
-/// One of Claude's questions, as `AskUserQuestion` puts it.
-private struct AskedQuestion {
-    let text: String
-    let header: String?
-    let options: [(label: String, note: String?)]
-    let isMulti: Bool
-
-    /// The questions of the tool's input.
-    static func list(in input: JSONValue?) -> [AskedQuestion] {
-        (input?["questions"]?.array ?? []).compactMap { item in
-            guard let text = item["question"]?.string else { return nil }
-            let options = (item["options"]?.array ?? []).compactMap { option -> (String, String?)? in
-                guard let label = option["label"]?.string else { return nil }
-                return (label, option["description"]?.string)
-            }
-            return AskedQuestion(text: text, header: item["header"]?.string, options: options, isMulti: item["multiSelect"]?.bool == true)
-        }
     }
 }
 
@@ -333,7 +313,7 @@ struct QuestionAnswersView: View {
                     .frame(minHeight: 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if call.waitsElsewhere {
-                AskedElsewhereView(questions: AskedQuestion.list(in: model.transcript.toolInputs[call.toolUseId]),
+                AskedElsewhereView(questions: model.transcript.tools[call.toolUseId]?.questions ?? [],
                                    place: model.desktop == nil ? nil : model.hostWord)
             } else if call.state == .running {
                 HStack(spacing: 8) {
@@ -361,7 +341,7 @@ struct QuestionAnswersView: View {
 /// Claude's questions as they wait on the Mac, to be read here: each with its choices, and under
 /// them where to answer; nowhere, once nothing runs the session to take an answer.
 private struct AskedElsewhereView: View {
-    let questions: [AskedQuestion]
+    let questions: [Question]
     /// The machine whose Claude waits for the answer.
     let place: String?
 
@@ -369,7 +349,7 @@ private struct AskedElsewhereView: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(question.text)
+                    Text(question.question)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.ink)
                         .fixedSize(horizontal: false, vertical: true)

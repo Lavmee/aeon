@@ -11,9 +11,9 @@ struct StepGroupView: View {
 
     var body: some View {
         if let call = group.lone {
-            switch call.tool {
-            case "ExitPlanMode":
-                PlanCard(call: call, plan: model.transcript.toolInputs[call.toolUseId]?["plan"]?.string ?? "")
+            switch call.tool.lone {
+            case .plan:
+                PlanCard(call: call, plan: model.transcript.tools[call.toolUseId]?.planText ?? "")
             default:
                 QuestionAnswersView(call: call)
             }
@@ -48,7 +48,7 @@ struct StepGroupView: View {
     }
 
     private func summaryRow(_ calls: [ToolCall]) -> some View {
-        let weightiest = calls.map { ToolSummary.kind(of: $0.tool) }.max()
+        let weightiest = calls.map(\.tool.step).max()
         return Button {
             withAnimation(.smooth(duration: 0.3)) { model.toggleSteps(messageID: id) }
         } label: {
@@ -160,9 +160,9 @@ private struct StepList: View {
 
     @ViewBuilder
     private func step(_ call: ToolCall) -> some View {
-        switch ToolSummary.kind(of: call.tool) {
+        switch call.tool.step {
         case .plan:
-            let count = model.transcript.toolInputs[call.toolUseId]?["todos"]?.array?.count ?? 0
+            let count = if case .todo(let items) = model.transcript.tools[call.toolUseId]?.kind { items.count } else { 0 }
             Label("Plan · \(count) steps", systemImage: "checklist")
                 .font(.footnote)
                 .foregroundStyle(.inkSecondary)
@@ -174,8 +174,8 @@ private struct StepList: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if call.tool != "Bash" {
-                            Image(systemName: ToolSummary.symbol(tool: call.tool))
+                        if !call.tool.isCommand {
+                            Image(systemName: call.tool.step.symbol)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.inkSecondary)
                                 .accessibilityHidden(true)
@@ -194,7 +194,7 @@ private struct StepList: View {
                             }
                             .multilineTextAlignment(.leading)
                         } else {
-                            Text(call.tool == "Bash" ? "$ \(call.summary)" : call.summary.isEmpty ? ToolSummary.displayName(tool: call.tool) : call.summary)
+                            Text(call.tool.isCommand ? "$ \(call.summary)" : call.summary.isEmpty ? call.tool.name : call.summary)
                                 .font(.system(size: 13, design: .monospaced))
                                 .foregroundStyle(.ink)
                                 .lineLimit(3)
@@ -270,9 +270,7 @@ private struct EditPreview: View {
     }
 
     private var changedLines: [FileEdit.Line] {
-        guard let input = model.transcript.toolInputs[call.toolUseId],
-              let hunks = FileEdit.hunks(tool: call.tool, input: input)
-        else { return [] }
+        guard let hunks = model.transcript.tools[call.toolUseId].flatMap(FileEdit.hunks(of:)) else { return [] }
         return hunks.flatMap(\.lines).filter { $0.kind != .kept }
     }
 }
@@ -294,7 +292,7 @@ private struct CurrentStep: View {
                             .fill(.waiting)
                             .frame(width: 8, height: 8)
                             .frame(width: 15)
-                        Text("Waiting for you: \(ToolSummary.question(tool: call.tool).dropLast().lowercased())")
+                        Text("Waiting for you: \(ToolSummary.question(call.tool).dropLast().lowercased())")
                             .foregroundStyle(.waitingInk)
                     } else {
                         WorkingDot()
@@ -310,7 +308,7 @@ private struct CurrentStep: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .padding(.leading, 23)
-                } else if !call.summary.isEmpty, call.tool != "TodoWrite" {
+                } else if !call.summary.isEmpty, !call.tool.isTodo {
                     Text(call.summary)
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(.inkSecondary)

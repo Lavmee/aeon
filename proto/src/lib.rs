@@ -40,6 +40,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
 pub mod push;
+pub mod timeline;
 
 pub const ALPN: &[u8] = b"aeon/0";
 /// What the app spoke when it was cc-remote (bundle id `tech.annexflow.ccremote`): the daemon takes
@@ -86,9 +87,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         decisions: Option<bool>,
     },
-    /// The transcript lines before `before_line`, at most `limit` of them, as `Entry` frames,
-    /// then `HistoryEnd`: older pages of a session already followed with `Subscribe`.
-    History { session_id: String, before_line: u64, limit: u64 },
+    /// The transcript lines before `before_line`, at most `limit` of them, as `Entry` frames
+    /// (`Record` frames with `timeline`), then `HistoryEnd`: older pages of a session already
+    /// followed with `Subscribe`.
+    History {
+        session_id: String,
+        before_line: u64,
+        limit: u64,
+        /// The lines as the timeline has them (`Response::Record`) rather than as the agent wrote
+        /// them. An older daemon sends `Entry` frames whatever it says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeline: Option<bool>,
+    },
     /// Streams transcript entries from `from_line` (0-based), then keeps
     /// streaming new entries as they are appended. Without `from_line`,
     /// `tail` starts that many lines before the end (default: from the start).
@@ -102,6 +112,9 @@ pub enum Request {
         /// push is sent for it. A client changes it on the open stream with `SubscribeInput`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         watch: Option<bool>,
+        /// The lines as the timeline has them (`Response::Record`), as `History` sends them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeline: Option<bool>,
     },
     /// Runs Claude Code headless. With `session_id` it resumes that session in
     /// the session's own working directory; without it, it starts a new
@@ -522,11 +535,13 @@ pub enum Response {
     HistoryEnd {
         from_line: u64,
     },
-    /// One raw transcript line (`Subscribe`).
+    /// One raw transcript line (`Subscribe`, `History`).
     Entry {
         line: u64,
         entry: Value,
     },
+    /// One transcript line as the timeline has it (`Subscribe`, `History` with `timeline`).
+    Record(timeline::Record),
     /// The backlog has been sent; what follows is live (`Subscribe`).
     CaughtUp {
         next_line: u64,
@@ -550,6 +565,9 @@ pub enum Response {
         tool_use_id: Option<String>,
         /// Human-readable summary from the CLI, when it gives one.
         description: Option<String>,
+        /// The call, as the timeline tells of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<timeline::Tool>,
     },
     RunFinished {
         session_id: Option<String>,
@@ -708,6 +726,9 @@ pub struct Decision {
     pub tool_use_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The call, as the timeline tells of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<timeline::Tool>,
     /// The session's name, as a push titles it: a notification needs no list for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -939,15 +960,6 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
 
 /// Writes an `Entry` frame around a transcript line that is JSON already, without parsing it
 /// into a tree and writing it out again.
-pub async fn write_entry<W: AsyncWrite + Unpin>(w: &mut W, line: u64, entry: &[u8]) -> Result<()> {
-    let mut buf = Vec::with_capacity(entry.len() + 48);
-    buf.extend_from_slice(format!(r#"{{"type":"entry","line":{line},"entry":"#).as_bytes());
-    buf.extend_from_slice(entry);
-    buf.extend_from_slice(b"}\n");
-    w.write_all(&buf).await.context("writing frame")?;
-    Ok(())
-}
-
 pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> Result<()> {
     let mut buf = serde_json::to_vec(msg)?;
     buf.push(b'\n');
@@ -1047,7 +1059,13 @@ mod tests {
 
     #[test]
     fn request_json_shape() {
-        let subscribe = |watch| Request::Subscribe { session_id: "s".into(), from_line: Some(3), tail: None, watch };
+        let subscribe = |watch| Request::Subscribe {
+            session_id: "s".into(),
+            from_line: Some(3),
+            tail: None,
+            watch,
+            timeline: None,
+        };
         // A phone's, as before the flag: it watches.
         assert_eq!(
             serde_json::to_string(&subscribe(None)).unwrap(),

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 /// A phone shows at most 20,000 characters of a tool's input or output; the cut stays out of view.
 const MAX_TEXT: usize = 24 * 1024;
 /// A line shorter than this has nothing to take out, and goes as it is.
-const LIGHT_ENOUGH: usize = 32 * 1024;
+pub(crate) const LIGHT_ENOUGH: usize = 32 * 1024;
 /// The entries a phone draws; the others go as their type.
 const DRAWN: [&str; 3] = ["user", "assistant", "system"];
 /// Fields of a drawn entry a phone never reads, which repeat what its message says.
@@ -167,7 +167,7 @@ pub fn lighten(value: &mut Value) {
 
 /// The text's first `max` bytes, at a character's edge, and how much more there is on the Mac, in
 /// figures only: the line goes to phones in any language.
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_string();
     }

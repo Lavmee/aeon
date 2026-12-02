@@ -1,28 +1,26 @@
-//! How Claude's last turn in a transcript ended, for the push that says it is done: with the
-//! desktop app's next-step box (`wrap_up`), with Claude's last words, or with the error that
-//! stopped it. Read from the end of the file back to the message that started the turn.
+//! How the agent's last turn in a session ended, for the push that says it is done: with a
+//! next-step box (the desktop app's `wrap_up`), with the agent's last words, or with the error that
+//! stopped it. Read from the timeline's records of the end of the transcript, back to the message
+//! that started the turn.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use serde::Deserialize;
-use serde_json::Value;
+use aeon_proto::timeline::{Item, Notice, ToolKind};
+
+use crate::agents::claude;
 
 /// How much of a transcript's end is read: a turn's last records are there.
 const TAIL_BYTES: u64 = 256 * 1024;
-/// The desktop app's tool that ends a turn with a recap and, maybe, a question.
-const WRAP_UP: &str = "mcp__ccd_turn__wrap_up";
-/// What Claude Code records when someone stops a turn.
-const INTERRUPTED: &str = "[Request interrupted";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ending {
-    /// The desktop app's next-step box: what Claude did, and the decision it left, if any.
+    /// The next-step box: what the agent did, and the decision it left, if any.
     NextStep { recap: String, ask: Option<String> },
-    /// What Claude said last; empty when it said nothing.
+    /// What the agent said last; empty when it said nothing.
     Said(String),
-    /// Stopped by an error: its kind (`rate_limit`, `authentication_failed`, …) and Claude Code's words.
+    /// Stopped by an error: its kind (`rate_limit`, `authentication_failed`, …) and the agent's words.
     Failed { kind: String, text: String },
     /// Someone stopped it.
     Interrupted,
@@ -49,107 +47,38 @@ fn tail(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The fields read from a record; serde skips the rest without building it.
-#[derive(Deserialize)]
-struct Record {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    #[serde(rename = "isSidechain", default)]
-    is_sidechain: bool,
-    #[serde(rename = "isMeta", default)]
-    is_meta: bool,
-    #[serde(rename = "isApiErrorMessage", default)]
-    is_api_error: bool,
-    error: Option<Value>,
-    message: Option<Message>,
-}
-
-#[derive(Deserialize)]
-struct Message {
-    content: Option<Value>,
-}
-
 fn ending(bytes: &[u8]) -> Option<Ending> {
     let mut said: Option<String> = None;
-    let mut claude_spoke = false;
-    for line in bytes.split(|b| *b == b'\n').rev() {
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(record) = serde_json::from_slice::<Record>(line) else { continue };
-        if record.is_sidechain || record.is_meta {
-            continue;
-        }
-        let blocks = blocks(record.message.and_then(|m| m.content));
-        match record.kind.as_deref() {
-            Some("assistant") => {
-                if record.is_api_error && !claude_spoke {
-                    let kind = record.error.as_ref().and_then(Value::as_str).unwrap_or("error").to_string();
-                    return Some(Ending::Failed { kind, text: text_of(&blocks) });
-                }
-                claude_spoke = true;
-                // A record is one block as a rule; the last of several counts first.
-                for block in blocks.iter().rev() {
-                    match block.get("type").and_then(Value::as_str) {
-                        Some("tool_use") if block.get("name").and_then(Value::as_str) == Some(WRAP_UP) => {
-                            if let Some(step) = block.get("input").and_then(next_step) {
-                                return Some(step);
-                            }
-                        }
-                        Some("text") if said.is_none() => {
-                            let text = block.get("text").and_then(Value::as_str).unwrap_or_default().trim();
-                            if !text.is_empty() {
-                                said = Some(text.to_string());
-                            }
-                        }
-                        _ => {}
+    let mut spoke = false;
+    for line in bytes.split(|b| *b == b'\n').rev().filter(|line| !line.is_empty()) {
+        // The last of a record's items counts first.
+        for item in claude::record(0, line).items.into_iter().rev() {
+            match item {
+                Item::TurnError { kind, text } if !spoke => return Some(Ending::Failed { kind, text }),
+                Item::Notice { notice: Notice::Interrupted } if !spoke => return Some(Ending::Interrupted),
+                Item::Call { tool, .. } => {
+                    spoke = true;
+                    if let ToolKind::NextStep { recap, ask, .. } = tool.kind
+                        && (!recap.is_empty() || ask.is_some())
+                    {
+                        return Some(Ending::NextStep { recap, ask });
                     }
                 }
-            }
-            Some("user") => {
-                if !claude_spoke && text_of(&blocks).starts_with(INTERRUPTED) {
-                    return Some(Ending::Interrupted);
+                Item::Text { text } => {
+                    spoke = true;
+                    said.get_or_insert(text);
                 }
-                // A tool's result is part of the turn; anything else said to Claude started it.
-                if blocks.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")) {
-                    continue;
+                Item::Thinking { .. } | Item::TurnError { .. } => spoke = true,
+                // A tool's result is part of the turn, and a compaction happens within one.
+                Item::Result(_) | Item::Notice { notice: Notice::Compacted } | Item::Unknown => {}
+                // Anything else said to the agent started the turn.
+                Item::User { .. } | Item::Notice { .. } | Item::TaskEnded { .. } => {
+                    return spoke.then(|| Ending::Said(said.unwrap_or_default()));
                 }
-                break;
             }
-            _ => {}
         }
     }
-    claude_spoke.then(|| Ending::Said(said.unwrap_or_default()))
-}
-
-/// A message's content as blocks: a plain string is one text block.
-fn blocks(content: Option<Value>) -> Vec<Value> {
-    match content {
-        Some(Value::Array(blocks)) => blocks,
-        Some(Value::String(text)) => vec![serde_json::json!({ "type": "text", "text": text })],
-        _ => Vec::new(),
-    }
-}
-
-/// The blocks' text, trimmed.
-fn text_of(blocks: &[Value]) -> String {
-    let parts: Vec<&str> = blocks
-        .iter()
-        .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|b| b.get("text").and_then(Value::as_str))
-        .collect();
-    parts.join("\n").trim().to_string()
-}
-
-/// `{"recap": …, "ask": …, "actions": […]}`; none when it says nothing.
-fn next_step(input: &Value) -> Option<Ending> {
-    let field =
-        |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-    let (recap, ask) = (field("recap"), field("ask"));
-    if recap.is_none() && ask.is_none() {
-        return None;
-    }
-    Some(Ending::NextStep { recap: recap.unwrap_or_default(), ask })
+    spoke.then(|| Ending::Said(said.unwrap_or_default()))
 }
 
 /// Markdown as one paragraph of plain words: no headings' hashes, list marks, emphasis, code

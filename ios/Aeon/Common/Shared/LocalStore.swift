@@ -26,10 +26,9 @@ actor LocalStore {
 
     /// Transcripts not opened for this long are dropped; the Mac still has them.
     private static let keep: TimeInterval = 30 * 24 * 3600
-    /// What the Mac's lines carry. Lines kept from before lack something the chat now shows
-    /// (messages sent while Claude worked, edits' line numbers, pictures' sizes): they are fetched
-    /// again once.
-    private static let linesFormat: Int32 = 3
+    /// What the Mac's lines carry: its records of them. Lines kept from before are in another form,
+    /// or lack something the chat now shows: they are fetched again once.
+    private static let linesFormat: Int32 = 4
 
     private let db: OpaquePointer?
 
@@ -97,12 +96,13 @@ actor LocalStore {
 
     /// Kept lines from `from` up to the end, parsed off the main thread.
     func lines(host: String, session: String, from: UInt64) -> [TranscriptLine] {
+        let decoder = JSONDecoder()
         var out: [TranscriptLine] = []
         query("SELECT line, json FROM lines WHERE host = ? AND session = ? AND line >= ? ORDER BY line",
               [.text(host), .text(session), .int(Int64(from))]) { row in
             let raw = row.blob(1)
-            if let entry = try? JSONValue(json: raw) {
-                out.append(TranscriptLine(line: UInt64(row.int(0)), entry: entry, raw: raw))
+            if let record = try? decoder.decode(TimelineRecord.self, from: raw) {
+                out.append(TranscriptLine(record: record, raw: raw))
             }
         }
         touch(host: host, session: session)

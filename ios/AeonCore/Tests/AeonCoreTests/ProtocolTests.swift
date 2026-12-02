@@ -393,17 +393,20 @@ struct ProtocolTests {
         #expect(data == Data([0, 1, 2]))
     }
 
-    @Test func readsEntriesStraightFromTheFrame() throws {
-        let frame = Data(#"{"type":"entry","line":4021,"entry":{"type":"user","isMeta":false,"n":1.5,"message":{"content":"a/b \"q\""}}}"#.utf8)
-        guard case .entry(let line, let entry, let raw) = try #require(Response.entry(fromFrame: frame)) else { Issue.record("entry"); return }
-        #expect(line == 4021)
-        #expect(entry["type"]?.string == "user")
-        #expect(entry["isMeta"]?.bool == false)
-        #expect(entry["n"]?.number == 1.5)
-        #expect(entry["message"]?["content"]?.string == "a/b \"q\"")
-        #expect(try JSONValue(json: raw) == entry)
-        // Anything else goes to the decoder.
-        #expect(Response.entry(fromFrame: Data(#"{"type":"caught_up","next_line":1}"#.utf8)) == nil)
+    @Test func readsRecordsStraightFromTheFrame() throws {
+        let frame = Data(#"{"type":"record","line":4021,"time":"2026-11-20T10:00:01.5Z","items":[{"type":"user","text":"a/b \"q\""},{"type":"hologram"}],"meta":{"cwd":"/a","compacted":{}}}"#.utf8)
+        guard case .record(let line) = try #require(Response.record(fromFrame: frame)) else { Issue.record("record"); return }
+        #expect(line.line == 4021)
+        #expect(line.raw == frame)
+        #expect(line.record.time == Date(timeIntervalSince1970: 1795168801.5))
+        // What a newer Mac adds reads as unknown, and the rest as it is.
+        #expect(line.record.items == [.user("a/b \"q\"", pictures: []), .unknown])
+        #expect(line.record.meta == RecordMeta(cwd: "/a", compacted: RecordMeta.Compaction(preTokens: nil)))
+        // Anything else goes to the decoder; an older Mac's lines say it is older.
+        #expect(Response.record(fromFrame: Data(#"{"type":"caught_up","next_line":1}"#.utf8)) == nil)
+        guard case .entry = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"entry","line":1,"entry":{}}"#.utf8)) else {
+            Issue.record("entry"); return
+        }
 
         let page = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"sessions_changed","sessions":[],"removed":["x"]}"#.utf8))
         guard case .sessionsChanged([], let removed) = page, removed == ["x"] else { Issue.record("changed"); return }

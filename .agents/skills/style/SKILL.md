@@ -39,7 +39,8 @@ description: Always use this skill before writing or editing code (Rust, Swift, 
   that both sides check: `seals_as_cryptokit_opens` in `daemon/src/push.rs` and `PushRelayTests`
   in AeonCore.
 - A rule the daemon and the phone share changes on both sides at once: for example, the numbering
-  of images in a transcript line (`daemon/src/images.rs` and `TranscriptParser`).
+  of images in a transcript line, by which the phone asks for one (`daemon/src/images.rs` and the
+  records' pictures in `daemon/src/agents/claude.rs`).
 
 ## Texts and their translations
 

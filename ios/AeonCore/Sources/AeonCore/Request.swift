@@ -51,7 +51,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -83,12 +83,14 @@ public enum Request: Encodable, Sendable {
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(beforeLine, forKey: .beforeLine)
             try container.encode(limit, forKey: .limit)
+            try container.encode(true, forKey: .timeline)
         case .subscribe(let sessionId, let fromLine, let tail, let watch):
             try container.encode("subscribe", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encodeIfPresent(fromLine, forKey: .fromLine)
             try container.encodeIfPresent(tail, forKey: .tail)
             try container.encodeIfPresent(watch, forKey: .watch)
+            try container.encode(true, forKey: .timeline)
         case .run(let run):
             try container.encode("run", forKey: .type)
             try container.encodeIfPresent(run.sessionId, forKey: .sessionId)

@@ -8,7 +8,10 @@ use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 
-use crate::light;
+use aeon_proto::Response;
+
+use crate::agents::claude;
+use crate::{light, shape};
 
 /// How much of a file's head is read for its working directory.
 const PEEK_BYTES: u64 = 512 * 1024;
@@ -36,42 +39,77 @@ pub fn find_session_file(projects_dir: &Path, session_id: &str) -> Result<PathBu
     newest.map(|(_, path)| path).with_context(|| format!("session {session_id} not found"))
 }
 
+/// How a client takes transcript lines: as they are (`Response::Entry`, lightened by `light`), or
+/// as the timeline has them (`Response::Record`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Entry,
+    Record,
+}
+
+/// Lines read from a transcript, as frames for a client.
+#[derive(Debug, Default)]
+pub struct Batch {
+    /// The frames, each ending with a line break, to send as they are.
+    pub frames: Vec<u8>,
+    /// How many lines they are.
+    pub lines: u64,
+    /// One of them recorded what Claude's requests carry besides the conversation (`shape`).
+    pub shape: bool,
+}
+
 /// Follows a transcript file like `tail -f` from a line whose offset the index found, handing
-/// each line on as JSON a phone takes (`light::line`). Blocking: move it into `spawn_blocking`
-/// for each read.
+/// each line on as a frame a client takes. Blocking: move it into `spawn_blocking` for each read.
 pub struct Tail {
     reader: BufReader<File>,
     next_line: u64,
     partial: Vec<u8>,
+    form: Form,
 }
 
 impl Tail {
     /// From `offset`, where line `line` starts.
-    pub fn open_at(path: &Path, offset: u64, line: u64) -> Result<Self> {
+    pub fn open_at(path: &Path, offset: u64, line: u64, form: Form) -> Result<Self> {
         let mut file = File::open(path)?;
         file.seek(SeekFrom::Start(offset))?;
-        Ok(Self { reader: BufReader::with_capacity(1024 * 1024, file), next_line: line, partial: Vec::new() })
+        Ok(Self { reader: BufReader::with_capacity(1024 * 1024, file), next_line: line, partial: Vec::new(), form })
     }
 
     pub fn next_line(&self) -> u64 {
         self.next_line
     }
 
-    /// Up to `max` complete lines appended since the last call, with their line numbers.
-    pub fn read_available(&mut self, max: u64) -> Result<Vec<(u64, Vec<u8>)>> {
-        let mut out = Vec::new();
-        while (out.len() as u64) < max {
+    /// Up to `max` complete lines appended since the last call.
+    pub fn read_available(&mut self, max: u64) -> Result<Batch> {
+        let mut batch = Batch::default();
+        while batch.lines < max {
             let n = self.reader.read_until(b'\n', &mut self.partial)?;
             if n == 0 || !self.partial.ends_with(b"\n") {
                 // EOF, possibly mid-line: keep the partial line for the next call.
                 // EOF is not sticky for files, so the next read sees appended data.
-                return Ok(out);
+                return Ok(batch);
             }
             let line = std::mem::take(&mut self.partial);
-            out.push((self.next_line, light::line(&line).into_owned()));
+            batch.shape |= shape::is_shape(&line);
+            match self.form {
+                Form::Entry => {
+                    let entry = light::line(&line);
+                    batch.frames.extend_from_slice(
+                        format!(r#"{{"type":"entry","line":{},"entry":"#, self.next_line).as_bytes(),
+                    );
+                    batch.frames.extend_from_slice(&entry);
+                    batch.frames.extend_from_slice(b"}\n");
+                }
+                Form::Record => {
+                    let record = Response::Record(claude::record(self.next_line, &line));
+                    serde_json::to_writer(&mut batch.frames, &record)?;
+                    batch.frames.push(b'\n');
+                }
+            }
+            batch.lines += 1;
             self.next_line += 1;
         }
-        Ok(out)
+        Ok(batch)
     }
 }
 
@@ -164,21 +202,34 @@ mod tests {
         let index = crate::index::Index::default();
         let (offset, count) = index.locate(&path, 1).unwrap();
         assert_eq!(count, 3);
-        let mut tail = Tail::open_at(&path, offset, 1).unwrap();
-        let got = tail.read_available(100).unwrap();
-        assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), vec![1, 2]);
-        assert_eq!(got[0].1, br#"{"type":"user","n":1}"#);
+        let mut tail = Tail::open_at(&path, offset, 1, Form::Entry).unwrap();
+        let frames = |batch: Batch| -> Vec<Value> {
+            batch
+                .frames
+                .split(|b| *b == b'\n')
+                .filter(|f| !f.is_empty())
+                .map(|f| serde_json::from_slice(f).unwrap())
+                .collect()
+        };
+        let got = frames(tail.read_available(100).unwrap());
+        assert_eq!(got.iter().map(|f| f["line"].as_u64().unwrap()).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(got[0]["entry"], serde_json::json!({"type": "user", "n": 1}));
 
         let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
         write!(f, r#"{{"type":"user","n":3"#).unwrap();
         f.flush().unwrap();
-        assert!(tail.read_available(100).unwrap().is_empty(), "partial line is held back");
+        assert_eq!(tail.read_available(100).unwrap().lines, 0, "partial line is held back");
         writeln!(f, "}}").unwrap();
-        let got = tail.read_available(100).unwrap();
+        let got = frames(tail.read_available(100).unwrap());
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].0, 3);
-        let entry: Value = serde_json::from_slice(&got[0].1).unwrap();
-        assert_eq!(entry["n"], 3);
+        assert_eq!(got[0]["line"], 3);
+        assert_eq!(got[0]["entry"]["n"], 3);
+
+        // The same lines as the timeline has them: one record each, empty when nothing is drawn.
+        let (offset, _) = index.locate(&path, 0).unwrap();
+        let mut tail = Tail::open_at(&path, offset, 0, Form::Record).unwrap();
+        let got = frames(tail.read_available(100).unwrap());
+        assert_eq!(got, (0..4).map(|line| serde_json::json!({"type": "record", "line": line})).collect::<Vec<_>>());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

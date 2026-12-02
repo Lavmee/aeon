@@ -8,8 +8,10 @@ public enum Response: Decodable, Sendable {
     case sessions([SessionInfo], more: Bool)
     /// On a `watch_sessions` stream: sessions that changed, and those gone.
     case sessionsChanged([SessionInfo], removed: [String])
-    /// A transcript line, parsed, and as the Mac sent it, for keeping.
-    case entry(line: UInt64, entry: JSONValue, raw: Data)
+    /// A transcript line as the timeline has it, and as the Mac sent it, for keeping.
+    case record(TranscriptLine)
+    /// A transcript line as Claude wrote it: what a Mac from before the timeline sends.
+    case entry
     /// The backlog was sent; it began at `firstLine`.
     case caughtUp(nextLine: UInt64, firstLine: UInt64?)
     /// The subscription's limits as Claude last saw them (on a `watch_sessions` stream).
@@ -108,10 +110,10 @@ public enum Response: Decodable, Sendable {
                 try c.decode([SessionInfo].self, forKey: .sessions),
                 removed: try c.decodeIfPresent([String].self, forKey: .removed) ?? []
             )
+        case "record":
+            self = .record(TranscriptLine(record: try TimelineRecord(from: decoder), raw: Data()))
         case "entry":
-            let entry = try c.decode(JSONValue.self, forKey: .entry)
-            let raw = try JSONEncoder().encode(entry)
-            self = .entry(line: try c.decode(UInt64.self, forKey: .line), entry: entry, raw: raw)
+            self = .entry
         case "caught_up":
             self = .caughtUp(nextLine: try c.decode(UInt64.self, forKey: .nextLine), firstLine: try c.decodeIfPresent(UInt64.self, forKey: .firstLine))
         case "limits":
@@ -200,34 +202,11 @@ public enum Response: Decodable, Sendable {
 }
 
 extension Response {
-    /// The Mac writes an entry as `{"type":"entry","line":N,"entry":<line>}`, the line as it is:
-    /// read that way, it is parsed once and kept as sent, without decoding the frame around it.
-    static func entry(fromFrame data: Data) -> Response? {
-        let prefix = Array(#"{"type":"entry","line":"#.utf8)
-        guard data.count > prefix.count + 12, data.starts(with: prefix) else { return nil }
-        var index = data.startIndex + prefix.count
-        var line: UInt64 = 0
-        while index < data.endIndex, let digit = data[index].asciiDigit {
-            line = line * 10 + UInt64(digit)
-            index += 1
-        }
-        let marker = Array(#","entry":"#.utf8)
-        guard data[index...].starts(with: marker) else { return nil }
-        let start = index + marker.count
-        // The frame ends with the closing brace of the frame, maybe a newline after it.
-        var end = data.endIndex
-        while end > start, data[end - 1] == UInt8(ascii: "\n") || data[end - 1] == UInt8(ascii: " ") {
-            end -= 1
-        }
-        guard end > start, data[end - 1] == UInt8(ascii: "}") else { return nil }
-        let raw = Data(data[start..<(end - 1)])
-        guard let entry = try? JSONValue(json: raw) else { return nil }
-        return .entry(line: line, entry: entry, raw: raw)
-    }
-}
-
-private extension UInt8 {
-    var asciiDigit: UInt8? {
-        (48...57).contains(self) ? self - 48 : nil
+    /// A record frame, decoded on its own and kept as sent: most frames of a session are its lines.
+    static func record(fromFrame data: Data) -> Response? {
+        guard data.starts(with: Array(#"{"type":"record""#.utf8)),
+              let record = try? JSONDecoder().decode(TimelineRecord.self, from: data)
+        else { return nil }
+        return .record(TranscriptLine(record: record, raw: data))
     }
 }

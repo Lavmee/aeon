@@ -15,7 +15,8 @@ struct TranscriptState: Sendable {
     private(set) var messages: [ChatMessage] = []
     /// The message each tool call is in: its group's.
     private(set) var toolMessageIndex: [String: Int] = [:]
-    private(set) var toolInputs: [String: JSONValue] = [:]
+    /// Each call's tool in full: what its sheet, its card and the changes screen show.
+    private(set) var tools: [String: Tool] = [:]
     private(set) var toolOutputs: [String: String] = [:]
     /// The pictures of each tool's result: a screenshot, a picture it read.
     private(set) var toolPictures: [String: [LinePicture]] = [:]
@@ -45,7 +46,7 @@ struct TranscriptState: Sendable {
     private(set) var openQuestions: [String] = []
     /// Agents whose calls have no result yet: Claude waits for them together.
     private var runningAgents: Set<String> = []
-    /// The plan Claude last wrote with TodoWrite, or its task list in the desktop app.
+    /// The to-do list Claude last wrote, or its task list in the desktop app.
     private(set) var plan: [PlanItem] = []
     /// The question Claude's last turn ended with in the desktop app's next-step box, until
     /// something is said in the session.
@@ -100,7 +101,7 @@ struct TranscriptState: Sendable {
                 state.append(ends[nextEnd])
                 nextEnd += 1
             }
-            state.apply(line: line.line, entry: line.entry)
+            state.apply(line.record)
         }
         while nextEnd < ends.count, ends[nextEnd].line <= (state.nextLine ?? 0) {
             state.append(ends[nextEnd])
@@ -109,30 +110,21 @@ struct TranscriptState: Sendable {
         return state
     }
 
-    /// Claude's answers say what they were given: the uncached, cache-written and cache-read input
-    /// together fill the window. A compaction empties it until the next answer.
-    private mutating func noteContext(_ entry: JSONValue, line: UInt64) {
-        guard entry["isSidechain"]?.bool != true else { return }
-        switch entry["type"]?.string {
-        case "assistant":
-            guard let usage = entry["message"]?["usage"] else { return }
-            let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
-                .compactMap { usage[$0]?.number }
-                .reduce(0, +)
-            // An error or a reply Claude Code wrote itself was given nothing.
-            guard tokens > 0 else { return }
-            contextTokens = Int(tokens)
+    /// How full the context window is, as a record tells it: what Claude's answer was given, or
+    /// a compaction, which empties it until the next answer.
+    private mutating func noteContext(_ meta: RecordMeta, line: UInt64) {
+        if let tokens = meta.contextTokens {
+            contextTokens = tokens
             knowsContext = true
-            mostContextTokens = max(mostContextTokens, Int(tokens))
-        case "system" where entry["subtype"]?.string == "compact_boundary":
+            mostContextTokens = max(mostContextTokens, tokens)
+        }
+        if let compaction = meta.compacted {
             contextTokens = nil
             knowsContext = true
             lastCompaction = line
-            if let before = entry["compactMetadata"]?["preTokens"]?.number {
-                mostContextTokens = max(mostContextTokens, Int(before))
+            if let before = compaction.preTokens {
+                mostContextTokens = max(mostContextTokens, before)
             }
-        default:
-            break
         }
     }
 
@@ -143,7 +135,7 @@ struct TranscriptState: Sendable {
     /// together all at once, `3 agents are working`.
     var currentToolText: String? {
         guard let currentToolId, let call = call(currentToolId), call.state == .running else { return nil }
-        if ToolSummary.isAgent(call.tool), runningAgents.count > 1 {
+        if call.tool.isAgent, runningAgents.count > 1 {
             let count = runningAgents.count
             return String(localized: "\(count) agents are working")
         }
@@ -155,27 +147,29 @@ struct TranscriptState: Sendable {
         return messages[index].custom?.value(as: StepGroup.self)?.calls.first { $0.toolUseId == toolUseId }
     }
 
-    mutating func apply(line: UInt64, entry: JSONValue) {
+    mutating func apply(_ record: TimelineRecord) {
+        let line = record.line
         if firstLine == nil { firstLine = line }
         nextLine = line + 1
         if cwd == nil {
-            cwd = entry["cwd"]?.string
+            cwd = record.meta.cwd
         }
-        if let branch = entry["gitBranch"]?.string, branch != gitBranch {
+        if let branch = record.meta.branch, branch != gitBranch {
             gitBranch = branch
         }
-        noteContext(entry, line: line)
-        let date = TranscriptParser.date(of: entry)
-        let pieces = TranscriptParser.pieces(of: entry)
+        noteContext(record.meta, line: line)
+        let date = record.time
+        // What a newer Mac sends that this app doesn't know shows nothing.
+        let items = record.items.filter(\.isKnown)
         // A thought took from the line before it to its own: lines are dated as they end.
         let previousDate = lastEntryDate
-        if !pieces.isEmpty, let date {
+        if !items.isEmpty, let date {
             lastEntryDate = date
         }
-        for (offset, piece) in pieces.enumerated() {
+        for (offset, item) in items.enumerated() {
             let id = "\(line).\(offset)"
-            switch piece {
-            case .userText(let text, let pictures):
+            switch item {
+            case .user(let text, let pictures):
                 openGroupIndex = nil
                 // Said: the box's question is answered, by a button of its or otherwise.
                 nextStep = nil
@@ -190,7 +184,7 @@ struct TranscriptState: Sendable {
                 }
                 awaitingClaude = true
                 replyStarted = false
-            case .assistantText(let text):
+            case .text(let text), .turnError(_, let text):
                 openGroupIndex = nil
                 messages.append(ChatMessage(id: id, .incoming, text, date: date))
                 awaitingClaude = false
@@ -202,121 +196,149 @@ struct TranscriptState: Sendable {
                 think(text, seconds: seconds, id: id, date: date)
                 awaitingClaude = true
                 startReply(thinking: true)
-            case .toolUse(let toolUseId, let name, let input) where ToolSummary.isHidden(name):
+            case .call(let callId, let tool) where tool.isHidden:
                 // The desktop app's own task list and next-step box: the plan and the card over the
                 // field, not steps.
-                if name == ToolSummary.taskListTool {
-                    plan = Self.plan(plan, updatedWith: input)
-                } else if name == ToolSummary.wrapUpTool {
+                switch tool.kind {
+                case .progress(let update):
+                    plan = update.applied(to: plan)
+                case .nextStep(let recap, let ask, let replies):
                     plan = plan.map { $0.with(.done) }
-                    nextStep = NextStep(id: toolUseId, input: input)
+                    nextStep = NextStep(id: callId, recap: recap, question: ask, replies: replies)
+                default:
+                    break
                 }
                 awaitingClaude = true
                 startReply(thinking: false)
-            case .toolUse(let toolUseId, let name, let input):
-                toolInputs[toolUseId] = input
-                if let task = Self.backgroundTask(id: toolUseId, tool: name, input: input, date: date) {
-                    background.append(task)
-                }
-                toolStarted[toolUseId] = date
-                if ToolSummary.isAgent(name) {
-                    runningAgents.insert(toolUseId)
-                }
-                let diff = DiffStat(tool: name, input: input)
-                let call = ToolCall(
-                    toolUseId: toolUseId, tool: name, summary: ToolSummary.text(tool: name, input: input, cwd: cwd),
-                    description: ToolSummary.description(tool: name, input: input), state: .running, diff: diff
-                )
-                if let diff {
-                    diffTotal = DiffStat(added: diffTotal.added + diff.added, removed: diffTotal.removed + diff.removed)
-                }
-                if name == "TodoWrite" {
-                    plan = Self.plan(of: input)
-                }
-                if name == "AskUserQuestion" {
-                    openQuestions.append(toolUseId)
-                }
-                // A plan to approve and questions to answer stand in the chat on their own.
-                let alone = StepGroup.standsAlone(name)
-                if !alone, let open = openGroupIndex, open == messages.count - 1,
-                   var group = messages[open].custom?.value(as: StepGroup.self) {
-                    group.calls.append(call)
-                    messages[open].custom = ChatCustomContent(group)
-                    toolMessageIndex[toolUseId] = open
-                } else {
-                    toolMessageIndex[toolUseId] = messages.count
-                    openGroupIndex = alone ? nil : messages.count
-                    messages.append(.custom(id: id, .incoming, StepGroup(calls: [call], isExpanded: expandsSteps), date: date))
-                }
-                currentToolId = toolUseId
-                awaitingClaude = true
-                startReply(thinking: false)
-            case .toolResult(let toolUseId, let isError, let output, let hunks, let pictures):
-                if !pictures.isEmpty {
-                    toolPictures[toolUseId] = pictures.map { LinePicture(line: line, place: $0) }
-                }
-                replyStarted = false
-                runningAgents.remove(toolUseId)
-                openQuestions.removeAll { $0 == toolUseId }
-                if let task = background.firstIndex(where: { $0.id == toolUseId }) {
-                    // One left in the background answers at once that it started; it ends later.
-                    if Self.startedInBackground(output) {
-                        background[task].inBackground = true
-                    } else if isError {
-                        background[task].state = .failed
-                        background[task].ended = date
-                    } else if !background[task].inBackground {
-                        background[task].state = .done
-                        background[task].ended = date
-                    }
-                }
-                toolOutputs[toolUseId] = output.count > Self.maxOutput ? String(output.suffix(Self.maxOutput)) : output
-                toolFinished[toolUseId] = date
-                if !isError, var hunks, let edited = call(toolUseId), edited.diff != nil {
-                    // A file the edit made has no hunks in the result: all of it, from line 1.
-                    if hunks.isEmpty, edited.tool == "Write" {
-                        hunks = [FileEdit.newFile(toolInputs[toolUseId]?["content"]?.string ?? "")]
-                    }
-                    if !hunks.isEmpty {
-                        toolHunks[toolUseId] = hunks
-                        // What the edit did to the file, rather than what it was given: a Write over a
-                        // file adds only the lines that differ.
-                        let diff = DiffStat(hunks)
-                        if let before = edited.diff, before != diff {
-                            diffTotal = DiffStat(added: diffTotal.added - before.added + diff.added,
-                                                 removed: diffTotal.removed - before.removed + diff.removed)
-                            updateCall(toolUseId) { $0.diff = diff }
-                        }
-                    }
-                }
-                let questions = toolInputs[toolUseId]?["questions"]?.array
-                updateCall(toolUseId) { call in
-                    call.state = isError ? .failed : .done
-                    call.resultPreview = Self.preview(output)
-                    if call.tool == "AskUserQuestion", !isError, let questions {
-                        call.answers = QuestionAnswer.parse(questions: questions, output: output)
-                    }
-                }
-                // A failed edit changed nothing.
-                if isError, let diff = call(toolUseId)?.diff {
-                    diffTotal = DiffStat(added: diffTotal.added - diff.added, removed: diffTotal.removed - diff.removed)
-                }
-            case .taskEnded(let toolUseId, let status, let exitCode):
-                if let task = background.firstIndex(where: { $0.id == toolUseId }) {
+            case .call(let callId, let tool):
+                apply(call: callId, tool: tool, id: id, date: date)
+            case .result(let result):
+                apply(result, line: line, date: date)
+            case .taskEnded(let callId, let status, let exitCode):
+                if let task = background.firstIndex(where: { $0.id == callId }) {
                     background[task].state = switch status {
-                    case "failed", "error": .failed
-                    case "killed", "stopped", "cancelled", "canceled": .stopped
-                    default: exitCode.map { $0 == 0 ? .done : .failed } ?? .done
+                    case .failed: .failed
+                    case .stopped: .stopped
+                    case .finished: exitCode.map { $0 == 0 ? .done : .failed } ?? .done
                     }
                     background[task].ended = date
                     background[task].exitCode = exitCode
                 }
-            case .notice(let text):
+            case .notice(let notice):
                 openGroupIndex = nil
-                messages.append(.custom(id: id, .incoming, Notice(text: text), date: date))
+                messages.append(.custom(id: id, .incoming, Notice(text: Self.words(notice)), date: date))
                 awaitingClaude = false
                 replyStarted = false
+            case .unknown:
+                break
             }
+        }
+    }
+
+    private mutating func apply(call callId: String, tool: Tool, id: String, date: Date?) {
+        tools[callId] = tool
+        let traits = ToolTraits(tool)
+        if let work = tool.backgroundWork {
+            background.append(BackgroundTask(id: callId, kind: work.kind, title: work.title ?? String(localized: "Agent"),
+                                             detail: work.detail, inBackground: work.inBackground, state: .running, started: date))
+        }
+        toolStarted[callId] = date
+        if traits.isAgent {
+            runningAgents.insert(callId)
+        }
+        let diff = DiffStat(tool)
+        let call = ToolCall(toolUseId: callId, tool: traits, summary: ToolSummary.text(tool, cwd: cwd),
+                            description: tool.commandDescription, state: .running, diff: diff)
+        if let diff {
+            diffTotal = DiffStat(added: diffTotal.added + diff.added, removed: diffTotal.removed + diff.removed)
+        }
+        switch tool.kind {
+        case .todo(let items): plan = items
+        case .question: openQuestions.append(callId)
+        default: break
+        }
+        // A plan to approve and questions to answer stand in the chat on their own.
+        if !traits.standsAlone, let open = openGroupIndex, open == messages.count - 1,
+           var group = messages[open].custom?.value(as: StepGroup.self) {
+            group.calls.append(call)
+            messages[open].custom = ChatCustomContent(group)
+            toolMessageIndex[callId] = open
+        } else {
+            toolMessageIndex[callId] = messages.count
+            openGroupIndex = traits.standsAlone ? nil : messages.count
+            messages.append(.custom(id: id, .incoming, StepGroup(calls: [call], isExpanded: expandsSteps), date: date))
+        }
+        currentToolId = callId
+        awaitingClaude = true
+        startReply(thinking: false)
+    }
+
+    private mutating func apply(_ result: CallResult, line: UInt64, date: Date?) {
+        let callId = result.call
+        if !result.pictures.isEmpty {
+            toolPictures[callId] = result.pictures.map { LinePicture(line: line, place: $0) }
+        }
+        replyStarted = false
+        runningAgents.remove(callId)
+        openQuestions.removeAll { $0 == callId }
+        if let task = background.firstIndex(where: { $0.id == callId }) {
+            // One left in the background answers at once that it started; it ends later.
+            if result.inBackground {
+                background[task].inBackground = true
+            } else if result.isError {
+                background[task].state = .failed
+                background[task].ended = date
+            } else if !background[task].inBackground {
+                background[task].state = .done
+                background[task].ended = date
+            }
+        }
+        let output = result.output
+        toolOutputs[callId] = output.count > Self.maxOutput ? String(output.suffix(Self.maxOutput)) : output
+        toolFinished[callId] = date
+        if !result.isError, let given = result.hunks, let edited = call(callId), edited.diff != nil {
+            var hunks = FileEdit.hunks(given)
+            // A file the edit made has no hunks in the result: all of it, from line 1.
+            if hunks.isEmpty, case .write(let content) = tools[callId]?.kind {
+                hunks = [FileEdit.newFile(content)]
+            }
+            if !hunks.isEmpty {
+                toolHunks[callId] = hunks
+                // What the edit did to the file, rather than what it was given: a Write over a
+                // file adds only the lines that differ.
+                let diff = DiffStat(hunks)
+                if let before = edited.diff, before != diff {
+                    diffTotal = DiffStat(added: diffTotal.added - before.added + diff.added,
+                                         removed: diffTotal.removed - before.removed + diff.removed)
+                    updateCall(callId) { $0.diff = diff }
+                }
+            }
+        }
+        let questions = tools[callId]?.questions ?? []
+        updateCall(callId) { call in
+            call.state = result.isError ? .failed : .done
+            call.resultPreview = Self.preview(output)
+            if call.tool.lone == .questions, !result.isError {
+                call.answers = QuestionAnswer.answers(to: questions, from: result.answers)
+            }
+        }
+        // A failed edit changed nothing.
+        if result.isError, let diff = call(callId)?.diff {
+            diffTotal = DiffStat(added: diffTotal.added - diff.added, removed: diffTotal.removed - diff.removed)
+        }
+    }
+
+    /// A notice as the chat words it.
+    private static func words(_ notice: TimelineNotice) -> String {
+        switch notice {
+        case .interrupted: String(localized: "Interrupted")
+        case .compacted: String(localized: "Context compacted")
+        case .commandOutput(let text): text
+        case .task(let name, .failed): name.map { String(localized: "Background task “\($0)” failed") } ?? String(localized: "Background task failed")
+        case .task(let name, .stopped): name.map { String(localized: "Background task “\($0)” stopped") } ?? String(localized: "Background task stopped")
+        case .task(let name, .finished): name.map { String(localized: "Background task “\($0)” finished") } ?? String(localized: "Background task finished")
+        case .report(let from): from.map { String(localized: "Report from agent “\($0)”") } ?? String(localized: "Message from another session")
+        case .unknown: ""
         }
     }
 
@@ -505,8 +527,8 @@ struct TranscriptState: Sendable {
         messages.flatMap { message -> [FileEdit] in
             guard let group = message.custom?.value(as: StepGroup.self) else { return [] }
             return group.calls.compactMap { call in
-                guard call.state == .done, call.diff != nil, let input = toolInputs[call.toolUseId],
-                      let hunks = toolHunks[call.toolUseId] ?? FileEdit.hunks(tool: call.tool, input: input)
+                guard call.state == .done, call.diff != nil, let tool = tools[call.toolUseId],
+                      let hunks = toolHunks[call.toolUseId] ?? FileEdit.hunks(of: tool)
                 else { return nil }
                 return FileEdit(toolUseId: call.toolUseId, path: call.summary, hunks: hunks)
             }
@@ -529,78 +551,6 @@ struct TranscriptState: Sendable {
             }
         return line.map { String($0.prefix(120)) }
     }
-
-    /// What a call started that goes on beside the chat: a command left in the background, an
-    /// agent; `nil` for every other call.
-    private static func backgroundTask(id: String, tool: String, input: JSONValue, date: Date?) -> BackgroundTask? {
-        // The transcript may keep it as text: `"run_in_background": "true"`.
-        let flag = input["run_in_background"]
-        let inBackground = flag?.bool == true || flag?.string == "true"
-        let trimmed = input["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let description = trimmed?.isEmpty == false ? trimmed : nil
-        switch tool {
-        case "Bash" where inBackground:
-            let command = input["command"]?.string ?? ""
-            return BackgroundTask(id: id, kind: .command, title: description ?? command, detail: description == nil ? nil : command,
-                                  inBackground: true, state: .running, started: date)
-        case "Task", "Agent":
-            return BackgroundTask(id: id, kind: .agent, title: description ?? String(localized: "Agent"), detail: input["subagent_type"]?.string,
-                                  inBackground: inBackground, state: .running, started: date)
-        default:
-            return nil
-        }
-    }
-
-    /// A call's answer that its work goes on in the background, to end with a notification.
-    private static func startedInBackground(_ output: String) -> Bool {
-        output.hasPrefix("Async agent launched") || output.hasPrefix("Command running in background")
-    }
-
-    /// The desktop app's task list after a call of its tool: a whole new list, or the next item
-    /// started, or items marked done and one started, by their numbers from 1.
-    private static func plan(_ plan: [PlanItem], updatedWith input: JSONValue) -> [PlanItem] {
-        if let items = input["items"]?.array {
-            return items.compactMap { item in
-                guard let text = item["content"]?.string else { return nil }
-                let status: PlanItem.Status = switch item["status"]?.string {
-                case "completed": .done
-                case "in_progress": .inProgress
-                default: .pending
-                }
-                return PlanItem(text: text, activeText: text, status: status)
-            }
-        }
-        var plan = plan
-        if input["advance"]?.bool == true {
-            let current = plan.firstIndex { $0.status == .inProgress }
-            if let current { plan[current] = plan[current].with(.done) }
-            let from = current.map { $0 + 1 } ?? 0
-            if from < plan.count, let next = plan[from...].firstIndex(where: { $0.status == .pending }) {
-                plan[next] = plan[next].with(.inProgress)
-            }
-        }
-        for number in input["done"]?.array ?? [] {
-            if let index = number.number.map({ Int($0) - 1 }), plan.indices.contains(index) {
-                plan[index] = plan[index].with(.done)
-            }
-        }
-        if let index = input["start"]?.number.map({ Int($0) - 1 }), plan.indices.contains(index) {
-            plan[index] = plan[index].with(.inProgress)
-        }
-        return plan
-    }
-
-    private static func plan(of input: JSONValue) -> [PlanItem] {
-        (input["todos"]?.array ?? []).compactMap { todo in
-            guard let text = todo["content"]?.string else { return nil }
-            let status: PlanItem.Status = switch todo["status"]?.string {
-            case "completed": .done
-            case "in_progress": .inProgress
-            default: .pending
-            }
-            return PlanItem(text: text, activeText: todo["activeForm"]?.string ?? text, status: status)
-        }
-    }
 }
 
 /// The row at the top of a session whose earlier messages are still on the Mac.
@@ -614,4 +564,16 @@ struct EarlierMessages: Hashable, Sendable {
     }
 
     let state: State
+}
+
+private extension TimelineItem {
+    /// Something this app shows: not a kind of item, or of notice, that a newer Mac sends.
+    var isKnown: Bool {
+        switch self {
+        case .unknown, .notice(.unknown): false
+        // An error Claude Code gave no words: nothing to show.
+        case .turnError(_, let text): !text.isEmpty
+        default: true
+        }
+    }
 }

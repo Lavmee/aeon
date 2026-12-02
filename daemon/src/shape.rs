@@ -57,9 +57,9 @@ pub fn measure(line: &[u8]) -> Option<Base> {
     Some(Base { system: tokens(system), tools: tokens(tools) })
 }
 
-/// A shape entry as `light::line` hands it on: its type alone.
-pub fn is_stub(entry: &[u8]) -> bool {
-    entry.len() < 256 && memchr::memmem::find(entry, br#""type":"api-request-shape""#).is_some()
+/// Whether a transcript line records a request's shape, which Claude Code begins with its type.
+pub fn is_shape(line: &[u8]) -> bool {
+    memchr::memmem::find(&line[..line.len().min(256)], br#""type":"api-request-shape""#).is_some()
 }
 
 fn tokens(chars: usize) -> u64 {
@@ -91,10 +91,11 @@ mod tests {
     }
 
     #[test]
-    fn knows_its_stub() {
-        let stub = crate::light::line(br#"{"type":"api-request-shape","timestamp":"t","shape":{"system":[]}}"#);
-        assert!(is_stub(&stub));
-        assert!(!is_stub(br#"{"type":"api-request","timestamp":"t"}"#));
+    fn knows_its_line() {
+        let line =
+            format!(r#"{{"type":"api-request-shape","timestamp":"t","shape":{{"system":["{}"]}}}}"#, "x".repeat(9000));
+        assert!(is_shape(line.as_bytes()));
+        assert!(!is_shape(br#"{"type":"api-request","timestamp":"t"}"#));
         assert!(measure(br#"{"type":"user","message":{"content":"hi"}}"#).is_none());
     }
 }
