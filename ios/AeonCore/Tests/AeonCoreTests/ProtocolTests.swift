@@ -256,6 +256,29 @@ struct ProtocolTests {
         #expect(base == ContextBase(system: 12_083, tools: 44_562))
     }
 
+    @Test func sendsAWaitingMessageNowAndHearsWhatTheMacWaitsOn() throws {
+        let now = try JSONEncoder().encode(Request.sendMessageNow(sessionId: "s", id: "m"))
+        let object = try #require(JSONSerialization.jsonObject(with: now) as? [String: String])
+        #expect(object == ["type": "send_message_now", "session_id": "s", "id": "m"])
+
+        // What the Rust side sends, as its test has it; a daemon of before says neither.
+        let frames = [
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop","compacts":true,"steers":true,"waiting_for":"permission prompt"}"#,
+            #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":1,"size_bytes":2,"running":false,"desktop":{"surface":"desktop","busy":true,"steers":true,"waiting_for":"dialog open"}}]}"#,
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#,
+            #"{"type":"context","tokens":124000,"window":1000000,"compact_at":400000}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .desktopState(let waiting?) = decoded[0] else { Issue.record("waiting"); return }
+        #expect(waiting.steers && waiting.waitingFor == "permission prompt")
+        guard case .sessions(let sessions, _) = decoded[1] else { Issue.record("sessions"); return }
+        #expect(sessions[0].desktop?.steers == true && sessions[0].desktop?.waitingFor == "dialog open")
+        guard case .desktopState(let old?) = decoded[2] else { Issue.record("old"); return }
+        #expect(!old.steers && old.waitingFor == nil)
+        guard case .context(let context) = decoded[3] else { Issue.record("context"); return }
+        #expect(context.compactAt == 400_000)
+    }
+
     @Test func uploadsFiles() throws {
         let request = try JSONEncoder().encode(Request.upload(name: "a.png", data: Data([0, 1, 2])))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

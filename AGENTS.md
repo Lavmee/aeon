@@ -101,6 +101,15 @@ new ones.
 - Sessions open in the Claude desktop app or a terminal are driven by the phone through the mod:
   messages, Stop and permissions go through `bridge.sock`. The daemon makes its own run (`claude -p
   --resume`) only for sessions open nowhere.
+- One mod serves every Claude Code on the machine: the desktop's own, often newer, and the
+  terminal's. An engine refuses the whole module if it hooks an event that engine doesn't have, so
+  the mod hooks only events Claude Code 2.1.331 has (not `session.state`, not `session.load`),
+  reaches newer things by calls that fail quietly, and gates on `$.session.version()`. Check it
+  with both `claude plugin validate plugin` and the desktop's bundled `claude` (`~/Library/Application
+  Support/Claude/claude-code/<version>/…/claude`), and run its tests with `claude plugin test
+  plugin`. From 2.1.333 Claude Code ends a mod's `$.http.fetch` after 30 s: a permission waits for
+  the phone a 20 s request at a time (`hold_ms`, then `resume` of the `pending` id), and the daemon
+  keeps it between them.
 - Claude's questions (`AskUserQuestion`) and a plan to approve (`ExitPlanMode`) the desktop shows in
   a card of its own, and an answer to the `PermissionRequest` hook doesn't close it. The mod answers
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
@@ -113,7 +122,8 @@ new ones.
   message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
 - The phone counts how full the context is from the `usage` of the transcript's last answer, and
   the window's size isn't in the transcript (a model with a 1M window has the same name). That size,
-  and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn). "Compact
+  and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn), with where
+  Claude compacts by itself (`compact_at`), which the panel marks on the bar and warns near. "Compact
   context" is `$.session.compact()` in the mod, only between turns; a `/compact` typed on the phone
   the mod takes there too (it didn't run through `$.command.run`). A mod from a session opened before
   the update doesn't know the `compact` command: the phone shows the button by `compacts` in the
@@ -142,8 +152,9 @@ new ones.
   change its own model and effort (`set_session_model` refuses "self"), so the mod substitutes them
   in every request of the main loop (`turn.step`), keeps the phone's choice in `$.state`
   (`plugin/types/index.d.ts`), and over the field on the Mac draws "📱 From the phone: …" with an
-  "As in the Menu" button. The desktop's menu meanwhile shows its own, and a new process (Claude
-  restarted) loses the substitution. A model with a window smaller than the current context won't
+  "As in the Menu" button. The desktop's menu meanwhile shows its own. The choice is kept with the
+  conversation (`lasts: "transcript"`), so a resumed session keeps it; Claude Code before 2.1.333
+  loses it with the process. A model with a window smaller than the current context won't
   take the request: the phone doesn't check that yet. An old mod takes any command it doesn't know
   for Stop, so the daemon sends `override` and `set_mode` only to sessions whose mod has sent its
   settings; a new mod skips what it doesn't know.
@@ -188,7 +199,9 @@ new ones.
   before the turn's `result`: the phone then doesn't close its side after that `result`
   (`turnFollows` in `SessionModel`), or the daemon would refuse the permissions in the message's
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
-  · Edit · Cancel". The chat shows the phone's messages on their way to Claude (sending, queued,
+  · Edit · Unsend". In a session on the Mac whose mod `steers` (Claude Code 2.1.333 or later) it
+  also has "Send Now": `send_message_now`, and the mod submits it with `wait: false`, into the turn
+  under way after the tool calls running, as words typed on the Mac while Claude works. The chat shows the phone's messages on their way to Claude (sending, queued,
   waiting, sent) last, above only the live row, where they will be once Claude has them
   (`TranscriptState.shownMessages`); the model keeps them where they were written until the
   transcript has them (`settle`), or until they are canceled or fail, when they stay where shown.
@@ -229,8 +242,11 @@ new ones.
   phones beside the card (`askBeside` in the mod, `beside` in `/v1/permission`), whatever the
   route, without a push: a phone that opens the session answers them there, the first answer
   counts, and the engine takes down the card of a call a hook above it settled. Answered at the
-  Mac, the mod says `settled` and the phones' card goes. Questions from a mod without this the
-  phone shows with "Answer on Mac" (`ToolCall.waitsElsewhere`).
+  Mac, the mod says `settled` and the phones' card goes, and over the Mac's card the mod writes
+  that the phone can answer too. Questions from a mod without this the phone shows with "Answer on
+  Mac" (`ToolCall.waitsElsewhere`). What the session waits on at the Mac's own window (a permission,
+  a dialog) the mod reads from `$.session.info().state` while a turn runs (`waiting_for`); the
+  phone says "Waiting for you on Mac" and lists the session as needing you.
 - Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
   input (`ioreg … HIDIdleTime`). Two minutes of that and a phone that can get pushes (`set_push`
   with a relay address, or a token and the key here: `Pusher::ready`) make the Mac "nobody uses

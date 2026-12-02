@@ -154,6 +154,18 @@ struct LiveStatusView: View {
                 }
             case .reconnecting(let host):
                 working(String(localized: "Reconnecting to \(host)…"))
+            case .macWaiting(let host):
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(.waiting)
+                        .frame(width: 8, height: 8)
+                        .frame(width: 15)
+                    Text("Waiting for you on \(host)")
+                        .foregroundStyle(.inkSecondary)
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: 560, alignment: .leading)

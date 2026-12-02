@@ -79,10 +79,20 @@ enum Command {
         #[arg(long)]
         answer: Option<String>,
     },
-    /// Send a message to a session open in Claude on the Mac (through the mod).
+    /// Send a message to a session open in Claude on the Mac (through the mod). During a turn it
+    /// waits for the turn to end.
     Say {
         session_id: String,
         text: String,
+        /// The message's id, for `send-now`.
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Send a message that waits for the turn into the turn under way, where the session's mod
+    /// can.
+    SendNow {
+        session_id: String,
+        id: String,
     },
     /// Stop the running turn of a session open in Claude on the Mac.
     Stop {
@@ -332,10 +342,21 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::Say { session_id, text } => {
+        Command::Say { session_id, text, id } => {
             let conn = connect(&endpoint, &home).await?;
-            desktop(&conn, &session_id, DesktopAction::Message { text, id: None }).await?;
+            desktop(&conn, &session_id, DesktopAction::Message { text, id }).await?;
             println!("sent");
+        }
+        Command::SendNow { session_id, id } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::SendMessageNow { session_id, id }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Done) => println!("sent into the turn"),
+                Some(Response::Error { message }) => bail!(message),
+                None => bail!("the daemon is older than sending now: update it"),
+                other => bail!("unexpected answer: {other:?}"),
+            }
         }
         Command::Pin { session_id } => {
             pin(&connect(&endpoint, &home).await?, session_id, true).await?;

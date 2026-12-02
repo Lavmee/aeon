@@ -277,6 +277,12 @@ public final class RemoteHost: Sendable {
         try await done(.editMessage(sessionId: sessionId, id: id, text: text))
     }
 
+    /// Sends a message that still waits for the turn to end into the turn under way, in a session
+    /// on the Mac whose mod `steers`; throws once Claude has it, or where it can't go so.
+    public func sendMessageNow(sessionId: String, id: String) async throws {
+        try await done(.sendMessageNow(sessionId: sessionId, id: id))
+    }
+
     private func done(_ request: Request) async throws {
         switch try await ask(request) {
         case .done: return

@@ -202,6 +202,10 @@ pub enum Request {
     /// Puts other words in a message that waits for the session's turn to end. Answered with
     /// `Done`, or `Error` once Claude has it.
     EditMessage { session_id: String, id: String, text: String },
+    /// Sends a message that waits for the turn to end into the turn under way, as words typed on
+    /// the Mac while Claude works: only in a session open on the Mac whose mod `steers`
+    /// (`DesktopPresence::steers`). Answered with `Done`, or `Error` once Claude has it.
+    SendMessageNow { session_id: String, id: String },
     /// What Claude Code keeps on this machine that a phone may carry to another one: projects'
     /// memory, skills, mods and settings. Answered with `ClaudeInventory`. The phone matches
     /// two machines' inventories and moves files between them with `ClaudeRead` and
@@ -580,6 +584,12 @@ pub enum Response {
         /// Claude Code is compacting the conversation (`DesktopPresence::compacting_since`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         compacting_since: Option<u64>,
+        /// Its mod takes `SendMessageNow` (`DesktopPresence::steers`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        steers: bool,
+        /// What it waits on at the Mac (`DesktopPresence::waiting_for`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waiting_for: Option<String>,
     },
     /// The session's mod could not do a `DesktopAction::SetMode` or `Override` (`Subscribe`):
     /// why, in the desktop app's words.
@@ -599,6 +609,10 @@ pub enum Response {
         /// What fills it, as `/context` estimates it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parts: Option<ContextParts>,
+        /// Where Claude Code compacts the conversation by itself, in tokens: it may be well short
+        /// of the window (about 400K of a 1M one). None while it doesn't, and from a mod of before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        compact_at: Option<u64>,
     },
     /// What each of Claude's requests carries besides the conversation, in tokens, as the
     /// transcript last recorded it (`Subscribe`, any session): sent once caught up, when known,
@@ -855,6 +869,14 @@ pub struct DesktopPresence {
     /// meanwhile. None between compactions, and from a mod of before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compacting_since: Option<u64>,
+    /// Its mod sends a waiting message into the running turn (`Request::SendMessageNow`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steers: bool,
+    /// What it waits on at the Mac, in Claude Code's words: `permission prompt`, `input needed`,
+    /// `dialog open`, `goal proposal`, `sandbox request`, `worker request`. None while it waits on
+    /// nobody, and from a mod of before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_for: Option<String>,
 }
 
 /// What a session open on the Mac runs with, as its mod read it: the desktop app's own menus
@@ -1175,15 +1197,18 @@ mod tests {
     fn context_says_only_what_is_known() {
         let compact = serde_json::to_string(&DesktopAction::Compact).unwrap();
         assert_eq!(compact, r#"{"type":"compact"}"#);
-        let fresh = serde_json::to_string(&Response::Context { tokens: None, window: 200_000, parts: None }).unwrap();
+        let fresh =
+            serde_json::to_string(&Response::Context { tokens: None, window: 200_000, parts: None, compact_at: None })
+                .unwrap();
         assert_eq!(fresh, r#"{"type":"context","window":200000}"#);
         let full: Response = serde_json::from_str(
-            r#"{"type":"context","tokens":124000,"window":200000,"parts":{"system":3000,"tools":15000,"messages":106000}}"#,
+            r#"{"type":"context","tokens":124000,"window":1000000,"parts":{"system":3000,"tools":15000,"messages":106000},"compact_at":400000}"#,
         )
         .unwrap();
-        let Response::Context { tokens, parts, .. } = full else { panic!("not a context") };
+        let Response::Context { tokens, parts, compact_at, .. } = full else { panic!("not a context") };
         assert_eq!(tokens, Some(124_000));
         assert_eq!(parts.unwrap().tools, 15_000);
+        assert_eq!(compact_at, Some(400_000));
         let compacted = serde_json::to_string(&Response::Compacted { error: None }).unwrap();
         assert_eq!(compacted, r#"{"type":"compacted"}"#);
         let base = serde_json::to_string(&Response::ContextBase { system: 12_000, tools: 43_000 }).unwrap();
@@ -1221,11 +1246,20 @@ mod tests {
             compacts: true,
             settings: Some(settings),
             compacting_since: Some(1_764_700_000_000),
+            steers: true,
+            waiting_for: Some("permission prompt".into()),
         };
         assert_eq!(
             serde_json::to_string(&state).unwrap(),
-            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000}"#
+            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000,"steers":true,"waiting_for":"permission prompt"}"#
         );
+        // What an old daemon sends reads as a session that takes messages between turns alone and
+        // waits on nobody.
+        let old: Response =
+            serde_json::from_str(r#"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#).unwrap();
+        assert!(matches!(old, Response::DesktopState { steers: false, waiting_for: None, .. }));
+        let now: Request = serde_json::from_str(r#"{"type":"send_message_now","session_id":"s","id":"m"}"#).unwrap();
+        assert!(matches!(now, Request::SendMessageNow { session_id, id } if session_id == "s" && id == "m"));
         let refused = serde_json::to_string(&Response::DesktopRefused { error: "no".into() }).unwrap();
         assert_eq!(refused, r#"{"type":"desktop_refused","error":"no"}"#);
     }

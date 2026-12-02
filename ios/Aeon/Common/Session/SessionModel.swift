@@ -341,6 +341,9 @@ final class SessionModel {
                     : String(localized: "\(runTasks.count) tasks in the background")
                 return SessionStatus(kind: .background, text: text, since: nil)
             }
+            if desktop?.waitingFor != nil {
+                return SessionStatus(kind: .macWaiting, text: String(localized: "Waiting for you on \(hostWord)"), since: desktopTurnStartedAt)
+            }
             if desktop?.busy == true {
                 return SessionStatus(kind: .macWorking, text: currentToolText ?? String(localized: "Claude is working on \(hostWord)"), since: desktopTurnStartedAt)
             }
@@ -362,6 +365,8 @@ final class SessionModel {
         if phase == .starting { return LiveStatus(kind: .starting, since: nil, excerpt: nil) }
         // Between turns too: `/compact` runs outside of one.
         if let since = compactingSince { return LiveStatus(kind: .compacting, since: since, excerpt: nil) }
+        // A step waiting on the Mac shows as running: the row says what it waits for.
+        if desktop?.waitingFor != nil { return LiveStatus(kind: .macWaiting(on: hostWord), since: nil, excerpt: nil) }
         let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < Self.quietAfter } ?? false
         let busy = phase == .working || desktop?.busy == true || (awaitingClaude && recent)
         guard busy else { return nil }
@@ -915,6 +920,27 @@ final class SessionModel {
                 guard let index = self.index(of: messageID) else { return }
                 transcript.pendingOutgoing.removeAll { $0.index == index }
                 transcript.setUserState(.withdrawn, at: index)
+            } catch {
+                runError = Self.tooLate(error)
+            }
+        }
+    }
+
+    /// A waiting message can go into the turn under way: the session is open on the Mac with a mod
+    /// and a Claude Code that put it there.
+    var sendsNow: Bool { desktop?.steers == true }
+
+    /// Sends a message that waits for the turn into the turn under way, as words typed on the Mac
+    /// while Claude works; once Claude has it, says so instead.
+    func sendNow(messageID: String) {
+        guard sendsNow, let index = index(of: messageID), waitingText(at: index) != nil, !changingMessages.contains(messageID) else { return }
+        changingMessages.insert(messageID)
+        Task {
+            defer { changingMessages.remove(messageID) }
+            do {
+                try await host.sendMessageNow(sessionId: sessionId, id: messageID)
+                guard let index = self.index(of: messageID), waitingText(at: index) != nil else { return }
+                transcript.setUserState(.sent, at: index)
             } catch {
                 runError = Self.tooLate(error)
             }
@@ -1556,7 +1582,8 @@ final class SessionModel {
         ContextFill(
             tokens: knowsContext ? contextTokens : macContext?.tokens,
             window: macContext?.window ?? ContextFill.guessedWindow(mostTokens: mostContextTokens),
-            base: macContext?.parts.map { ContextBase(system: $0.system, tools: $0.tools) } ?? contextBase
+            base: macContext?.parts.map { ContextBase(system: $0.system, tools: $0.tools) } ?? contextBase,
+            compactAt: macContext?.compactAt
         )
     }
 
@@ -1792,6 +1819,9 @@ struct LiveStatus: Hashable, Sendable {
         case compacting
         /// Back from the background, the phone doesn't know yet: the Mac's name.
         case reconnecting(to: String)
+        /// The Mac's own Claude waits for the person there (a permission, a question, a dialog):
+        /// the Mac's word.
+        case macWaiting(on: String)
     }
 
     static let id = "live-status"

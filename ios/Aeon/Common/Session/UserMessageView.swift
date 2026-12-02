@@ -122,30 +122,18 @@ struct UserMessageView: View {
 }
 
 /// Under a message sent while Claude works: it waits for the turn, and until then it can be
-/// changed or taken back.
+/// changed or taken back, or, in a session on the Mac that takes it, sent into the turn.
 private struct WaitingActions: View {
     @Environment(SessionModel.self) private var model
     let id: String
 
     var body: some View {
         let busy = model.changingMessages.contains(id)
-        HStack(spacing: 4) {
-            Image(systemName: "clock")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.inkSecondary)
-                .accessibilityHidden(true)
-            Text("After this turn")
-                .foregroundStyle(.inkSecondary)
-            Text("·")
-                .foregroundStyle(.inkSecondary)
-                .accessibilityHidden(true)
-            Button("Edit") { model.edit(messageID: id) }
-                .foregroundStyle(.accent)
-            Text("·")
-                .foregroundStyle(.inkSecondary)
-                .accessibilityHidden(true)
-            Button("Unsend") { model.withdraw(messageID: id) }
-                .foregroundStyle(.dangerInk)
+        // One line in any language, as the row's height is measured once: where the words don't
+        // fit, the clock alone says when.
+        ViewThatFits(in: .horizontal) {
+            actions(sayingWhen: true)
+            actions(sayingWhen: false)
         }
         .font(.footnote)
         .fontWeight(.medium)
@@ -153,6 +141,39 @@ private struct WaitingActions: View {
         .disabled(busy)
         .opacity(busy ? 0.5 : 1)
         .frame(minHeight: 28)
+    }
+
+    private func actions(sayingWhen: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.inkSecondary)
+                .accessibilityLabel(Text("After this turn"))
+                .accessibilityHidden(sayingWhen)
+            if sayingWhen {
+                Text("After this turn")
+                    .foregroundStyle(.inkSecondary)
+            }
+            dot
+            if model.sendsNow {
+                Button("Send Now") { model.sendNow(messageID: id) }
+                    .foregroundStyle(.accent)
+                dot
+            }
+            Button("Edit") { model.edit(messageID: id) }
+                .foregroundStyle(.accent)
+            dot
+            Button("Unsend") { model.withdraw(messageID: id) }
+                .foregroundStyle(.dangerInk)
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    private var dot: some View {
+        Text("·")
+            .foregroundStyle(.inkSecondary)
+            .accessibilityHidden(true)
     }
 }
 

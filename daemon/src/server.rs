@@ -282,6 +282,16 @@ async fn dispatch(
                 bail!("Claude already has this message")
             }
         }
+        Request::SendMessageNow { session_id, id } => {
+            if daemon.desktop.send_now(&session_id, &id)? {
+                tracing::info!(session = %session_id, "message sent into the turn under way");
+                write_frame(send, &Response::Done).await
+            } else if daemon.held.contains(&session_id, &id) {
+                bail!("This session takes messages only between turns")
+            } else {
+                bail!("Claude already has this message")
+            }
+        }
         Request::ClaudeInventory => {
             let files = daemon.claude_files.clone();
             let inventory = tokio::task::spawn_blocking(move || files.inventory()).await?;
@@ -803,6 +813,8 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
             compacts: p.compacts,
             settings: p.settings,
             compacting_since: p.compacting_since,
+            steers: p.steers,
+            waiting_for: p.waiting_for,
         },
         None => Response::DesktopState {
             open: false,
@@ -811,6 +823,8 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
             compacts: false,
             settings: None,
             compacting_since: None,
+            steers: false,
+            waiting_for: None,
         },
     }
 }
@@ -838,7 +852,12 @@ fn base_frame(base: Base) -> Response {
 }
 
 fn context_frame(context: ContextUsage) -> Response {
-    Response::Context { tokens: context.tokens, window: context.window, parts: context.parts }
+    Response::Context {
+        tokens: context.tokens,
+        window: context.window,
+        parts: context.parts,
+        compact_at: context.compact_at,
+    }
 }
 
 fn permission_request(ask: &PermissionAsk) -> Response {
@@ -910,6 +929,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Image { .. } => "image",
         Request::WithdrawMessage { .. } => "withdraw_message",
         Request::EditMessage { .. } => "edit_message",
+        Request::SendMessageNow { .. } => "send_message_now",
         Request::ClaudeInventory => "claude_inventory",
         Request::ClaudeRead { .. } => "claude_read",
         Request::ClaudeWrite { .. } => "claude_write",

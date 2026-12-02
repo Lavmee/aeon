@@ -9,16 +9,39 @@ struct ContextFill: Equatable {
     let window: Int
     /// The system prompt and the tools; the conversation is the rest of `tokens`.
     let base: ContextBase?
+    /// Where Claude Code compacts the conversation on its own, as the Mac's Claude says; none
+    /// while it doesn't say or doesn't compact by itself.
+    var compactAt: Int? = nil
 
-    /// Past this share Claude Code soon compacts the conversation on its own.
+    /// Past this share of the window Claude Code soon compacts the conversation on its own, unless
+    /// it says where it does.
     static let nearlyFull = 85
+    /// Past this share of where Claude Code says it compacts, it soon does.
+    static let nearlyCompacting = 0.9
 
     /// `62`: a whole percentage, at most 100.
     var percent: Int? {
         tokens.map { min(100, Int((Double($0) / Double(max(window, 1)) * 100).rounded())) }
     }
 
-    var isNearlyFull: Bool { (percent ?? 0) >= Self.nearlyFull }
+    var isNearlyFull: Bool {
+        guard let tokens else { return false }
+        if let compactAt {
+            return Double(tokens) >= Double(compactAt) * Self.nearlyCompacting
+        }
+        return (percent ?? 0) >= Self.nearlyFull
+    }
+
+    /// Where Claude Code compacts on its own, from 0 to 1 of the bar; none when it doesn't say, or
+    /// compacts only with a full window.
+    var compactFraction: Double? {
+        compactAt.flatMap { $0 < window ? Double($0) / Double(max(window, 1)) : nil }
+    }
+
+    /// `Compacts at 400K`.
+    var compactsText: String? {
+        compactAt.map { String(localized: "Compacts at \(Self.amount($0))") }
+    }
 
     /// From 0 to 1, for the bar.
     var fraction: Double {
