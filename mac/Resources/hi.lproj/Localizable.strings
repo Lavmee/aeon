@@ -47,3 +47,12 @@
 "Connect" = "जोड़ें";
 "Cancel" = "रद्द करें";
 "%@ %@ — this Mac" = "%@ %@ — यह Mac";
+"Updates" = "अपडेट";
+"Version %@" = "संस्करण %@";
+"Update to %@" = "%@ पर अपडेट करें";
+"Updating to %@…" = "%@ पर अपडेट हो रहा है…";
+"Check for Updates" = "अपडेट देखें";
+"Up to date" = "नवीनतम संस्करण है";
+"The update to %@ didn’t go through" = "%@ पर अपडेट पूरा नहीं हुआ";
+"Open Update Log" = "अपडेट लॉग खोलें";
+"Update Automatically" = "अपने-आप अपडेट करें";

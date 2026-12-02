@@ -47,3 +47,12 @@
 "Connect" = "Hubungkan";
 "Cancel" = "Batal";
 "%@ %@ — this Mac" = "%@ %@ — Mac ini";
+"Updates" = "Pembaruan";
+"Version %@" = "Versi %@";
+"Update to %@" = "Perbarui ke %@";
+"Updating to %@…" = "Memperbarui ke %@…";
+"Check for Updates" = "Periksa Pembaruan";
+"Up to date" = "Sudah Terbaru";
+"The update to %@ didn’t go through" = "Pembaruan ke %@ tidak berhasil";
+"Open Update Log" = "Buka Log Pembaruan";
+"Update Automatically" = "Perbarui Otomatis";

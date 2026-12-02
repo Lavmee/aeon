@@ -29,6 +29,10 @@ final class DaemonController {
     private(set) var status: DaemonStatus?
     var pairing: Pairing?
     private(set) var actionError: String?
+    /// The last "Check for Updates" found no newer release.
+    private(set) var upToDate = false
+    /// The mode just asked for, shown until `status.json` has it.
+    private var updateModeAsked: String?
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var claudeOverride: String? {
@@ -190,6 +194,7 @@ final class DaemonController {
         let fresh = DaemonStatus.load(from: home.appendingPathComponent("status.json"))
             .flatMap { Date().timeIntervalSince($0.updatedAt) < 8 ? $0 : nil }
         if fresh != status { status = fresh }
+        if let asked = updateModeAsked, fresh?.update?.mode == asked { updateModeAsked = nil }
         if fresh != nil, process != nil, phase == .starting || phase.isFailure { phase = .running }
         if fresh == nil, process != nil, phase == .running {
             // Alive but silent: hung. Say so and start it again.
@@ -259,6 +264,49 @@ final class DaemonController {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    /// Whether the daemon installs a newer release by itself.
+    var updatesAutomatically: Bool {
+        (updateModeAsked ?? status?.update?.mode) == "auto"
+    }
+
+    func checkForUpdates() async {
+        actionError = nil
+        do {
+            // aeond says "… is up to date" when nothing is newer; a newer release shows in its
+            // status.
+            upToDate = try await runTool(["update", "--check"]).contains("is up to date")
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Installs the newer release once the daemon runs nothing for a phone: the release's script
+    /// quits this app and opens the new one.
+    func installUpdate() async {
+        actionError = nil
+        do {
+            _ = try await runTool(["update"])
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    func setUpdatesAutomatically(_ on: Bool) async {
+        actionError = nil
+        let mode = on ? "auto" : "check"
+        updateModeAsked = mode
+        do {
+            _ = try await runTool(["update", "--mode", mode])
+        } catch {
+            updateModeAsked = nil
+            actionError = error.localizedDescription
+        }
+    }
+
+    func revealUpdateLog() {
+        NSWorkspace.shared.open(home.appendingPathComponent("update.log"))
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

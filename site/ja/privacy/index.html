@@ -16,7 +16,7 @@
   </header>
 
   <h1>プライバシーポリシー</h1>
-  <p class="secondary">2026年11月28日発効。本ページは翻訳です。<a href="/privacy/" hreflang="en">英語版</a>と内容が異なる場合は、英語版が優先されます。</p>
+  <p class="secondary">2026年12月2日発効。本ページは翻訳です。<a href="/privacy/" hreflang="en">英語版</a>と内容が異なる場合は、英語版が優先されます。</p>
 
   <p>Aeon は、ご自身の Mac または Linux サーバー上の Claude Code セッションを見守り、操作するための
   iPhone アプリです。そのコンピュータ上の Aeon（メニューバーアプリと <code>aeond</code> サービス）と連携して動作します。本ポリシーにおける「私たち」とは、App Store でアプリを公開し、プッシュ中継サーバーを運営している Aeon の開発者を指します。</p>
@@ -48,6 +48,9 @@
   Claude Code を通じて、コンピュータの前で入力した場合と同じように Claude に届き、Anthropic の<a href="https://www.anthropic.com/legal/privacy">プライバシーポリシー</a>が適用されます。Aeon は
   Anthropic とは提携していません。</p>
 
+  <h2>アップデート</h2>
+  <p>コンピュータ上の Aeon は、自身を自動的に最新の状態に保ちます。6 時間ごとに、Aeon のリリースが公開されている GitHub に新しいリリースがあるかを問い合わせ、あればそこからダウンロードしてインストールします。これらのリクエストには、あなたやあなたのセッションに関する情報は含まれません。インターネット上のあらゆるサーバーと同様に、GitHub にはあなたのコンピュータの IP アドレスが見えます。これを止めるには、コンピュータで <code>aeond update --mode off</code> を実行してください。以後は、<code>aeond update</code> を実行したときにだけ確認します。</p>
+
   <h2>通知</h2>
   <p>通知は任意で、Aeon の設定または iOS の「設定」でオフにできます。オンにすると、iOS は Apple Push
   Notification サービスのデバイストークンを Aeon に渡します。Claude があなたの判断を待っているときやターンを終えたとき、あなたのコンピュータは私たちのプッシュ中継サーバー
@@ -65,6 +68,7 @@
   <ul>
     <li>Apple:App Store とプッシュ通知。</li>
     <li>n0:デバイス間の接続に使う中継サーバーと DNS サーバー。</li>
+    <li>GitHub:あなたのコンピュータがアップデートを確認し、ダウンロードする Aeon のリリース。</li>
     <li>Anthropic:Aeon を通じてではなく、あなたのコンピュータ上の Claude Code を通じて。</li>
   </ul>
   <p>Aeon には、第三者のアナリティクス、広告、トラッキングのコードは含まれていません。</p>

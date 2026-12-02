@@ -16,7 +16,7 @@
   </header>
 
   <h1>隱私權政策</h1>
-  <p class="secondary">自 2026 年 11 月 28 日起生效。本文為譯文：如與<a href="/privacy/" hreflang="en">英文版本</a>不一致，以英文版本為準。</p>
+  <p class="secondary">自 2026 年 12 月 2 日起生效。本文為譯文：如與<a href="/privacy/" hreflang="en">英文版本</a>不一致，以英文版本為準。</p>
 
   <p>Aeon 是一款 iPhone App，讓你查看並操作你自己的 Mac 或 Linux 伺服器上的 Claude Code
   工作階段。它與那台電腦上的 Aeon 搭配運作：選單列 App 和 <code>aeond</code> 服務。本政策中的「我們」是指
@@ -58,6 +58,11 @@
   Code，你的訊息會經由它送達 Claude，就像你坐在電腦前親自輸入一樣：這些訊息適用 Anthropic 的<a
   href="https://www.anthropic.com/legal/privacy">隱私權政策</a>。Aeon 與 Anthropic 沒有任何關聯。</p>
 
+  <h2>更新</h2>
+  <p>你電腦上的 Aeon 會自動保持在最新版本。它每 6 小時會向發布 Aeon 版本的 GitHub
+  詢問是否有更新的版本，如果有，就從那裡下載並安裝。這些請求不包含任何關於你或你的工作階段的資訊；和任何伺服器一樣，GitHub 看得到你電腦的 IP
+  位址。若要停止這些請求，請在電腦上執行 <code>aeond update --mode off</code>：此後，只有在你執行 <code>aeond update</code> 時，它才會檢查更新。</p>
+
   <h2>通知</h2>
   <p>通知是選用的；你可以在 Aeon 的設定或 iOS 的「設定」中將其關閉。開啟通知時，iOS 會提供 Aeon 一個來自 Apple
   推播通知服務的裝置權杖。當 Claude 在等待你做決定，或已完成一輪回覆時，你的電腦會透過我們位於
@@ -77,6 +82,7 @@
   <ul>
     <li>Apple：App Store 和推播通知。</li>
     <li>n0：為你的裝置之間的連線提供中繼和 DNS 伺服器。</li>
+    <li>GitHub：Aeon 的發布版本，你的電腦會從這裡檢查並下載更新。</li>
     <li>Anthropic：透過你電腦上的 Claude Code，而不是透過 Aeon。</li>
   </ul>
   <p>Aeon 不含任何第三方資料分析、廣告或追蹤程式碼。</p>

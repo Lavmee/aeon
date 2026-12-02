@@ -47,3 +47,12 @@
 "Connect" = "Verbind";
 "Cancel" = "Annuleer";
 "%@ %@ — this Mac" = "%@ %@ — deze Mac";
+"Updates" = "Updates";
+"Version %@" = "Versie %@";
+"Update to %@" = "Werk bij naar %@";
+"Updating to %@…" = "Bijwerken naar %@…";
+"Check for Updates" = "Zoek naar updates";
+"Up to date" = "Up-to-date";
+"The update to %@ didn’t go through" = "De update naar %@ is mislukt";
+"Open Update Log" = "Open updatelog";
+"Update Automatically" = "Werk automatisch bij";

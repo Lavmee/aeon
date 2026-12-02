@@ -16,7 +16,7 @@
   </header>
 
   <h1>Politique de confidentialité</h1>
-  <p class="secondary">En vigueur à compter du 28 novembre 2026. Ceci est une traduction : si elle
+  <p class="secondary">En vigueur à compter du 2 décembre 2026. Ceci est une traduction : si elle
   diffère de la <a href="/privacy/" hreflang="en">version anglaise</a>, c’est la version anglaise
   qui s’applique.</p>
 
@@ -75,6 +75,14 @@
   l’ordinateur : la <a href="https://www.anthropic.com/legal/privacy">politique de
   confidentialité</a> d’Anthropic s’y applique. Aeon n’est pas affiliée à Anthropic.</p>
 
+  <h2>Mises à jour</h2>
+  <p>Sur votre ordinateur, Aeon se met à jour d’elle-même. Toutes les six heures, elle demande à
+  GitHub, où sont publiées les versions d’Aeon, s’il en existe une plus récente et, le cas échéant,
+  la télécharge depuis GitHub et l’installe. Ces requêtes ne contiennent rien sur vous ni sur vos
+  sessions ; comme tout serveur, GitHub voit l’adresse IP de votre ordinateur. Pour les arrêter,
+  exécutez <code>aeond update --mode off</code> sur l’ordinateur : elle ne cherche alors les mises à
+  jour que lorsque vous exécutez <code>aeond update</code>.</p>
+
   <h2>Notifications</h2>
   <p>Les notifications sont facultatives ; vous pouvez les désactiver dans les réglages d’Aeon ou
   dans les Réglages d’iOS. Lorsqu’elles sont activées, iOS fournit à Aeon un jeton d’appareil du
@@ -107,6 +115,7 @@
   <ul>
     <li>Apple : l’App Store et les notifications push.</li>
     <li>n0 : serveurs relais et DNS pour la connexion entre vos appareils.</li>
+    <li>GitHub : les versions d’Aeon, que votre ordinateur consulte pour trouver et télécharger les mises à jour.</li>
     <li>Anthropic : par le Claude Code de votre ordinateur, pas par Aeon.</li>
   </ul>
   <p>Aeon ne contient aucun code tiers d’analyse, de publicité ou de pistage.</p>

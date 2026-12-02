@@ -16,7 +16,7 @@
   </header>
 
   <h1>Datenschutzerklärung</h1>
-  <p class="secondary">Gültig ab 28. November 2026. Dies ist eine Übersetzung: Weicht sie von der
+  <p class="secondary">Gültig ab 2. Dezember 2026. Dies ist eine Übersetzung: Weicht sie von der
   <a href="/privacy/" hreflang="en">englischen Fassung</a> ab, gilt die englische Fassung.</p>
 
   <p>Aeon ist eine iPhone-App, mit der Sie die Claude-Code-Sitzungen auf Ihrem eigenen Mac oder
@@ -74,6 +74,14 @@
   gilt die <a href="https://www.anthropic.com/legal/privacy">Datenschutzerklärung</a> von Anthropic.
   Aeon steht in keiner Verbindung zu Anthropic.</p>
 
+  <h2>Updates</h2>
+  <p>Aeon auf Ihrem Computer hält sich selbst aktuell. Alle sechs Stunden fragt es bei GitHub, wo die
+  Versionen von Aeon veröffentlicht werden, ob es eine neuere gibt, und lädt sie in diesem Fall von
+  dort herunter und installiert sie. Diese Anfragen enthalten nichts über Sie oder Ihre Sitzungen; wie
+  jeder Server sieht GitHub die IP-Adresse Ihres Computers. Um sie abzuschalten, führen Sie auf dem
+  Computer <code>aeond update --mode off</code> aus: Dann sucht es nur noch nach Updates, wenn Sie
+  <code>aeond update</code> ausführen.</p>
+
   <h2>Mitteilungen</h2>
   <p>Mitteilungen sind optional; Sie können sie in den Einstellungen von Aeon oder in den
   iOS-Einstellungen ausschalten. Wenn sie eingeschaltet sind, gibt iOS Aeon ein Geräte-Token vom
@@ -105,6 +113,7 @@
   <ul>
     <li>Apple: der App Store und Push-Mitteilungen.</li>
     <li>n0: Relay- und DNS-Server für die Verbindung zwischen Ihren Geräten.</li>
+    <li>GitHub: die Versionen von Aeon; dort sucht Ihr Computer nach Updates und lädt sie herunter.</li>
     <li>Anthropic: über das Claude Code auf Ihrem Computer, nicht über Aeon.</li>
   </ul>
   <p>Aeon enthält keinen Code von Drittanbietern für Analyse, Werbung oder Tracking.</p>

@@ -47,3 +47,12 @@
 "Connect" = "Bağla";
 "Cancel" = "Vazgeç";
 "%@ %@ — this Mac" = "%@ %@ — bu Mac";
+"Updates" = "Güncellemeler";
+"Version %@" = "Sürüm %@";
+"Update to %@" = "%@ Sürümüne Güncelle";
+"Updating to %@…" = "%@ sürümüne güncelleniyor…";
+"Check for Updates" = "Güncellemeleri Denetle";
+"Up to date" = "Güncel";
+"The update to %@ didn’t go through" = "%@ sürümüne güncelleme tamamlanamadı";
+"Open Update Log" = "Güncelleme Günlüğünü Aç";
+"Update Automatically" = "Otomatik Güncelle";

@@ -27,6 +27,8 @@ struct Status {
     running: Vec<RunStatus>,
     /// Sessions open in Claude Code on this Mac with the aeon mod loaded.
     desktop: Vec<DesktopStatus>,
+    /// How the daemon updates itself, and a newer release.
+    update: crate::update::Report,
     updated_at_ms: u64,
 }
 
@@ -115,6 +117,7 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
             .into_iter()
             .map(|(session_id, p)| DesktopStatus { session_id, surface: p.surface, busy: p.busy })
             .collect(),
+        update: crate::update::report(daemon.store.home()),
         updated_at_ms: now_ms(),
     };
     write_snapshot(&daemon.store.home().join("status.json"), &serde_json::to_vec(&status)?)
