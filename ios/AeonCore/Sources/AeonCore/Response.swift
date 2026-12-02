@@ -76,6 +76,7 @@ public enum Response: Decodable, Sendable {
         case hostName = "host_name"
         case nextLine = "next_line"
         case firstLine = "first_line"
+        case compactingSince = "compacting_since"
         case windows
         case observedAtMs = "observed_at_ms"
         case fromLine = "from_line"
@@ -137,7 +138,8 @@ public enum Response: Decodable, Sendable {
             self = .desktopState(isOpen
                 ? DesktopPresence(surface: try c.decodeIfPresent(String.self, forKey: .surface), busy: try c.decode(Bool.self, forKey: .busy),
                                   compacts: try c.decodeIfPresent(Bool.self, forKey: .compacts) ?? false,
-                                  settings: try c.decodeIfPresent(DesktopSettings.self, forKey: .settings))
+                                  settings: try c.decodeIfPresent(DesktopSettings.self, forKey: .settings),
+                                  compactingSinceMs: try c.decodeIfPresent(UInt64.self, forKey: .compactingSince))
                 : nil)
         case "context":
             self = .context(ContextUsage(

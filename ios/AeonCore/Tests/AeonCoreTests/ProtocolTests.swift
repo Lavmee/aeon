@@ -213,14 +213,23 @@ struct ProtocolTests {
 
         // What the Rust side sends, as its test has it.
         let frames = [
-            #"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true}}"#,
+            #"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000}"#,
             #"{"type":"desktop_refused","error":"no"}"#,
         ]
         let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
         guard case .desktopState(let open) = decoded[0], let settings = open?.settings else { Issue.record("settings"); return }
         #expect(settings == DesktopSettings(mode: "auto", model: "claude-opus-5-5", effort: "xhigh", overrideModel: "sonnet", setsMode: true))
         #expect(settings.isOverridden)
+        #expect(open?.compactingSince == Date(timeIntervalSince1970: 1_764_700_000))
         guard case .desktopRefused("no") = decoded[1] else { Issue.record("refused"); return }
+    }
+
+    @Test func aSessionCompactingOnTheMacKeepsItsStartThroughTheCache() throws {
+        let listed = #"{"surface":"desktop","busy":true,"compacting_since":1764700000000}"#
+        let presence = try JSONDecoder().decode(DesktopPresence.self, from: Data(listed.utf8))
+        let kept = try JSONDecoder().decode(DesktopPresence.self, from: JSONEncoder().encode(presence))
+        #expect(kept == presence)
+        #expect(kept.compactingSince == Date(timeIntervalSince1970: 1_764_700_000))
     }
 
     @Test func tellsAndCompactsTheContext() throws {

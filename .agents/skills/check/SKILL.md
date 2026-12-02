@@ -26,8 +26,9 @@ scripts/check-linux.sh             # on a Mac, after a change to code under cfg(
 - `scripts/check-linux.sh` runs `cargo check` in the push relay's build image, in Docker.
 - The daemon and the protocol are tested against `scripts/fake-claude.py`, never the real Claude:
   it would spend the owner's limits and write into their sessions. The message
-  "background [seconds]" makes the stand-in leave work in the background, and "agents [count]"
-  makes it ask that many permissions at once.
+  "background [seconds]" makes the stand-in leave work in the background, "agents [count]"
+  makes it ask that many permissions at once, and "compacting [seconds]" has it compact the
+  conversation that long before it answers.
 - A change to the protocol is a change in its three places (AGENTS.md, "What it is made of"). New
   fields are optional: check that the other side, at its old version, still reads the new frames.
 - After a change to `Cargo.lock`, run `scripts/licenses.py`: it writes the app's Licenses screen

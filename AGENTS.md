@@ -121,6 +121,12 @@ new ones.
   the context (context and compaction came to the mod in one commit). `wait_ms` in the poll has been
   there since the mod's first version and means nothing: the first mod takes `compact` for Stop.
   Otherwise the panel shows a hint in place of the button.
+- A compaction takes a minute or two, and the transcript says nothing until it ends. The phone
+  shows it as the chat's last row, "Compacting the conversation", as the desktop does: for a
+  session on the Mac by `compacting_since` in its state, which the mod's `session.compact` hook
+  sets (`compact_start`, `compact_end`, whatever started it); in a daemon run by Claude's own
+  `system` `status` `compacting` (`SessionModel.compactingSince`). A mod from a session opened
+  before the update doesn't tell, and the phone shows "Thinking" meanwhile.
 - A Mac session's mode, model and effort belong to the desktop: it starts the process with
   `--model`, `--effort`, `--permission-mode` and changes them over a channel of its own we can't
   reach. The mod reads them from the desktop (`$.mcp.call('ccd_session_mgmt', 'get_session',

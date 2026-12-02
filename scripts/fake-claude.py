@@ -15,6 +15,10 @@ and gives a `result` for a turn it never took, then answers the rest of the mess
 A message that starts with "agents" (optionally followed by a count, default 3) asks that many
 permissions at once, as parallel agents do, and waits for all of them.
 
+A message that starts with "compacting" (optionally followed by seconds, default 20) first has the
+conversation compacted, as Claude Code does when the context is full: its `status` says
+`compacting` that long, then nothing, and the rest of the message is answered.
+
 With FAKE_PROJECTS_DIR set, it also writes the session's JSONL transcript the way
 Claude Code does (`<dir>/<project>/<session>.jsonl`), so `subscribe` sees it live."""
 import datetime
@@ -115,6 +119,20 @@ def in_background(text):
     BACKGROUND.append(thread)
 
 
+def compacting(text):
+    """Compacts the conversation ahead of the turn, as Claude Code tells it; the rest of the text."""
+    words = text[len("compacting"):].split()
+    seconds = 20.0
+    if words and words[0].replace(".", "", 1).isdigit():
+        seconds = float(words.pop(0))
+    out({"type": "system", "subtype": "status", "status": "compacting", "session_id": session, "uuid": str(uuid.uuid4())})
+    time.sleep(seconds)
+    out({"type": "system", "subtype": "compact_boundary", "session_id": session, "uuid": str(uuid.uuid4()),
+         "compact_metadata": {"trigger": "auto", "pre_tokens": 150000}})
+    out({"type": "system", "subtype": "status", "status": None, "session_id": session, "uuid": str(uuid.uuid4())})
+    return " ".join(words)
+
+
 def orphaned():
     """The end of a command the session's last process left running, as Claude Code tells it on
     resuming the session: its notification is only recorded, yet a `result` follows."""
@@ -171,6 +189,8 @@ while True:
     if text.startswith("orphaned"):
         orphaned()
         text = text[len("orphaned"):].strip()
+    if text.startswith("compacting"):
+        text = compacting(text)
     if text.startswith("background"):
         in_background(text)
         continue

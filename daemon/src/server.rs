@@ -802,8 +802,16 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
             surface: p.surface,
             compacts: p.compacts,
             settings: p.settings,
+            compacting_since: p.compacting_since,
         },
-        None => Response::DesktopState { open: false, busy: false, surface: None, compacts: false, settings: None },
+        None => Response::DesktopState {
+            open: false,
+            busy: false,
+            surface: None,
+            compacts: false,
+            settings: None,
+            compacting_since: None,
+        },
     }
 }
 

@@ -104,8 +104,11 @@ final class SessionModel {
     /// The system prompt and tools as the transcript last recorded them, which the Mac sizes for
     /// any session: the breakdown where the Mac's Claude didn't measure it.
     private(set) var contextBase: ContextBase?
-    /// A compaction this phone asked of the Mac's Claude is under way.
-    private(set) var isCompacting = false
+    /// A compaction this phone asked of the Mac's Claude is under way: since it was asked.
+    private var compactAskedAt: Date?
+    /// Claude Code compacts the conversation in the run this phone follows, as Claude says: since
+    /// when.
+    private var runCompactingSince: Date?
     /// The last compaction in the transcript when this phone asked for one: a later one ends it.
     @ObservationIgnored private var compactingAfter: UInt64?
     @ObservationIgnored private var compactingGivesUp: Task<Void, Never>?
@@ -306,6 +309,12 @@ final class SessionModel {
     /// When the turn Claude is in started: a run of the phone's, or a turn of the Mac's own Claude.
     var busySince: Date? { runStartedAt ?? desktopTurnStartedAt }
 
+    /// Claude Code compacts the conversation now, since when: on the Mac, as its mod tells; in this
+    /// phone's run, as Claude says; or as asked from here, until the Mac says it is done.
+    var compactingSince: Date? { desktop?.compactingSince ?? runCompactingSince ?? compactAskedAt }
+
+    var isCompacting: Bool { compactingSince != nil }
+
     /// Whether the status line has something that changes with time.
     var needsClock: Bool {
         let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < 90 } ?? false
@@ -342,14 +351,17 @@ final class SessionModel {
         }
     }
 
-    /// What Claude does now, as the chat's last row, when nothing in the chat says it: thinking,
-    /// with the latest of its words when the Mac streams them, or writing; `nil` while a step runs
-    /// (its group says it), while Claude asks, or while it rests. A run this phone started says
-    /// whether it thinks; for the Mac's own Claude its last few replies tell.
+    /// What Claude does now, as the chat's last row, when nothing in the chat says it: compacting
+    /// the conversation, thinking, with the latest of its words when the Mac streams them, or
+    /// writing; `nil` while a step runs (its group says it), while Claude asks, or while it rests.
+    /// A run this phone started says whether it thinks; for the Mac's own Claude its last few
+    /// replies tell.
     var liveStatus: LiveStatus? {
         _ = statusTick
         guard streamError == nil, unansweredPrompts == 0 else { return nil }
         if phase == .starting { return LiveStatus(kind: .starting, since: nil, excerpt: nil) }
+        // Between turns too: `/compact` runs outside of one.
+        if let since = compactingSince { return LiveStatus(kind: .compacting, since: since, excerpt: nil) }
         let recent = lastEntryDate.map { Date.now.timeIntervalSince($0) < Self.quietAfter } ?? false
         let busy = phase == .working || desktop?.busy == true || (awaitingClaude && recent)
         guard busy else { return nil }
@@ -706,7 +718,7 @@ final class SessionModel {
         if contextTokens != transcript.contextTokens { contextTokens = transcript.contextTokens }
         if knowsContext != transcript.knowsContext { knowsContext = transcript.knowsContext }
         if mostContextTokens != transcript.mostContextTokens { mostContextTokens = transcript.mostContextTokens }
-        if isCompacting, transcript.lastCompaction != compactingAfter {
+        if compactAskedAt != nil, transcript.lastCompaction != compactingAfter {
             endCompacting(error: nil)
         }
     }
@@ -1106,6 +1118,7 @@ final class SessionModel {
                     noteThought(event)
                 case .claude(let event) where event["type"]?.string == "system":
                     noteTask(event)
+                    noteStatus(event)
                     runReachedClaude = true
                 case .claude(let event) where event["type"]?.string == "rate_limit_event":
                     noteLimits(event)
@@ -1162,6 +1175,8 @@ final class SessionModel {
             guard self.run === run else { return }
             self.run = nil
             runLost = true
+            // Claude says nothing of a compaction to a client that comes back in the middle of it.
+            runCompactingSince = nil
             endLiveThought()
             Task { await rejoinRun() }
             return
@@ -1185,6 +1200,7 @@ final class SessionModel {
         runTasks = []
         runStartedAt = nil
         runThinks = nil
+        runCompactingSince = nil
         endLiveThought()
         phase = .idle
     }
@@ -1253,6 +1269,16 @@ final class SessionModel {
             runTasks.removeAll { $0.id == id }
         default:
             break
+        }
+    }
+
+    /// Claude Code's status in the run: it compacts the conversation, or no longer does.
+    private func noteStatus(_ event: JSONValue) {
+        guard event["subtype"]?.string == "status" else { return }
+        if event["status"]?.string == "compacting" {
+            if runCompactingSince == nil { runCompactingSince = .now }
+        } else if runCompactingSince != nil {
+            runCompactingSince = nil
         }
     }
 
@@ -1542,7 +1568,7 @@ final class SessionModel {
     /// Compacts the conversation of the Mac's Claude, as `/compact` there; between turns only.
     func compact() {
         guard desktop != nil, desktop?.busy != true, !isCompacting else { return }
-        isCompacting = true
+        compactAskedAt = .now
         compactingAfter = transcript.lastCompaction
         compactingGivesUp?.cancel()
         // The Mac tells when it is done; if that word is lost, the panel doesn't wait for good.
@@ -1563,7 +1589,7 @@ final class SessionModel {
     private func endCompacting(error: String?) {
         compactingGivesUp?.cancel()
         compactingGivesUp = nil
-        if isCompacting { isCompacting = false }
+        if compactAskedAt != nil { compactAskedAt = nil }
         if let error { runError = error }
     }
 
@@ -1755,13 +1781,15 @@ struct ShownPlan: Identifiable, Hashable {
 }
 
 /// What Claude does now, as the chat's last row: thinking (since when, and the latest of its
-/// words when the Mac streams them), writing, or starting; or that the phone is getting back to
-/// the Mac to find out.
+/// words when the Mac streams them), writing, starting, or compacting the conversation; or that
+/// the phone is getting back to the Mac to find out.
 struct LiveStatus: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case thinking
         case writing
         case starting
+        /// Claude Code compacts the conversation: no step of Claude's shows meanwhile.
+        case compacting
         /// Back from the background, the phone doesn't know yet: the Mac's name.
         case reconnecting(to: String)
     }

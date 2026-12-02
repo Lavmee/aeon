@@ -729,6 +729,15 @@ fn describe_event(e: &Value) -> Option<String> {
         "system" if e.get("subtype").and_then(Value::as_str) == Some("task_notification") => {
             Some(format!("◌ task ended: {}", e.get("status").and_then(Value::as_str).unwrap_or("?")))
         }
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("status") => {
+            match e.get("status").and_then(Value::as_str) {
+                Some("compacting") => Some("◌ compacting the conversation".into()),
+                _ => None,
+            }
+        }
+        "system" if e.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => {
+            Some("◌ conversation compacted".into())
+        }
         "assistant" | "user" => {
             let text = content_text(e.get("message")?.get("content")?);
             (!text.is_empty()).then(|| format!("{kind} {}", truncate(&text, 400)))

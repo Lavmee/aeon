@@ -198,7 +198,7 @@ private struct ContextSection: View {
                 }
                 .font(.subheadline.weight(.medium))
                 // Under the words, past the dot's column.
-                Text("Usually under a minute")
+                Text("Usually 1–2 minutes")
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
                     .padding(.leading, 23)
@@ -268,7 +268,7 @@ private struct ContextSection: View {
     }
 
     private func spokenLabel(compacting: Bool) -> String {
-        if compacting { return String(localized: "Compacting the conversation. Usually under a minute") }
+        if compacting { return String(localized: "Compacting the conversation. Usually 1–2 minutes") }
         guard let percent = fill.percent, let used = fill.usedText else { return String(localized: "Shows up once Claude answers") }
         return fill.isNearlyFull
             ? String(localized: "\(percent) percent full, \(used). Claude will compact the conversation soon")
