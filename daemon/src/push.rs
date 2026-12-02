@@ -302,9 +302,10 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                     Err(RecvError::Closed) => return,
                 };
                 match &*event {
-                    DesktopEvent::Permission { session, ask } => {
-                        // A phone with the session open shows it already.
-                        if !daemon.desktop.watched(session) {
+                    DesktopEvent::Permission { session, ask, beside } => {
+                        // A phone with the session open shows it already; one beside the Mac's
+                        // dialog is the Mac's person's to answer, and a phone's only if it comes.
+                        if !beside && !daemon.desktop.watched(session) {
                             let body = waiting_text(ask);
                             alert(&daemon, &pusher, &host, session.clone(), Kind::Decision, move |_| Some(body));
                         }

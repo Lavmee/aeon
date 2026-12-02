@@ -8,8 +8,8 @@
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
 //! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?}` | `{commands, watched}` |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused/pinned, id?, error?}` | `{}` |
-//! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compacted/refused/pinned/settled, id?, error?}` | `{}` |
+//! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?, beside?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
 //! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
 //! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |
@@ -25,6 +25,12 @@
 //! takes pushes, it is held for as long as the mod waits or until the Mac is used again, unless
 //! the route is `mac`. Otherwise, and once no phone can answer it, the answer is `ask`, and the
 //! session shows its own dialog.
+//!
+//! Claude's questions the mod puts `beside` the session's own dialog, already up: they are held
+//! for any phone that opens the session, whatever the route, for as long as the mod waits, and
+//! call nobody with a push. Whichever answers first, the dialog or a phone, is the answer; once
+//! the dialog was answered, the mod says `settled` with the call's `tool_use_id` as `id`, and the
+//! phones' card goes.
 //!
 //! A session's context, as its mod last measured it, is kept while the daemon runs, after the
 //! session closes too: the window it tells is what a phone can't read from the transcript.
@@ -228,6 +234,9 @@ enum Command {
 struct Pending {
     session: String,
     ask: PermissionAsk,
+    /// Held beside the session's own dialog: it stays for a phone that comes, and only the end of
+    /// the turn, or the dialog's answer, takes it back.
+    beside: bool,
     reply: oneshot::Sender<Answer>,
 }
 
@@ -280,6 +289,9 @@ pub enum DesktopEvent {
     Permission {
         session: String,
         ask: PermissionAsk,
+        /// Held beside the session's own dialog, which the person at the Mac sees: nobody is
+        /// called for it.
+        beside: bool,
     },
     Resolved {
         session: String,
@@ -610,17 +622,37 @@ impl Desktop {
         };
         for session in gone {
             tracing::info!(%session, "desktop session closed");
-            self.release_pending(&session);
+            self.abandon_pending(&session);
             self.emit(DesktopEvent::State { session, presence: None });
         }
     }
 
-    /// Answers every waiting permission of the session with `ask`.
+    /// Hands the session's permissions held for a phone alone back to the Mac, which no phone can
+    /// answer now; those held beside the Mac's dialog stay for a phone that comes.
     fn release_pending(&self, session: &str) {
+        self.answer_pending(session, |p| !p.beside);
+    }
+
+    /// Hands back every permission of the session still held: its turn or the session ended.
+    fn abandon_pending(&self, session: &str) {
+        self.answer_pending(session, |_| true);
+    }
+
+    /// Withdraws what was held beside the Mac's dialog for this call: the dialog was answered.
+    fn settle(&self, session: &str, tool_use_id: &str) {
+        self.answer_pending(session, |p| p.ask.tool_use_id.as_deref() == Some(tool_use_id));
+    }
+
+    /// Answers `ask` to the session's held permissions that `which` picks.
+    fn answer_pending(&self, session: &str, which: impl Fn(&Pending) -> bool) {
         let released: Vec<(String, Pending)> = {
             let mut state = self.state.lock().unwrap();
-            let ids: Vec<String> =
-                state.pending.iter().filter(|(_, p)| p.session == session).map(|(id, _)| id.clone()).collect();
+            let ids: Vec<String> = state
+                .pending
+                .iter()
+                .filter(|(_, p)| p.session == session && which(p))
+                .map(|(id, _)| id.clone())
+                .collect();
             ids.into_iter().filter_map(|id| state.pending.remove(&id).map(|p| (id, p))).collect()
         };
         for (request_id, pending) in released {
@@ -713,7 +745,7 @@ impl Desktop {
                 };
                 if !busy {
                     // A permission still held when the turn ended was abandoned (Stop at the Mac).
-                    self.release_pending(&event.session);
+                    self.abandon_pending(&event.session);
                     // Messages that waited for the turn may go.
                     self.wake.notify_waiters();
                 }
@@ -725,7 +757,7 @@ impl Desktop {
                     state.queues.remove(&event.session);
                     state.sessions.remove(&event.session).is_some()
                 };
-                self.release_pending(&event.session);
+                self.abandon_pending(&event.session);
                 if existed {
                     self.emit(DesktopEvent::State { session: event.session, presence: None });
                 }
@@ -748,6 +780,11 @@ impl Desktop {
                 let waiting = event.id.and_then(|id| self.state.lock().unwrap().pins.remove(&id));
                 if let Some(reply) = waiting {
                     let _ = reply.send(event.error);
+                }
+            }
+            "settled" => {
+                if let Some(tool_use_id) = &event.id {
+                    self.settle(&event.session, tool_use_id);
                 }
             }
             other => tracing::debug!(kind = other, "unknown desktop event"),
@@ -794,7 +831,7 @@ impl Desktop {
     }
 
     /// Holds the permission for a phone, with how long it may wait; `None` when no phone has the
-    /// session open and the Mac is in use.
+    /// session open and the Mac is in use, unless it is held beside the Mac's dialog.
     fn hold_permission(
         self: &Arc<Self>,
         body: PermissionBody,
@@ -802,11 +839,12 @@ impl Desktop {
         let (tx, rx) = oneshot::channel();
         let (ask, wait) = {
             let mut state = self.state.lock().unwrap();
-            if !state.reachable(&body.session) {
+            if !body.beside && !state.reachable(&body.session) {
                 return None;
             }
-            // Left alone, the Mac's dialog has nobody to answer it: wait as long as the mod does.
-            let wait = if state.away {
+            // Left alone, the Mac's dialog has nobody to answer it, and beside it the dialog takes
+            // its own answer: wait as long as the mod does.
+            let wait = if state.away || body.beside {
                 body.wait_ms.map(Duration::from_millis).unwrap_or(PERMISSION_WAIT).clamp(PERMISSION_WAIT, AWAY_WAIT)
             } else {
                 PERMISSION_WAIT
@@ -820,15 +858,16 @@ impl Desktop {
                 description: None,
                 asked_at_ms: now_ms(),
             };
-            state
-                .pending
-                .insert(ask.request_id.clone(), Pending { session: body.session.clone(), ask: ask.clone(), reply: tx });
+            state.pending.insert(
+                ask.request_id.clone(),
+                Pending { session: body.session.clone(), ask: ask.clone(), beside: body.beside, reply: tx },
+            );
             (ask, wait)
         };
         let guard =
             PendingGuard { desktop: self.clone(), session: body.session.clone(), request_id: ask.request_id.clone() };
-        tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), "desktop permission held for a phone");
-        self.emit(DesktopEvent::Permission { session: body.session, ask });
+        tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), beside = body.beside, "desktop permission held for a phone");
+        self.emit(DesktopEvent::Permission { session: body.session, ask, beside: body.beside });
         Some((rx, guard, wait))
     }
 }
@@ -957,7 +996,7 @@ struct LimitsBody {
 struct EventBody {
     session: String,
     kind: String,
-    /// The command it answers: a `pin`'s.
+    /// The command it answers, a `pin`'s; for `settled`, the call whose dialog was answered.
     #[serde(default)]
     id: Option<String>,
     /// Why a compaction, a change of the settings or a pin did not happen.
@@ -996,6 +1035,9 @@ struct PermissionBody {
     /// How long the mod waits for the answer; older mods don't say, and wait three minutes.
     #[serde(default)]
     wait_ms: Option<u64>,
+    /// The session's own dialog is up too, and the person at the Mac may answer there first.
+    #[serde(default)]
+    beside: bool,
 }
 
 // MARK: HTTP over the Unix socket
@@ -1358,6 +1400,80 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn questions_beside_the_macs_dialog_wait_for_a_phone_until_the_dialog_is_answered() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let mut events = desktop.events();
+        let body = |id: &str| PermissionBody {
+            session: "s".into(),
+            tool_name: "AskUserQuestion".into(),
+            input: json!({"questions": []}),
+            tool_use_id: Some(id.into()),
+            wait_ms: Some(60 * 60 * 1000),
+            beside: true,
+        };
+        let ask = |id: &'static str| {
+            let desktop = desktop.clone();
+            tokio::spawn(async move { permission(&desktop, body(id)).await })
+        };
+
+        // No phone has the session open: held all the same, for one that comes, calling nobody.
+        let waiting = ask("q1");
+        let request_id = loop {
+            if let DesktopEvent::Permission { ask, beside, .. } = &*events.recv().await.unwrap() {
+                assert!(beside);
+                break ask.request_id.clone();
+            }
+        };
+        // A phone that turns away and the route set to the Mac leave it waiting: the Mac's dialog
+        // is up already.
+        desktop.watch("s").stop();
+        desktop.set_route(DecisionRoute::Mac);
+        assert_eq!(desktop.pending("s").len(), 1);
+        desktop
+            .act(
+                "s",
+                DesktopAction::Decide {
+                    request_id,
+                    decision: DesktopDecision::Allow,
+                    message: None,
+                    updated_input: Some(json!({"answers": {"Q": "A"}})),
+                    updated_permissions: None,
+                },
+            )
+            .unwrap();
+        let answer = waiting.await.unwrap();
+        assert_eq!(answer["decision"], "allow");
+        assert_eq!(answer["updated_input"]["answers"]["Q"], "A");
+
+        // Answered in the Mac's dialog first: the mod says so, and the phones' card goes.
+        let waiting = ask("q2");
+        while desktop.pending("s").is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let settled = |kind: &str, id: Option<&str>| EventBody {
+            session: "s".into(),
+            kind: kind.into(),
+            id: id.map(str::to_string),
+            error: None,
+        };
+        desktop.event(settled("settled", Some("another")));
+        assert_eq!(desktop.pending("s").len(), 1);
+        desktop.event(settled("settled", Some("q2")));
+        assert_eq!(waiting.await.unwrap()["decision"], "ask");
+        assert!(desktop.pending("s").is_empty());
+
+        // The turn's end takes back whatever still waits.
+        let waiting = ask("q3");
+        while desktop.pending("s").is_empty() {
+            tokio::task::yield_now().await;
+        }
+        desktop.event(settled("turn_complete", None));
+        assert_eq!(waiting.await.unwrap()["decision"], "ask");
+        assert!(desktop.pending("s").is_empty());
+    }
+
+    #[tokio::test]
     async fn permission_goes_to_the_mac_unless_a_phone_watches() {
         let desktop = Arc::new(Desktop::default());
         poll(&desktop, "s", true).await;
@@ -1367,6 +1483,7 @@ mod tests {
             input: json!({"command": "ls"}),
             tool_use_id: None,
             wait_ms: None,
+            beside: false,
         };
         assert_eq!(permission(&desktop, body()).await["decision"], "ask");
 
@@ -1456,6 +1573,7 @@ mod tests {
                     input: json!({"questions": []}),
                     tool_use_id: None,
                     wait_ms: None,
+                    beside: false,
                 };
                 permission(&desktop, body).await
             }
@@ -1489,6 +1607,7 @@ mod tests {
             input: json!({"command": "ls"}),
             tool_use_id: None,
             wait_ms: None,
+            beside: false,
         };
         let watch = desktop.watch("s");
         // The Mac's: not even a phone with the session open is asked.
@@ -1528,6 +1647,7 @@ mod tests {
                     input: json!({"command": "ls"}),
                     tool_use_id: None,
                     wait_ms: None,
+                    beside: false,
                 };
                 permission(&desktop, body).await
             }
@@ -1569,6 +1689,7 @@ mod tests {
             input: json!({"command": "ls"}),
             tool_use_id: None,
             wait_ms: Some(65 * 60 * 1000),
+            beside: false,
         };
 
         // The mod hears it at once: a poll that last heard "not watched" comes back.
