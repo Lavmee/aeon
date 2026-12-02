@@ -53,6 +53,27 @@ to end. The script is [scripts/install.sh](scripts/install.sh), with its options
 checks what it downloads against the release's checksums; the Mac's app is signed with Developer
 ID and notarized by Apple. To build from source, see "The menu bar app" and "Linux server".
 
+### Updates
+
+The daemon keeps itself up to date. Every six hours it asks GitHub for the latest release, and when
+that one is newer, it downloads the release's `install.sh`, checks it against the release's
+checksums and runs it, once it runs no Claude for a phone, no session open on the Mac is in a turn
+and no decision waits. The script then updates as it does when you run it. This works for what the
+script installed: Aeon.app in `/Applications` on a Mac, `aeond` in `/usr/local/bin` (or
+`~/.local/bin`) with its service on Linux. A daemon built and run otherwise only says in its log
+that a release is out.
+
+```bash
+aeond update                # check now and install a newer release once the daemon is free
+aeond update --check        # only say whether there is one
+aeond update --mode check   # check, but install only on `aeond update`; --mode off: don't ask GitHub
+```
+
+On a Mac, the Aeon menu has the same under Updates ("Update Automatically", "Check for Updates"),
+and "Update to …" when a release is out. `--mode auto` is the default. The script's output is in
+`update.log` in the daemon's home (`~/Library/Application Support/aeond` on a Mac,
+`~/.config/aeond` on Linux).
+
 ## Sessions open in Claude on the Mac (the mod)
 
 When a session is open in the Claude desktop app or in a terminal, the phone works right in it,
@@ -255,7 +276,9 @@ inside the `.app` and runs as its child process:
   name;
 - removing a device drops its connections at once;
 - picking `claude` by hand, "Open at Login" (SMAppService), the log in
-  `~/Library/Logs/aeond.log`.
+  `~/Library/Logs/aeond.log`;
+- Updates: the version, "Check for Updates", "Update Automatically", and "Update to …" over the
+  menu when a release is out (see "Updates").
 
 The app takes `PATH` from a login shell (`$SHELL -ilc`), so that the daemon and Claude's tools
 see what they see in a terminal. The daemon holds a pipe on its stdin and exits with the app, even
@@ -516,6 +539,9 @@ without a person) are not taken into the project, even if they work. Forks answe
   Store app needs it.
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
   Aeon adds nothing to them.
+- The daemon asks GitHub for its latest release every six hours and downloads it from there
+  (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
+  `aeond update --mode off` stops it.
 - The App Store app's privacy policy says the same for its users:
   [aeon.annexflow.tech/privacy](https://aeon.annexflow.tech/privacy/), in English and 17 other
   languages. Its source is [site/](site/privacy/index.html).

@@ -47,3 +47,12 @@
 "Connect" = "接続";
 "Cancel" = "キャンセル";
 "%@ %@ — this Mac" = "%@ %@ — このMac";
+"Updates" = "アップデート";
+"Version %@" = "バージョン %@";
+"Update to %@" = "%@ にアップデート";
+"Updating to %@…" = "%@ にアップデート中…";
+"Check for Updates" = "アップデートを確認";
+"Up to date" = "最新です";
+"The update to %@ didn’t go through" = "%@ へのアップデートに失敗しました";
+"Open Update Log" = "アップデートのログを開く";
+"Update Automatically" = "自動的にアップデート";

@@ -47,3 +47,12 @@
 "Connect" = "ربط";
 "Cancel" = "إلغاء";
 "%@ %@ — this Mac" = "%@ %@ — جهاز Mac هذا";
+"Updates" = "التحديثات";
+"Version %@" = "الإصدار %@";
+"Update to %@" = "التحديث إلى %@";
+"Updating to %@…" = "جارٍ التحديث إلى %@…";
+"Check for Updates" = "البحث عن تحديثات";
+"Up to date" = "لا تحديثات جديدة";
+"The update to %@ didn’t go through" = "لم يكتمل التحديث إلى %@";
+"Open Update Log" = "فتح سجل التحديث";
+"Update Automatically" = "التحديث تلقائيًا";

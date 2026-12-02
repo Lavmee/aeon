@@ -14,6 +14,8 @@ struct DaemonStatus: Decodable, Equatable {
     let running: [Run]
     /// Sessions open in Claude Code on this Mac with the aeon mod (absent from older daemons).
     let desktop: [DesktopSession]?
+    /// How the daemon updates itself (absent from older daemons).
+    let update: Update?
     let updatedAtMs: UInt64
 
     struct Device: Decodable, Equatable, Identifiable {
@@ -42,6 +44,17 @@ struct DaemonStatus: Decodable, Equatable {
         let sessionId: String
         let surface: String?
         let busy: Bool
+    }
+
+    struct Update: Decodable, Equatable {
+        /// `auto`, `check` or `off`, as `aeond update --mode` set it.
+        let mode: String
+        /// A release newer than the daemon.
+        let latest: String?
+        /// The release being installed.
+        let installing: String?
+        /// A newer release that failed to install: `update.log` says why.
+        let failed: String?
     }
 
     var updatedAt: Date { Date(timeIntervalSince1970: TimeInterval(updatedAtMs) / 1000) }

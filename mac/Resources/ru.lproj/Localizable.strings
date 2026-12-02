@@ -47,3 +47,12 @@
 "Connect" = "Подключить";
 "Cancel" = "Отмена";
 "%@ %@ — this Mac" = "%@ %@ — этот Mac";
+"Updates" = "Обновления";
+"Version %@" = "Версия %@";
+"Update to %@" = "Обновить до %@";
+"Updating to %@…" = "Обновление до %@…";
+"Check for Updates" = "Проверить обновления";
+"Up to date" = "Обновлений нет";
+"The update to %@ didn’t go through" = "Обновить до %@ не удалось";
+"Open Update Log" = "Открыть лог обновления";
+"Update Automatically" = "Обновлять автоматически";

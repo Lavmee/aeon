@@ -16,7 +16,7 @@
   </header>
 
   <h1>Privacy Policy</h1>
-  <p class="secondary">Effective 28 November 2026</p>
+  <p class="secondary">Effective 2 December 2026</p>
 
   <p>Aeon is an iPhone app that lets you watch and drive the Claude Code sessions on your own Mac
   or Linux server. It works together with Aeon on that computer: the menu bar app and the
@@ -70,6 +70,13 @@
   <a href="https://www.anthropic.com/legal/privacy">privacy policy</a> applies to them. Aeon isn’t
   affiliated with Anthropic.</p>
 
+  <h2>Updates</h2>
+  <p>Aeon on your computer keeps itself up to date. Every six hours it asks GitHub, where Aeon’s
+  releases are published, whether there is a newer one, and when there is, downloads it from there
+  and installs it. These requests carry nothing about you or your sessions; like any server, GitHub
+  sees your computer’s IP address. To stop them, run <code>aeond update --mode off</code> on the
+  computer: it then checks only when you run <code>aeond update</code>.</p>
+
   <h2>Notifications</h2>
   <p>Notifications are optional; you can turn them off in Aeon’s settings or in iOS Settings. When
   they are on, iOS gives Aeon a device token from Apple Push Notification service. Your computer
@@ -97,6 +104,7 @@
   <ul>
     <li>Apple: the App Store and push notifications.</li>
     <li>n0: relay and DNS servers for the connection between your devices.</li>
+    <li>GitHub: Aeon’s releases, which your computer checks for and downloads updates from.</li>
     <li>Anthropic: through the Claude Code on your computer, not through Aeon.</li>
   </ul>
   <p>Aeon contains no third-party analytics, advertising or tracking code.</p>

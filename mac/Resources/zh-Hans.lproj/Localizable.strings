@@ -47,3 +47,12 @@
 "Connect" = "连接";
 "Cancel" = "取消";
 "%@ %@ — this Mac" = "%@ %@ — 这台 Mac";
+"Updates" = "更新";
+"Version %@" = "版本 %@";
+"Update to %@" = "更新到 %@";
+"Updating to %@…" = "正在更新到 %@…";
+"Check for Updates" = "检查更新";
+"Up to date" = "已是最新版本";
+"The update to %@ didn’t go through" = "未能更新到 %@";
+"Open Update Log" = "打开更新日志";
+"Update Automatically" = "自动更新";

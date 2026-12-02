@@ -55,6 +55,11 @@ impl Held {
         self.sessions.lock().unwrap().get(session).is_some_and(|q| q.iter().any(|(held, _)| held == id))
     }
 
+    /// No message waits for any run.
+    pub fn is_empty(&self) -> bool {
+        self.sessions.lock().unwrap().is_empty()
+    }
+
     /// The run is over: what still waited won't reach Claude.
     pub fn clear(&self, session: &str) {
         self.sessions.lock().unwrap().remove(session);

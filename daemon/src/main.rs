@@ -22,6 +22,7 @@ mod shape;
 mod sidebar;
 mod status;
 mod store;
+mod update;
 mod uploads;
 
 use std::path::PathBuf;
@@ -93,6 +94,16 @@ enum Command {
     Revoke { device: String },
     /// Print this daemon's endpoint id.
     Id,
+    /// Check for a newer release and install it (once the running daemon is free), or set how
+    /// aeond updates itself.
+    Update {
+        /// Only say whether there is a newer release.
+        #[arg(long, conflicts_with = "mode")]
+        check: bool,
+        /// How aeond updates itself from now on.
+        #[arg(long, value_enum)]
+        mode: Option<update::Mode>,
+    },
 }
 
 #[tokio::main]
@@ -197,6 +208,8 @@ async fn main() -> Result<()> {
             if let Some(pusher) = daemon.pusher.clone() {
                 tokio::spawn(push::run(daemon.clone(), pusher));
             }
+            // Newer releases, from GitHub, installed while the daemon is free.
+            tokio::spawn(update::run(daemon.clone()));
             let bridge = daemon.store.home().join("bridge.sock");
             tokio::spawn({
                 let limits = daemon.limits.clone();
@@ -264,6 +277,7 @@ async fn main() -> Result<()> {
             println!("removed {n} device(s)");
         }
         Command::Id => println!("{}", store.secret_key()?.public()),
+        Command::Update { check, mode } => update::command(store.home(), check, mode).await?,
     }
     Ok(())
 }

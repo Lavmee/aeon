@@ -113,6 +113,13 @@ struct MenuContent: View {
         if let error = controller.actionError {
             Text("⚠︎ \(error)")
         }
+        if let installing = controller.status?.update?.installing {
+            Text("Updating to \(installing)…")
+        } else if let latest = controller.status?.update?.latest {
+            Button("Update to \(latest)") {
+                Task { await controller.installUpdate() }
+            }
+        }
 
         Divider()
 
@@ -154,6 +161,7 @@ struct MenuContent: View {
             get: { controller.launchAtLogin },
             set: { controller.setLaunchAtLogin($0) }
         ))
+        updatesMenu
         Button("Open Log") { controller.revealLog() }
         if controller.phase == .stopped {
             Button("Start Daemon") { controller.start() }
@@ -197,6 +205,35 @@ struct MenuContent: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var updatesMenu: some View {
+        let update = controller.status?.update
+        Menu("Updates") {
+            if let version = controller.status?.version {
+                Text("Version \(version)")
+            }
+            if update?.installing == nil, update?.latest == nil {
+                Button("Check for Updates") {
+                    Task { await controller.checkForUpdates() }
+                }
+                if controller.upToDate {
+                    Text("Up to date")
+                }
+            }
+            if let failed = update?.failed, update?.installing == nil {
+                Text("The update to \(failed) didn’t go through")
+                Button("Open Update Log") { controller.revealUpdateLog() }
+            }
+            Divider()
+            Toggle("Update Automatically", isOn: Binding(
+                get: { controller.updatesAutomatically },
+                set: { on in Task { await controller.setUpdatesAutomatically(on) } }
+            ))
+        }
+        // An older daemon has no updates to tell of.
+        .disabled(update == nil)
     }
 
     private var claudeLabel: String {

@@ -10,8 +10,8 @@
 //! and `name` (the name a server goes by) in `main.rs`; `status.json` for the menu bar app in
 //! `status.rs`; the mod's `bridge.sock` in `desktop.rs`; `commands.json` in `commands.rs`;
 //! `models.json` in `models.rs`; `claude-remotes.json` in `claude_files.rs`; `uploads/` from
-//! phones in `uploads.rs`; and a developer's own APNs key, `AuthKey_<key id>.p8`, read by
-//! `push.rs`.
+//! phones in `uploads.rs`; `update.json`, `update.sh` and `update.log` in `update.rs`; and a
+//! developer's own APNs key, `AuthKey_<key id>.p8`, read by `push.rs`.
 
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
