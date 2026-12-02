@@ -113,7 +113,8 @@ new ones.
 - Claude's questions (`AskUserQuestion`) and a plan to approve (`ExitPlanMode`) the desktop shows in
   a card of its own, and an answer to the `PermissionRequest` hook doesn't close it. The mod answers
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
-  plan can't be started from the phone: only the card on the Mac can leave plan mode.
+  plan can't be started from the phone: only the card on the Mac can leave plan mode
+  ([docs/limits.md](docs/limits.md) says why).
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,

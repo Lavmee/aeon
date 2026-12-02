@@ -17,6 +17,8 @@ description: Always use this skill before writing or editing Markdown docs (READ
 - `llms.txt` is the dense reference for a model's context: the parts and how they talk, every
   request and frame of `aeon/0`, the mod's bridge, the push relay's API and formats, the daemon's
   files, the invariants. It changes with any of them.
+- `docs/limits.md` is what the phone can't do because Claude Code or the desktop app doesn't let
+  it: why, and what to look at before trying again. AGENTS.md links to it rather than retelling it.
 - `.agents/skills/` holds procedures an agent follows at a given moment, loaded only then. A
   procedure that grows in AGENTS.md moves into a skill, and AGENTS.md lists the skills.
 - Comments in code say why the code is as it is (the `style` skill).
