@@ -1,7 +1,7 @@
 import Foundation
 
-/// A Claude Code run on the Mac. Iterate `events()` once; answer permission
-/// requests with `decide`; call `finish()` when no more messages will follow.
+/// An agent's run on the Mac. Iterate `events()` once; answer its permission requests with
+/// `RemoteHost.reply`; call `finish()` when no more messages will follow.
 public final class RunChannel: Sendable {
     private let stream: FrameStream
 
@@ -17,12 +17,8 @@ public final class RunChannel: Sendable {
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
-                            case .claude(let event):
-                                if event["type"]?.string == "system", event["subtype"]?.string == "init",
-                                   let id = event["session_id"]?.string {
-                                    continuation.yield(.started(sessionId: id))
-                                }
-                                continuation.yield(.claude(event))
+                            case .runEvent(let event):
+                                continuation.yield(event)
                             case .permissionRequest(let request):
                                 continuation.yield(.permission(request))
                             case .messageSent(let id):

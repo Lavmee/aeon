@@ -18,7 +18,8 @@ public enum Response: Decodable, Sendable {
     case limits(AccountLimits)
     /// A `history` page was sent, from this line.
     case historyEnd(fromLine: UInt64)
-    case claude(event: JSONValue)
+    /// What the agent in a run is at.
+    case runEvent(RunEvent)
     case permissionRequest(PermissionRequest)
     case runFinished(sessionId: String?, exitCode: Int32?)
     /// An `attach_run` reached the run, which started then (ms since the epoch); between turns
@@ -123,8 +124,8 @@ public enum Response: Decodable, Sendable {
             ))
         case "history_end":
             self = .historyEnd(fromLine: try c.decode(UInt64.self, forKey: .fromLine))
-        case "claude":
-            self = .claude(event: try c.decode(JSONValue.self, forKey: .event))
+        case "run_event":
+            self = .runEvent(try c.decode(RunEvent.self, forKey: .event))
         case "permission_request":
             self = .permissionRequest(try PermissionRequest(from: decoder))
         case "run_finished":

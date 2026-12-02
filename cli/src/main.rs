@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use aeon_proto::decision::{Ask, Offer, Reply};
+use aeon_proto::run::RunEvent;
 use aeon_proto::timeline::{Item, Subject};
 use aeon_proto::{
     ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
@@ -181,6 +182,9 @@ enum Command {
         /// Answer permission prompts automatically: allow | deny.
         #[arg(long)]
         auto: Option<String>,
+        /// Print the run's events, as the apps take them, rather than Claude's own messages.
+        #[arg(long)]
+        events: bool,
     },
     /// Take over the daemon's run in a session, as a phone does when its app is back in front:
     /// what Claude still asks, then the run as `run` prints it. The stream the run had ends.
@@ -189,6 +193,9 @@ enum Command {
         /// Answer permission prompts automatically: allow | deny.
         #[arg(long)]
         auto: Option<String>,
+        /// Print the run's events, as the apps take them, rather than Claude's own messages.
+        #[arg(long)]
+        events: bool,
     },
 }
 
@@ -561,7 +568,7 @@ async fn main() -> Result<()> {
             desktop(&conn, &session_id, DesktopAction::Override { model, effort, title }).await?;
             println!("override sent");
         }
-        Command::Run { prompt, session, cwd, mode, model, effort, fast, auto } => {
+        Command::Run { prompt, session, cwd, mode, model, effort, fast, auto, events } => {
             let conn = connect(&endpoint, &home).await?;
             let req = Request::Run {
                 session_id: session,
@@ -574,13 +581,15 @@ async fn main() -> Result<()> {
                 fast: fast.then_some(true),
                 // Lost, the run is taken over again with `attach`.
                 rejoins: Some(true),
+                events: events.then_some(true),
             };
             let (send, recv) = request(&conn, &req).await?;
             print_run(send, recv, auto.as_deref()).await?;
         }
-        Command::Attach { session_id, auto } => {
+        Command::Attach { session_id, auto, events } => {
             let conn = connect(&endpoint, &home).await?;
-            let (send, recv) = request(&conn, &Request::AttachRun { session_id }).await?;
+            let (send, recv) =
+                request(&conn, &Request::AttachRun { session_id, events: events.then_some(true) }).await?;
             print_run(send, recv, auto.as_deref()).await?;
         }
     }
@@ -614,6 +623,18 @@ async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto
                 {
                     // One turn is enough for this tool: close our side, Claude exits.
                     send.finish()?;
+                }
+            }
+            Response::RunEvent { event } => {
+                if let Some(text) = describe_run_event(&event) {
+                    println!("{text}");
+                }
+                match event {
+                    RunEvent::Tasks { tasks: now } => tasks = now.into_iter().map(|task| task.id).collect(),
+                    RunEvent::TurnEnded { .. } if !std::mem::take(&mut turn_follows) && tasks.is_empty() => {
+                        send.finish()?;
+                    }
+                    _ => {}
                 }
             }
             Response::MessageSent { id } => {
@@ -784,6 +805,33 @@ fn describe_entry(e: &Value) -> Option<String> {
         "custom-title" => Some(format!("title     {}", e.get("customTitle")?.as_str()?)),
         _ => None,
     }
+}
+
+/// A run's event as a line, as the apps show it; `None` for one they show only as a state.
+fn describe_run_event(event: &RunEvent) -> Option<String> {
+    Some(match event {
+        RunEvent::Started { session_id } => format!("● session {session_id}"),
+        RunEvent::TurnStarted => "● turn".into(),
+        RunEvent::ThinkingStarted => "… thinking".into(),
+        RunEvent::Thinking { text } => format!("… {}", truncate(text, 200)),
+        RunEvent::Tasks { tasks } => {
+            let titles: Vec<_> = tasks.iter().map(|task| task.title.as_deref().unwrap_or(&task.id)).collect();
+            format!("◌ tasks: {}", if titles.is_empty() { "none".into() } else { titles.join(", ") })
+        }
+        RunEvent::Compacting { since_ms: Some(_) } => "◌ compacting the conversation".into(),
+        RunEvent::Compacting { since_ms: None } => "◌ conversation compacted".into(),
+        RunEvent::TurnEnded { outcome, error, duration_ms, steps, limit_share, session_cost_usd, next_line } => {
+            let mut told = vec![format!("{outcome:?}")];
+            told.extend(error.as_ref().map(|e| format!("error: {}", truncate(e, 200))));
+            told.extend(duration_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.0)));
+            told.extend(steps.map(|n| format!("{n} steps")));
+            told.extend(limit_share.map(|share| format!("{share:.1}% of the five-hour limit")));
+            told.extend(session_cost_usd.map(|usd| format!("session ${usd:.2}")));
+            told.extend(next_line.map(|line| format!("before line {line}")));
+            format!("✓ turn ended: {}", told.join(", "))
+        }
+        RunEvent::ThinkingEnded | RunEvent::Unknown => return None,
+    })
 }
 
 fn describe_event(e: &Value) -> Option<String> {

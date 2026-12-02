@@ -449,7 +449,7 @@ is in [llms.txt](llms.txt).
 | `watch_sessions {limit}` | `sessions {sessions, more}`, `limits {windows, observed_at_ms}`, then `sessions_changed {sessions, removed}` and new `limits` on every change |
 | `subscribe {session_id, from_line \| tail, timeline}` | `record {line, time, items, meta}` × N, `caught_up {next_line, first_line}`, then new `record` live; without `timeline`, `entry {line, entry}` |
 | `history {session_id, before_line, limit, timeline}` | `record` × N (the lines before `before_line`), `history_end {from_line}` |
-| `run {session_id \| cwd, prompt, permission_mode, model}` | `claude {event}` (raw stream-json), `permission_request`, `run_finished` |
+| `run {session_id \| cwd, prompt, permission_mode, model, events}` | `run_event {event}` (a turn begins and ends, the agent thinks, compacts, leaves work in the background), `permission_request`, `run_finished`; without `events`, `claude {event}` (raw stream-json) in place of `run_event` |
 | `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `set_mode {mode}` (only below the current one), `override {model?, effort?, title?}` (the model and effort over the Mac's menu; neither, to lift it). A message during a turn waits for its end |
 | `reply {session_id, request_id, reply}` | `done` or `error`: answers a `permission_request` with one of the replies its `ask` offers (`allow`, `allow_always`, `deny`, `answers`, `approve`, `revise`), or `pass` to leave it to the Mac |
 | `upload {name, data}` | `uploaded {path}`; `data` is base64, up to 20 MB |

@@ -350,7 +350,7 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), via, "push notifications set");
             write_frame(send, &Response::Done).await
         }
-        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins } => {
+        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins, events } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
                     bail!("unknown permission mode {mode}");
@@ -415,7 +415,7 @@ async fn dispatch(
             };
             // The run goes on when this stream is lost, until Claude exits: it is no longer
             // running then, whatever became of the stream.
-            let (client, stream) = run::client();
+            let (client, stream) = run::client(events == Some(true));
             let claude = async move {
                 let outcome = run::run(spec, client, controlled).await;
                 drop(guard);
@@ -424,8 +424,8 @@ async fn dispatch(
             let (outcome, ()) = tokio::join!(claude, run::follow(stream, reader, send));
             outcome
         }
-        Request::AttachRun { session_id } => {
-            let (client, stream) = run::client();
+        Request::AttachRun { session_id, events } => {
+            let (client, stream) = run::client(events == Some(true));
             let found = daemon.running.lock().unwrap().get_mut(&session_id).is_some_and(|info| {
                 info.peer = peer;
                 info.controls.send(run::Control::Join(client)).is_ok()
@@ -893,6 +893,7 @@ fn permission_request(waiting: &PermissionAsk) -> Response {
         description: waiting.description.clone(),
         ask: Some(claude::ask(&tool)),
         tool: Some(tool),
+        parent_call: waiting.parent_call.clone(),
     }
 }
 

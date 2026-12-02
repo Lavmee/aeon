@@ -179,12 +179,6 @@ final class SessionModel {
     /// The ends of the turns the phone ran in the session, kept and shown: the chat built anew
     /// puts them back among the transcript's lines.
     @ObservationIgnored private var turnEnds: [TurnEnd] = []
-    /// The five-hour window of the limits as the turn began, as the first of Claude's requests in
-    /// it read it, and as the last did: how far the turn moved it. Other sessions on the account
-    /// move it too, meanwhile.
-    @ObservationIgnored private var limitBeforeTurn: LimitWindow?
-    @ObservationIgnored private var limitFirstInTurn: LimitWindow?
-    @ObservationIgnored private var limitInTurn: LimitWindow?
     /// What Claude left running in the background in this phone's run, in the order it began: the
     /// run goes on after the turn for it, and Claude takes a turn of its own as it ends.
     private(set) var runTasks: [(id: String, title: String)] = []
@@ -222,8 +216,6 @@ final class SessionModel {
     }
     /// Says `watches` to the subscription open now.
     @ObservationIgnored private var watching: AsyncStream<Bool>.Continuation?
-    /// The Task call each of a subagent's tool calls belongs to, from the run's events.
-    @ObservationIgnored private var agentCalls: [String: String] = [:]
     @ObservationIgnored private var isLoadingEarlier = false
 
     /// How many of the kept lines a session opens with; earlier ones come with the top row.
@@ -286,7 +278,7 @@ final class SessionModel {
 
     /// The subagent a request comes from, by what it was sent to do: `Tests`.
     func agent(of request: PermissionRequest) -> String? {
-        guard let id = request.toolUseId, let parent = agentCalls[id] else { return nil }
+        guard let parent = request.parentCall else { return nil }
         if case .agent(_, let description?, _) = transcript.tools[parent]?.kind { return description }
         return String(localized: "agent")
     }
@@ -1076,7 +1068,6 @@ final class SessionModel {
         phase = .working
         stopAsked = false
         runStartedAt = .now
-        measureTurn(from: freshLimit())
     }
 
     private static func isAlreadyRunning(_ error: any Error) -> Bool {
@@ -1121,46 +1112,46 @@ final class SessionModel {
         runMessageID = nil
         runReachedClaude = false
         phase = .working
-        measureTurn(from: freshLimit())
         Task { await consume(run, events: events) }
     }
 
     private func consume(_ run: RunChannel, events: AsyncThrowingStream<RunEvent, any Error>) async {
         do {
             for try await event in events {
-                if case .claude(let claude) = event, phase == .idle, ["assistant", "user", "stream_event"].contains(claude["type"]?.string ?? "") {
-                    // A turn of Claude's own: work it left in the background has ended.
-                    beginTurn()
+                switch event {
+                case .failure, .finished: break
+                // Anything else comes once Claude has the message.
+                default: runReachedClaude = true
                 }
                 switch event {
                 case .permission(let request):
                     show(request)
-                case .claude(let event) where event["type"]?.string == "assistant":
-                    noteAgent(of: event)
-                    // A block of the main thread has ended: the thought, if it was one, is in the chat.
-                    if event["parent_tool_use_id"]?.string == nil { endLiveThought() }
-                case .claude(let event) where event["type"]?.string == "stream_event":
-                    noteThought(event)
-                case .claude(let event) where event["type"]?.string == "system":
-                    noteTask(event)
-                    noteStatus(event)
-                    runReachedClaude = true
-                case .claude(let event) where event["type"]?.string == "rate_limit_event":
-                    noteLimits(event)
-                    runReachedClaude = true
-                case .claude(let event) where event["type"]?.string == "result":
-                    let failed = event["is_error"]?.bool == true
-                    if failed, !stopAsked {
-                        runError = explain(event["result"]?.string ?? String(localized: "Claude ended the turn with an error"))
+                case .turnStarted:
+                    // A turn of Claude's own, as work it left in the background ends, or one a
+                    // message from another window began.
+                    if phase == .idle { beginTurn() }
+                case .thinkingStarted:
+                    beginThought()
+                case .thinking(let words):
+                    noteThought(words)
+                case .thinkingEnded:
+                    // The thought is in the chat.
+                    endLiveThought()
+                case .tasks(let tasks):
+                    runTasks = tasks.map { (id: $0.id, title: $0.title ?? String(localized: "task")) }
+                case .compacting(let since):
+                    runCompactingSince = since
+                case .turnEnded(let report):
+                    if report.outcome == .failed || report.outcome == .stepLimit && report.error != nil {
+                        runError = explain(report.error ?? String(localized: "Claude ended the turn with an error"))
                     }
-                    showTurnEnd(turnSummary(of: event, failed: failed), atLine: event["aeon_transcript_lines"]?.number.map { UInt64($0) })
+                    showTurnEnd(turnSummary(of: report), atLine: report.nextLine)
                     if turnFollows {
                         // The message that waited is the next turn: the run stays open to answer
                         // what Claude asks in it.
                         turnFollows = false
                         stopAsked = false
                         runStartedAt = .now
-                        measureTurn(from: limitInTurn)
                     } else if !runTasks.isEmpty {
                         // Claude stays for the work it left in the background, and takes a turn of
                         // its own as it ends: the run stays open for that, and for messages meanwhile.
@@ -1179,7 +1170,8 @@ final class SessionModel {
                         transcript.setUserState(.sent, at: index)
                     }
                 case .permissionResolved(let requestId):
-                    // Answered from a notification or another window: it waits no more.
+                    // Answered from a notification or another window, or Claude no longer asks: it
+                    // waits no more.
                     if let ref = promptRefs[requestId], prompt(for: ref)?.answer == nil {
                         setAnswer(.resolvedOnMac, for: ref)
                     }
@@ -1190,8 +1182,8 @@ final class SessionModel {
                     if let exitCode, exitCode != 0, runError == nil, !stopAsked {
                         runError = String(localized: "Claude exited with code \(Int(exitCode))")
                     }
-                case .started, .claude:
-                    runReachedClaude = true
+                case .started, .unknown:
+                    break
                 }
             }
         } catch {
@@ -1268,8 +1260,6 @@ final class SessionModel {
             // Claude has the message: the run began with it.
             runReachedClaude = true
             phase = attached.inTurn ? .working : .idle
-            // Taken over midway, the turn's start is unknown: its first reading here stands for it.
-            measureTurn(from: nil)
             Task { await consume(attached.channel, events: attached.channel.events()) }
         } catch {
             guard !RemoteError.isOffline(error) else { return }
@@ -1282,53 +1272,24 @@ final class SessionModel {
         }
     }
 
-    /// A task of Claude's in the run began or ended: one left in the background keeps the run going
-    /// after the turn.
-    private func noteTask(_ event: JSONValue) {
-        guard let id = event["task_id"]?.string else { return }
-        switch event["subtype"]?.string {
-        case "task_started":
-            guard !runTasks.contains(where: { $0.id == id }) else { return }
-            runTasks.append((id: id, title: event["description"]?.string ?? String(localized: "task")))
-        case "task_notification":
-            runTasks.removeAll { $0.id == id }
-        default:
-            break
-        }
+    /// Claude begins a thought.
+    private func beginThought() {
+        liveThought = ""
+        excerptShownAt = .distantPast
+        liveThoughtSince = .now
+        thoughtExcerpt = nil
     }
 
-    /// Claude Code's status in the run: it compacts the conversation, or no longer does.
-    private func noteStatus(_ event: JSONValue) {
-        guard event["subtype"]?.string == "status" else { return }
-        if event["status"]?.string == "compacting" {
-            if runCompactingSince == nil { runCompactingSince = .now }
-        } else if runCompactingSince != nil {
-            runCompactingSince = nil
-        }
-    }
-
-    /// The start of a thought, or more of its words, from the run's partial events.
-    private func noteThought(_ event: JSONValue) {
-        guard let inner = event["event"] else { return }
-        switch inner["type"]?.string {
-        case "content_block_start":
-            liveThought = ""
-            excerptShownAt = .distantPast
-            liveThoughtSince = .now
-            thoughtExcerpt = nil
-        case "content_block_delta":
-            guard let words = inner["delta"]?["thinking"]?.string else { return }
-            if liveThoughtSince == nil { liveThoughtSince = .now }
-            liveThought += words
-            // A new line every few seconds: one for each word would flicker.
-            guard Date.now.timeIntervalSince(excerptShownAt) >= 3, let excerpt = LiveStatus.excerpt(of: liveThought),
-                  excerpt != thoughtExcerpt
-            else { return }
-            thoughtExcerpt = excerpt
-            excerptShownAt = .now
-        default:
-            break
-        }
+    /// More words of the thought under way.
+    private func noteThought(_ words: String) {
+        if liveThoughtSince == nil { liveThoughtSince = .now }
+        liveThought += words
+        // A new line every few seconds: one for each word would flicker.
+        guard Date.now.timeIntervalSince(excerptShownAt) >= 3, let excerpt = LiveStatus.excerpt(of: liveThought),
+              excerpt != thoughtExcerpt
+        else { return }
+        thoughtExcerpt = excerpt
+        excerptShownAt = .now
     }
 
     private func endLiveThought() {
@@ -1337,34 +1298,18 @@ final class SessionModel {
         if thoughtExcerpt != nil { thoughtExcerpt = nil }
     }
 
-    /// A subagent's message names the Task call it works for: its requests are told by it.
-    private func noteAgent(of event: JSONValue) {
-        guard let parent = event["parent_tool_use_id"]?.string, let blocks = event["message"]?["content"]?.array else { return }
-        for block in blocks where block["type"]?.string == "tool_use" {
-            if let id = block["id"]?.string { agentCalls[id] = parent }
+    /// The turn's end in the chat, as the run measured it: for a subscription, which pays nothing
+    /// per turn, the share of its limit the turn took; the session's price at the API's prices only
+    /// for an account without limits.
+    private func turnSummary(of report: TurnReport) -> TurnSummary {
+        let outcome: TurnSummary.Outcome = switch report.outcome {
+        case .stopped: .stopped
+        case .stepLimit: .stepLimit
+        case .failed: .failed
+        case .done, .unknown: .done
         }
-    }
-
-    /// The turn's end in the chat. Claude Code's `total_cost_usd` is the session's, counted at the
-    /// API's prices from its start, the turns before this run's included: for a subscription, which
-    /// pays nothing per turn, the share of its limit the turn took stands instead.
-    private func turnSummary(of event: JSONValue, failed: Bool) -> TurnSummary {
-        let outcome: TurnSummary.Outcome = switch event["subtype"]?.string {
-        // Claude Code ends a stopped turn as failed. One that ended well although Stop was pressed
-        // was over before the stop came: it is done.
-        case _ where failed && stopAsked: .stopped
-        case "error_max_turns": .stepLimit
-        case _ where failed: .failed
-        default: .done
-        }
-        let subscription = limitInTurn != nil || AppModel.keptLimits(host: hostId) != nil
-        return TurnSummary(
-            outcome: outcome,
-            duration: event["duration_ms"]?.number.map { .milliseconds(Int64($0)) },
-            steps: event["num_turns"]?.number.map { Int($0) },
-            costUSD: subscription ? nil : event["total_cost_usd"]?.number,
-            limitShare: limitShare()
-        )
+        return TurnSummary(outcome: outcome, duration: report.duration, steps: report.steps, costUSD: report.sessionCostUSD,
+                           limitShare: report.limitShare)
     }
 
     /// Puts a turn's end in the chat once the transcript has the turn's last records: those up to
@@ -1400,50 +1345,6 @@ final class SessionModel {
         turnEnds.append(end)
         transcript.append(end)
         Task { await store.keep(end, host: hostId, session: sessionId) }
-    }
-
-    // MARK: The limits a turn takes
-
-    /// A turn begins: its share of the limit is counted from `before`, or else from the first
-    /// reading in it.
-    private func measureTurn(from before: LimitWindow?) {
-        limitBeforeTurn = before
-        limitFirstInTurn = nil
-        limitInTurn = nil
-    }
-
-    /// The five-hour window as the phone last heard of it, while that is recent enough to stand
-    /// for the moment the turn begins: later, other sessions' use would count as the turn's.
-    private func freshLimit() -> LimitWindow? {
-        guard let kept = AppModel.keptLimits(host: hostId), Date.now.timeIntervalSince(kept.observedAt) < 30 * 60,
-              let window = kept.session, !window.hasReset()
-        else { return nil }
-        return window
-    }
-
-    /// A reading of the limits that came with one of Claude's requests in the run.
-    private func noteLimits(_ event: JSONValue) {
-        guard let window = event["rate_limit_info"]?["unifiedWindows"]?["five_hour"], let used = window["utilization"]?.number else { return }
-        let reading = LimitWindow(kind: "five_hour", usedPercent: used * 100,
-                                  resetsAtMs: window["resetsAt"]?.number.map { UInt64($0) * 1000 })
-        if limitFirstInTurn == nil { limitFirstInTurn = reading }
-        limitInTurn = reading
-    }
-
-    /// How far the turn moved the five-hour window, in percent: `nil` when its requests didn't
-    /// say, it didn't move, or it started over meanwhile.
-    private func limitShare() -> Double? {
-        guard let end = limitInTurn else { return nil }
-        let start = [limitBeforeTurn, limitFirstInTurn].compactMap { $0 }.first { Self.sameWindow($0, end) }
-        guard let start else { return nil }
-        let share = end.usedPercent - start.usedPercent
-        return share >= 0.05 ? share : nil
-    }
-
-    /// Two readings of the same window, not one before it started over and one after.
-    private static func sameWindow(_ a: LimitWindow, _ b: LimitWindow) -> Bool {
-        guard let first = a.resetsAtMs, let second = b.resetsAtMs else { return true }
-        return first > second ? first - second < 15 * 60_000 : second - first < 15 * 60_000
     }
 
     /// What the turn now ending changed: the edits since the last message of yours.

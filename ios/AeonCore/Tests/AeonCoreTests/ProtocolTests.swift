@@ -16,6 +16,7 @@ struct ProtocolTests {
         #expect(runObject["permission_mode"] as? String == "acceptEdits")
         #expect(runObject["thinking"] == nil)
         #expect(runObject["rejoins"] as? Bool == true)
+        #expect(runObject["events"] as? Bool == true, "the app reads the run's events, not Claude's own messages")
 
         let thinking = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", thinking: false)))
         let thinkingObject = try #require(try JSONSerialization.jsonObject(with: thinking) as? [String: Any])
@@ -108,10 +109,42 @@ struct ProtocolTests {
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
         #expect(object["type"] as? String == "attach_run")
         #expect(object["session_id"] as? String == "s")
+        #expect(object["events"] as? Bool == true)
         let attached = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"run_attached","started_at_ms":1500,"in_turn":false}"#.utf8))
         guard case .runAttached(1500, false) = attached else { Issue.record("run_attached"); return }
         let sent = try JSONDecoder().decode(Response.self, from: Data(#"{"type":"message_sent","id":"m2"}"#.utf8))
         guard case .messageSent("m2") = sent else { Issue.record("message_sent"); return }
+    }
+
+    @Test func decodesTheRunsEvents() throws {
+        let frames = [
+            #"{"type":"run_event","event":{"type":"started","session_id":"s1"}}"#,
+            #"{"type":"run_event","event":{"type":"thinking","text":"Let me"}}"#,
+            #"{"type":"run_event","event":{"type":"tasks","tasks":[{"id":"b1","title":"Wait"},{"id":"b2"}]}}"#,
+            #"{"type":"run_event","event":{"type":"compacting","since_ms":1500}}"#,
+            #"{"type":"run_event","event":{"type":"compacting"}}"#,
+            #"{"type":"run_event","event":{"type":"turn_ended","outcome":"step_limit","duration_ms":1200,"steps":3,"limit_share":0.4,"next_line":40}}"#,
+            #"{"type":"run_event","event":{"type":"turn_ended","outcome":"paused","session_cost_usd":0.5}}"#,
+            #"{"type":"run_event","event":{"type":"window_moved","x":1}}"#,
+        ]
+        let events = try frames.map { frame -> RunEvent? in
+            guard case .runEvent(let event) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else { return nil }
+            return event
+        }
+        #expect(events == [
+            .started(sessionId: "s1"),
+            .thinking("Let me"),
+            .tasks([RunTask(id: "b1", title: "Wait"), RunTask(id: "b2", title: nil)]),
+            .compacting(since: Date(timeIntervalSince1970: 1.5)),
+            .compacting(since: nil),
+            .turnEnded(TurnReport(outcome: .stepLimit, duration: .milliseconds(1200), steps: 3, limitShare: 0.4, nextLine: 40)),
+            .turnEnded(TurnReport(outcome: .unknown, sessionCostUSD: 0.5)),
+            .unknown,
+        ])
+        let asked = try JSONDecoder().decode(Response.self, from: Data(
+            #"{"type":"permission_request","request_id":"r1","tool_name":"Bash","input":{},"parent_call":"toolu_task"}"#.utf8))
+        guard case .permissionRequest(let request) = asked else { Issue.record("permission_request"); return }
+        #expect(request.parentCall == "toolu_task", "a subagent's request names the call that started it")
     }
 
     @Test func decodesResponses() throws {

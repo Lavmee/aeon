@@ -53,7 +53,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
         case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -106,9 +106,11 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(run.fast, forKey: .fast)
             // A run whose stream is lost this app takes over again (`attachRun`).
             try container.encode(true, forKey: .rejoins)
+            try container.encode(true, forKey: .events)
         case .attachRun(let sessionId):
             try container.encode("attach_run", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(true, forKey: .events)
         case .desktop(let sessionId, let action):
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)

@@ -11,6 +11,9 @@ public struct PermissionRequest: Decodable, Sendable, Hashable, Identifiable {
     public let tool: Tool
     /// What the decision is, and the replies the agent takes; `unknown` from a Mac from before.
     public let ask: Ask
+    /// The call the asking call is made under: for a subagent's, the call that started the
+    /// subagent.
+    public let parentCall: String?
 
     public var id: String { requestId }
 
@@ -19,10 +22,11 @@ public struct PermissionRequest: Decodable, Sendable, Hashable, Identifiable {
         case requestId = "request_id"
         case toolName = "tool_name"
         case toolUseId = "tool_use_id"
+        case parentCall = "parent_call"
     }
 
     public init(requestId: String, toolName: String, input: JSONValue, toolUseId: String? = nil, description: String? = nil,
-                tool: Tool? = nil, ask: Ask = .unknown) {
+                tool: Tool? = nil, ask: Ask = .unknown, parentCall: String? = nil) {
         self.requestId = requestId
         self.toolName = toolName
         self.input = input
@@ -30,6 +34,7 @@ public struct PermissionRequest: Decodable, Sendable, Hashable, Identifiable {
         self.description = description
         self.tool = tool ?? Tool(name: toolName)
         self.ask = ask
+        self.parentCall = parentCall
     }
 
     public init(from decoder: any Decoder) throws {
@@ -41,5 +46,6 @@ public struct PermissionRequest: Decodable, Sendable, Hashable, Identifiable {
         description = try c.decodeIfPresent(String.self, forKey: .description)
         tool = try c.decodeIfPresent(Tool.self, forKey: .tool) ?? Tool(name: toolName)
         ask = try c.decodeIfPresent(Ask.self, forKey: .ask) ?? .unknown
+        parentCall = try c.decodeIfPresent(String.self, forKey: .parentCall)
     }
 }

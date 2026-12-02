@@ -93,8 +93,9 @@ new ones.
 - Don't pass off `total_cost_usd` from `result` as a turn's price: it is the price of the whole
   session from its start at API rates (with `--resume` Claude Code continues the count from the
   `cost-state` record in the transcript). A subscription doesn't pay per turn: at the end of a turn
-  the phone shows how far the turn moved the five-hour limit (`limitShare` in `TurnSummary`, from
-  the turn's `rate_limit_event`), and dollars only to an account without limits.
+  the phone shows how far the turn moved the five-hour limit (`limit_share` in the run's
+  `turn_ended`, which the daemon measures from the turn's `rate_limit_event`s: `TurnShare` in
+  `daemon/src/limits.rs`), and dollars only to an account without limits.
 
 ## What to know about Claude on the Mac
 
@@ -143,7 +144,7 @@ new ones.
   shows it as the chat's last row, "Compacting the conversation", as the desktop does: for a
   session on the Mac by `compacting_since` in its state, which the mod's `session.compact` hook
   sets (`compact_start`, `compact_end`, whatever started it); in a daemon run by Claude's own
-  `system` `status` `compacting` (`SessionModel.compactingSince`). A mod from a session opened
+  `system` `status` `compacting`, which the run tells as `compacting` (`SessionModel.compactingSince`). A mod from a session opened
   before the update doesn't tell, and the phone shows "Thinking" meanwhile.
 - A Mac session's mode, model and effort belong to the desktop: it starts the process with
   `--model`, `--effort`, `--permission-mode` and changes them over a channel of its own we can't
@@ -186,8 +187,8 @@ new ones.
   takes a turn itself. In stream-json that is `system` `task_started` and `task_notification` (one
   per task). The daemon tracks the tasks (`Bridge::tasks`), keeps stdin open while a client may come
   back, and on `attach_run` says whether a turn is under way (`in_turn` in `run_attached`) and
-  repeats the live tasks. By them the phone doesn't close its stream after a turn (`runTasks` in
-  `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
+  repeats the live tasks (`tasks` in the run's events). By them the phone doesn't close its stream
+  after a turn (`runTasks` in `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
   run. To a `run` in a session where a run is already under way, the daemon answers "already
   running": the phone then takes the run over with `attach_run` and writes there, and to an old
   daemon that can't, it explains the refusal. A session resumed after its process died with a task
@@ -204,7 +205,7 @@ new ones.
   back or changes it (`WithdrawMessage`, `EditMessage` by the phone's message id); once Claude Code
   has it, it can't be taken back. When the client goes, what was held still goes, and stdin closes
   after. Having given Claude what was held, the daemon run says so with a `message_sent` frame
-  before the turn's `result`: the phone then doesn't close its side after that `result`
+  before the turn's end (`turn_ended`): the phone then doesn't close its side after that end
   (`turnFollows` in `SessionModel`), or the daemon would refuse the permissions in the message's
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
   · Edit · Unsend". In a session on the Mac whose mod `steers` (Claude Code 2.1.333 or later) it
@@ -332,6 +333,9 @@ new ones.
   `Tool` (`ToolTraits` in `AeonCore`, the words in `Shared/ToolSummary.swift`). A change in how
   Claude Code writes something goes in the adapter; `TimelineParityTests` hold its reading to the
   apps' reading from before (`Legacy/` in the tests): run it on real sessions after such a change.
+  Nor do they read a daemon run's stream-json: the run tells them its events (`run_event`, the
+  types in `proto/src/run.rs`), which the adapter reads (`daemon/src/agents/claude/events.rs`)
+  and the run completes with what Claude doesn't say (a stop, the turn's share of the limit).
   An app that doesn't ask for the timeline gets lines lightened (`daemon/src/light.rs`): images
   without their bytes (keeping the size: `width`/`height` next to `omitted_bytes`), thinking
   signatures, the files in edits' results, long texts cut. A line too big to go whole is read

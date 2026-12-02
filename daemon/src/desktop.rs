@@ -292,6 +292,8 @@ pub struct PermissionAsk {
     pub tool_use_id: Option<String>,
     /// What it is about in a few words, when Claude Code gives them (a run's request does).
     pub description: Option<String>,
+    /// For a subagent's call, the call that started the subagent, when known (a run knows it).
+    pub parent_call: Option<String>,
     /// When Claude asked, in ms since the epoch.
     pub asked_at_ms: u64,
 }
@@ -1013,6 +1015,7 @@ impl Desktop {
                 input: body.input,
                 tool_use_id: body.tool_use_id,
                 description: None,
+                parent_call: None,
                 asked_at_ms: now_ms(),
             };
             state.pending.insert(

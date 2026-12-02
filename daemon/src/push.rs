@@ -566,6 +566,7 @@ mod tests {
             input,
             tool_use_id: None,
             description: None,
+            parent_call: None,
             asked_at_ms: 0,
         }
     }

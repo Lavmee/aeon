@@ -21,6 +21,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 mod decision;
+pub mod events;
 pub use decision::{ask, verdict};
 
 /// What Claude Code records when someone stops a turn.

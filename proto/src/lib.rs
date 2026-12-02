@@ -7,6 +7,7 @@
 //! [`RunInput`] frames (permission decisions, follow-up messages, interrupt).
 //! Closing the client's send side ends the stream. A run outlives its stream: a phone
 //! that lost it (the app was in the background) takes the run over with `AttachRun`.
+//! A run tells of the agent at work in the same terms for every agent (see [`run`]).
 //!
 //! A `Subscribe` stream of any session also says what Claude's requests carry
 //! besides the conversation (`ContextBase`), as the transcript records it.
@@ -45,6 +46,7 @@ use tokio_util::codec::{FramedRead, LinesCodec};
 
 pub mod decision;
 pub mod push;
+pub mod run;
 pub mod timeline;
 
 pub const ALPN: &[u8] = b"aeon/0";
@@ -145,13 +147,23 @@ pub enum Request {
         /// denied at once, as a client from before `AttachRun` would never answer them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rejoins: Option<bool>,
+        /// The run tells of the agent at work with `RunEvent` frames rather than Claude Code's
+        /// own `stream-json` (`Claude`). An older daemon sends `Claude` frames whatever this
+        /// says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        events: Option<bool>,
     },
     /// Takes over the run this daemon has in the session, as the `Run` stream it began on:
     /// answered with `RunAttached`, the permission requests Claude still waits on, then the
     /// run's frames; or at once with `RunFinished` when nothing runs there. The stream the run
     /// had until then ends: one client follows a run at a time. An older daemon closes the
     /// stream without an answer.
-    AttachRun { session_id: String },
+    AttachRun {
+        session_id: String,
+        /// As `Run::events`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        events: Option<bool>,
+    },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
@@ -560,11 +572,16 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         first_line: Option<u64>,
     },
-    /// One raw `stream-json` message from the Claude Code CLI (`Run`). A `result` also carries
-    /// `aeon_transcript_lines`, how many complete lines the session's transcript had as it came:
-    /// the turn's end goes after them, which the transcript's stream may bring after the result.
+    /// One raw `stream-json` message from the Claude Code CLI (`Run` without `events`). A
+    /// `result` also carries `aeon_transcript_lines`, how many complete lines the session's
+    /// transcript had as it came: the turn's end goes after them, which the transcript's stream
+    /// may bring after the result.
     Claude {
         event: Value,
+    },
+    /// What the agent in a run is at (`Run` with `events`).
+    RunEvent {
+        event: run::RunEvent,
     },
     /// Claude wants to use a tool and is waiting for an answer: a
     /// `PermissionDecision` on a `Run` stream, or `DesktopAction::Decide` for
@@ -582,6 +599,10 @@ pub enum Response {
         /// What the decision is, and the replies its agent takes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<decision::Ask>,
+        /// The call the asking call is made under: for a subagent's, the call that started the
+        /// subagent (a `Tool` of kind `agent`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_call: Option<String>,
     },
     RunFinished {
         session_id: Option<String>,
@@ -589,7 +610,8 @@ pub enum Response {
     },
     /// `AttachRun` reached the run: when it started, in ms since the epoch, and whether Claude is
     /// in a turn; between turns it waits for a message, or for its work in the background
-    /// (`system` events `task_started` without `task_notification`, told again after this).
+    /// (told again after this: `RunEvent::Tasks`, or `system` events `task_started` without
+    /// `task_notification`).
     RunAttached {
         started_at_ms: u64,
         in_turn: bool,
@@ -1152,6 +1174,7 @@ mod tests {
             effort: effort.map(str::to_string),
             fast,
             rejoins: None,
+            events: None,
         };
         let plain = serde_json::to_string(&run(None, None, None)).unwrap();
         assert!(!plain.contains("thinking") && !plain.contains("effort") && !plain.contains("fast"));
@@ -1162,18 +1185,30 @@ mod tests {
             r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#,
         )
         .unwrap();
-        assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, rejoins: None, .. }));
+        assert!(matches!(
+            old,
+            Request::Run { thinking: None, effort: None, fast: None, rejoins: None, events: None, .. }
+        ));
     }
 
     #[test]
     fn attach_run_json_shape() {
-        let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into() }).unwrap();
+        let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into(), events: None }).unwrap();
         assert_eq!(json, r#"{"type":"attach_run","session_id":"s"}"#);
+        let events: Request = serde_json::from_str(r#"{"type":"attach_run","session_id":"s","events":true}"#).unwrap();
+        assert!(matches!(events, Request::AttachRun { events: Some(true), .. }));
         let attached: Response =
             serde_json::from_str(r#"{"type":"run_attached","started_at_ms":5,"in_turn":false}"#).unwrap();
         assert!(matches!(attached, Response::RunAttached { started_at_ms: 5, in_turn: false }));
         let sent = serde_json::to_string(&Response::MessageSent { id: "m2".into() }).unwrap();
         assert_eq!(sent, r#"{"type":"message_sent","id":"m2"}"#);
+        let tasks = Response::RunEvent {
+            event: run::RunEvent::Tasks { tasks: vec![run::RunTask { id: "b1".into(), title: None }] },
+        };
+        assert_eq!(
+            serde_json::to_string(&tasks).unwrap(),
+            r#"{"type":"run_event","event":{"type":"tasks","tasks":[{"id":"b1"}]}}"#
+        );
     }
 
     #[test]

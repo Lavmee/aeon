@@ -23,6 +23,13 @@ A message that starts with "compacting" (optionally followed by seconds, default
 conversation compacted, as Claude Code does when the context is full: its `status` says
 `compacting` that long, then nothing, and the rest of the message is answered.
 
+A message that starts with "think" first has it think aloud for a few seconds, its words streamed
+as Claude Code's partial events are, then the rest of the message is answered.
+
+Every turn reads the subscription's limits as Claude Code on a subscription does
+(`rate_limit_event`): the five-hour window's use grows by 0.4% a turn, kept across runs in
+`fake-claude-limits.json` in the temporary folder, and starts over with the window.
+
 With FAKE_PROJECTS_DIR set, it also writes the session's JSONL transcript the way
 Claude Code does (`<dir>/<project>/<session>.jsonl`), so `subscribe` sees it live."""
 import datetime
@@ -121,8 +128,53 @@ def out(msg):
 
 BACKGROUND = []
 
+LIMITS = os.path.join(os.environ.get("TMPDIR", "/tmp"), "fake-claude-limits.json")
+WINDOW = 5 * 3600
 
-def in_background(text):
+
+def read_limits():
+    """The five-hour window's use as a turn's first request finds it, a little more each turn."""
+    resets = (int(time.time()) // WINDOW + 1) * WINDOW
+    try:
+        with open(LIMITS) as f:
+            kept = json.load(f)
+        used = kept["used"] + 0.004 if kept["resets"] == resets else 0.05
+    except (OSError, ValueError, KeyError):
+        used = 0.05
+    # Whole or not at all: stand-ins running at once read it too.
+    fresh = f"{LIMITS}.{os.getpid()}"
+    with open(fresh, "w") as f:
+        json.dump({"resets": resets, "used": used}, f)
+    os.replace(fresh, LIMITS)
+    out({"type": "rate_limit_event", "session_id": session, "rate_limit_info": {
+        "status": "allowed", "unifiedWindows": {"five_hour": {"utilization": round(used, 4), "resetsAt": resets}}}})
+
+
+def result(answer, started, turns):
+    """A turn's end as Claude Code gives it; the cost is the session's, at the API's prices."""
+    out({"type": "result", "subtype": "success", "is_error": False, "session_id": session, "result": answer,
+         "num_turns": turns, "duration_ms": int((time.time() - started) * 1000), "total_cost_usd": 0.0123})
+
+
+def think(text):
+    """Thinks aloud ahead of the turn, streamed as Claude Code streams it; the rest of the text."""
+    words = ["Let me look at what changed first.", " The status of the repository says it.",
+             " Then I can answer."]
+    out({"type": "stream_event", "session_id": session, "parent_tool_use_id": None,
+         "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}})
+    for piece in words:
+        time.sleep(1)
+        out({"type": "stream_event", "session_id": session, "parent_tool_use_id": None,
+             "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": piece}}})
+    out({"type": "stream_event", "session_id": session, "parent_tool_use_id": None,
+         "event": {"type": "content_block_stop", "index": 0}})
+    block = [{"type": "thinking", "thinking": "".join(words), "signature": "fake"}]
+    record("assistant", block)
+    out({"type": "assistant", "session_id": session, "parent_tool_use_id": None, "message": {"role": "assistant", "content": block}})
+    return text[len("think"):].strip()
+
+
+def in_background(text, started_at):
     """Starts a background command; its end comes later, with a turn of Claude's own."""
     rest = text[len("background"):].strip()
     seconds = float(rest.split()[0]) if rest and rest.split()[0].replace(".", "", 1).isdigit() else 1.0
@@ -144,7 +196,7 @@ def in_background(text):
     answer = "Watching it in the background."
     record("assistant", [{"type": "text", "text": answer}])
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
-    out({"type": "result", "subtype": "success", "session_id": session, "result": answer})
+    result(answer, started_at, 2)
 
     def finish():
         # Claude Code says that it is there while it waits on the work.
@@ -156,7 +208,7 @@ def in_background(text):
         said = "The background check finished."
         record("assistant", [{"type": "text", "text": said}])
         out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": said}]}})
-        out({"type": "result", "subtype": "success", "session_id": session, "result": said})
+        result(said, time.time(), 1)
 
     thread = threading.Thread(target=finish)
     thread.start()
@@ -229,14 +281,18 @@ while True:
     if msg.get("type") != "user":
         continue
     text = msg["message"]["content"]
+    started_at = time.time()
     record("user", text)
     if text.startswith("orphaned"):
         orphaned()
         text = text[len("orphaned"):].strip()
     if text.startswith("compacting"):
         text = compacting(text)
+    read_limits()
+    if text.startswith("think"):
+        text = think(text)
     if text.startswith("background"):
-        in_background(text)
+        in_background(text, started_at)
         continue
     count = 1
     if text.startswith("agents"):
@@ -299,7 +355,7 @@ while True:
         answer = f"{allowed} of {count} parts of the tests ran, and they passed."
     record("assistant", [{"type": "text", "text": answer}])
     out({"type": "assistant", "session_id": session, "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
-    out({"type": "result", "subtype": "success", "session_id": session, "result": answer})
+    result(answer, started_at, 2)
 
 # Like Claude Code, its work in the background is waited for, and answered, before it exits.
 for thread in BACKGROUND:

@@ -6,12 +6,13 @@
 //! `--permission-prompt-tool stdio` it asks for tool permission with
 //! `control_request{subtype:"can_use_tool"}` and waits for a `control_response`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
 use aeon_proto::decision::Reply;
+use aeon_proto::run::RunEvent;
 use aeon_proto::{DesktopDecision, FrameReader, Response, RunInput, write_frame};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -81,27 +82,19 @@ fn run_settings(thinking: Option<bool>, fast: bool) -> Option<String> {
     (!settings.is_empty()).then(|| Value::Object(settings).to_string())
 }
 
-/// A partial event as the phone takes it: the start of a thinking block of the main thread, or
-/// more of its words. `None` for every other partial event: text, tool input, a subagent's.
+/// A partial event as a client of Claude's own messages takes it: only the main thread's thinking
+/// (`claude::events::thinking`), without the empty signature a thought's start carries.
 fn thought(msg: &Value) -> Option<Value> {
-    if msg.get("parent_tool_use_id").is_some_and(|parent| !parent.is_null()) {
-        return None;
-    }
-    let event = msg.get("event")?;
-    let wanted = match event.get("type").and_then(Value::as_str)? {
-        "content_block_start" => event.pointer("/content_block/type").and_then(Value::as_str) == Some("thinking"),
-        "content_block_delta" => event.pointer("/delta/type").and_then(Value::as_str) == Some("thinking_delta"),
-        _ => false,
-    };
-    if !wanted {
-        return None;
-    }
-    let mut event = event.clone();
-    // The start carries an empty signature; only the words matter.
+    claude::events::thinking(msg)?;
+    let mut event = msg.get("event")?.clone();
     if let Some(block) = event.get_mut("content_block").and_then(Value::as_object_mut) {
         block.remove("signature");
     }
     Some(json!({ "type": "stream_event", "event": event }))
+}
+
+fn event(event: RunEvent) -> Response {
+    Response::RunEvent { event }
 }
 
 /// The kinds of Claude's messages since its last `result`, for the log line of the next one: a
@@ -210,6 +203,8 @@ pub struct Client {
     said: mpsc::UnboundedReceiver<Said>,
     /// It may still answer and write; a client that closed its side only reads.
     sending: bool,
+    /// It hears the run's events rather than Claude's own messages (`Request::Run::events`).
+    events: bool,
 }
 
 /// The stream's end of a client, for `follow`.
@@ -227,11 +222,12 @@ enum Said {
     Gone,
 }
 
-/// A client of a run, both ends.
-pub fn client() -> (Client, ClientStream) {
+/// A client of a run, both ends; with `events`, it hears the run's events rather than Claude's
+/// own messages.
+pub fn client(events: bool) -> (Client, ClientStream) {
     let (frames_tx, frames) = mpsc::unbounded_channel();
     let (said, said_rx) = mpsc::unbounded_channel();
-    (Client { frames: frames_tx, said: said_rx, sending: true }, ClientStream { frames, said })
+    (Client { frames: frames_tx, said: said_rx, sending: true, events }, ClientStream { frames, said })
 }
 
 /// Carries a run's frames to a client's stream, and what the client sends to the run, until the
@@ -290,7 +286,7 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
         "stream-json",
         "--verbose",
         // Claude's thinking as it comes, for the phone to show a line of it; the other partial
-        // events are dropped here (see `thought`).
+        // events are dropped here (see `claude::events::thinking`).
         "--include-partial-messages",
         "--permission-prompt-tool",
         "stdio",
@@ -350,7 +346,13 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
         pending: Vec::new(),
         // The prompt below begins a turn.
         in_turn: true,
+        stopped: false,
+        share: crate::limits::TurnShare::default(),
+        limits: spec.limits.clone(),
+        thinking: false,
+        compacting_since: None,
         tasks: Vec::new(),
+        parents: HashMap::new(),
         started_at_ms: crate::store::now_ms(),
         unattended_until: None,
         rejoins: spec.rejoins,
@@ -360,6 +362,7 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
         news: spec.news.clone(),
         asks: spec.asks.clone(),
     };
+    bridge.share.begin(spec.limits.fresh_five_hour());
     let initialize =
         json!({"type":"control_request","request_id": bridge.req_id(),"request":{"subtype":"initialize","hooks":null}});
     bridge.write(&initialize).await;
@@ -378,7 +381,9 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
                     Ok(None) => break,
                     Err(e) => { tracing::warn!("unreadable CLI output: {e:#}"); continue; }
                 };
-                let ends_turn = msg.get("type").and_then(Value::as_str) == Some("result");
+                let kind = msg.get("type").and_then(Value::as_str).unwrap_or_default().to_string();
+                let ends_turn = kind == "result";
+                let mut next_line = None;
                 if ends_turn {
                     let (before, result) = (trail.take(), turn_end(&msg));
                     if ends_no_turn(&msg) {
@@ -393,17 +398,21 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
                         let counted = tokio::task::spawn_blocking(move || transcript_lines(&projects, &index, &session));
                         if let Ok(Some(lines)) = counted.await {
                             msg["aeon_transcript_lines"] = lines.into();
+                            next_line = Some(lines);
                         }
                     }
                 } else {
                     trail.note(&msg);
                 }
-                if !bridge.in_turn && matches!(msg.get("type").and_then(Value::as_str), Some("assistant" | "user" | "stream_event")) {
+                if !bridge.in_turn && matches!(kind.as_str(), "assistant" | "user" | "stream_event") {
                     // A turn of Claude's own: its work in the background has ended.
-                    bridge.in_turn = true;
+                    bridge.turn_began();
                 }
-                let reply = match msg.get("type").and_then(Value::as_str) {
-                    Some("control_request") => {
+                // What the message tells a client of the run's events; the message itself, as a
+                // client of Claude's own messages hears it, after.
+                let mut events = Vec::new();
+                let raw = match kind.as_str() {
+                    "control_request" => {
                         let id = msg.get("request_id").and_then(Value::as_str).unwrap_or_default().to_string();
                         let req = msg.get("request").cloned().unwrap_or(Value::Null);
                         if req.get("subtype").and_then(Value::as_str) == Some("can_use_tool") {
@@ -417,52 +426,71 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
                     }
                     // The answer to `initialize` lists the slash commands this folder has, and
                     // the models.
-                    Some("control_response") => {
+                    "control_response" => {
                         spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
                         spec.models.observe_run(&msg);
                         None
                     }
-                    Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => {
+                    "system" if msg.get("subtype").and_then(Value::as_str) == Some("commands_changed") => {
                         spec.commands.observe_run(&spec.cwd.to_string_lossy(), &msg);
                         None
                     }
-                    Some("system") if matches!(msg.get("subtype").and_then(Value::as_str), Some("task_started" | "task_notification")) => {
+                    "system" if matches!(msg.get("subtype").and_then(Value::as_str), Some("task_started" | "task_notification")) => {
                         bridge.task(&msg);
-                        Some(Response::Claude { event: msg })
+                        events.push(bridge.tasks());
+                        Some(msg)
                     }
-                    Some("rate_limit_event") => {
-                        spec.limits.observe_run_event(&msg);
-                        Some(Response::Claude { event: msg })
+                    "rate_limit_event" => {
+                        let windows = crate::limits::run_event_windows(&msg);
+                        bridge.share.read(&windows);
+                        spec.limits.observe(windows);
+                        Some(msg)
                     }
                     // Of the partial events, Claude's thinking alone: the rest is in the messages.
-                    Some("stream_event") => thought(&msg).map(|event| Response::Claude { event }),
-                    // Claude saying that it is there while it waits on work in the background:
-                    // nothing for a phone.
-                    Some("keep_alive") => None,
-                    Some("control_cancel_request") => {
-                        if let Some(id) = msg.get("request_id").and_then(Value::as_str) {
-                            bridge.pending.retain(|ask| ask.id != id);
-                            bridge.publish();
+                    "stream_event" => {
+                        if let Some(thinking) = claude::events::thinking(&msg) {
+                            bridge.thinking = true;
+                            events.push(event(thinking));
                         }
-                        Some(Response::Claude { event: msg })
+                        bridge.wants_messages().then(|| thought(&msg)).flatten()
+                    }
+                    // Claude saying that it is there while it waits on work in the background:
+                    // nothing for a client.
+                    "keep_alive" => None,
+                    // Claude no longer waits on what it asked: the turn was stopped, say.
+                    "control_cancel_request" => {
+                        if let Some(id) = msg.get("request_id").and_then(Value::as_str)
+                            && bridge.withdraw(id)
+                        {
+                            events.push(Response::PermissionResolved { request_id: id.to_string() });
+                        }
+                        Some(msg)
                     }
                     _ => {
+                        events.extend(claude::events::started(&msg).map(event));
+                        if let Some(compacting) = claude::events::compacting(&msg) {
+                            events.extend(bridge.compacting(compacting));
+                        }
+                        bridge.parents.extend(claude::events::calls_under(&msg));
+                        if claude::events::ends_a_block(&msg) || ends_turn {
+                            events.extend(bridge.thought_ended());
+                        }
                         if ends_turn {
                             // Nobody listening is fine.
                             let _ = spec.news.send(RunNews::TurnEnded { session: spec.session_id.clone() });
+                            events.push(bridge.turn_end(&msg, next_line));
                         }
                         // What the phone draws, without the pictures' bytes.
-                        let mut msg = msg;
-                        crate::light::lighten(&mut msg);
-                        Some(Response::Claude { event: msg })
+                        if bridge.wants_messages() {
+                            crate::light::lighten(&mut msg);
+                        }
+                        Some(msg)
                     }
                 };
                 if ends_turn {
                     bridge.turn_ended().await;
                 }
-                if let Some(reply) = reply {
-                    bridge.tell(reply);
-                }
+                bridge.tell_claude(raw, events);
             }
             said = next_said(&mut bridge.client) => bridge.heard(said).await,
             Some(control) = controls.recv() => match control {
@@ -525,10 +553,22 @@ struct Bridge {
     pending: Vec<Ask>,
     /// A turn runs. Messages that come meanwhile wait in `held`.
     in_turn: bool,
+    /// Someone stopped the turn under way.
+    stopped: bool,
+    /// How far the turn under way moves the five-hour limit.
+    share: crate::limits::TurnShare,
+    /// The limits as last read, for where a turn's share starts.
+    limits: std::sync::Arc<crate::limits::Limits>,
+    /// Claude is in a thought of its main thread.
+    thinking: bool,
+    /// Since when Claude compacts the conversation, while it does.
+    compacting_since: Option<u64>,
     /// Claude's tasks under way, by id, with the event that began each: those left in the
     /// background outlive the turn, Claude stays for them and takes a turn of its own as each
     /// ends. A client that takes the run over is told them again.
     tasks: Vec<(String, Value)>,
+    /// The calls subagents made, each with the call that started its subagent.
+    parents: HashMap<String, String>,
     started_at_ms: u64,
     /// While no client follows: when Claude's requests, and its stdin, stop waiting for one.
     unattended_until: Option<Instant>,
@@ -573,6 +613,23 @@ impl Bridge {
         self.client.as_ref().is_some_and(|client| client.sending)
     }
 
+    /// The client takes Claude's own messages, not the run's events.
+    fn wants_messages(&self) -> bool {
+        self.client.as_ref().is_some_and(|client| !client.events)
+    }
+
+    /// What one of Claude's messages tells the client: the run's events, or the message itself.
+    fn tell_claude(&mut self, message: Option<Value>, events: Vec<Response>) {
+        let Some(wants_events) = self.client.as_ref().map(|client| client.events) else { return };
+        if wants_events {
+            for frame in events {
+                self.tell(frame);
+            }
+        } else if let Some(message) = message {
+            self.tell(Response::Claude { event: message });
+        }
+    }
+
     /// A frame for the client, if one follows; one that can't take it is lost.
     fn tell(&mut self, frame: Response) {
         if let Some(client) = &self.client
@@ -596,13 +653,20 @@ impl Bridge {
     /// Another client takes the run over: it hears where the run is, what Claude waits on and
     /// what it left in the background; the one it had hears no more of it.
     fn join(&mut self, client: Client) {
+        let mut frames = vec![Response::RunAttached { started_at_ms: self.started_at_ms, in_turn: self.in_turn }];
+        frames.extend(self.pending.iter().map(|ask| ask.frame.clone()));
+        if client.events {
+            if !self.tasks.is_empty() {
+                frames.push(self.tasks());
+            }
+            frames.extend(self.compacting_since.map(|since| event(RunEvent::Compacting { since_ms: Some(since) })));
+        } else {
+            frames.extend(self.tasks.iter().map(|(_, event)| Response::Claude { event: event.clone() }));
+        }
         self.client = Some(client);
         self.unattended_until = None;
         // It took the run over, so it can again.
         self.rejoins = true;
-        let mut frames = vec![Response::RunAttached { started_at_ms: self.started_at_ms, in_turn: self.in_turn }];
-        frames.extend(self.pending.iter().map(|ask| ask.frame.clone()));
-        frames.extend(self.tasks.iter().map(|(_, event)| Response::Claude { event: event.clone() }));
         for frame in frames {
             self.tell(frame);
         }
@@ -629,6 +693,62 @@ impl Bridge {
         }
     }
 
+    /// The tasks under way, as clients list them.
+    fn tasks(&self) -> Response {
+        event(RunEvent::Tasks {
+            tasks: self.tasks.iter().filter_map(|(_, started)| claude::events::task(started)).collect(),
+        })
+    }
+
+    /// A turn begins while none ran: on a message, or Claude's own.
+    fn turn_began(&mut self) {
+        self.in_turn = true;
+        self.stopped = false;
+        self.share.begin(self.limits.fresh_five_hour());
+        self.tell_claude(None, vec![event(RunEvent::TurnStarted)]);
+    }
+
+    /// The thought under way, if one is, has ended.
+    fn thought_ended(&mut self) -> Option<Response> {
+        std::mem::take(&mut self.thinking).then(|| event(RunEvent::ThinkingEnded))
+    }
+
+    /// Claude compacts the conversation, or no longer does: a client hears of a change.
+    fn compacting(&mut self, compacting: bool) -> Option<Response> {
+        if compacting == self.compacting_since.is_some() {
+            return None;
+        }
+        self.compacting_since = compacting.then(crate::store::now_ms);
+        Some(event(RunEvent::Compacting { since_ms: self.compacting_since }))
+    }
+
+    /// The end of the turn under way, as its `result` and the run's own measures tell it.
+    fn turn_end(&self, result: &Value, next_line: Option<u64>) -> Response {
+        let end = claude::events::turn_end(result, self.stopped);
+        // A subscription pays nothing per turn: the share of its limit stands for the price.
+        let limited = self.share.read_any() || self.limits.known();
+        event(RunEvent::TurnEnded {
+            outcome: end.outcome,
+            error: end.error,
+            duration_ms: end.duration_ms,
+            steps: end.steps,
+            limit_share: self.share.share(),
+            session_cost_usd: end.session_cost_usd.filter(|_| !limited),
+            next_line,
+        })
+    }
+
+    /// Claude no longer waits on what it asked; false when it didn't.
+    fn withdraw(&mut self, request_id: &str) -> bool {
+        let before = self.pending.len();
+        self.pending.retain(|ask| ask.id != request_id);
+        let withdrawn = self.pending.len() < before;
+        if withdrawn {
+            self.publish();
+        }
+        withdrawn
+    }
+
     /// No client came back in time: Claude's requests are denied, and nothing more is waited
     /// for a client.
     async fn give_up(&mut self) {
@@ -647,7 +767,9 @@ impl Bridge {
             return;
         }
         let input = req.get("input").cloned().unwrap_or_else(|| json!({}));
-        let frame = permission_request(id.clone(), req);
+        let parent_call =
+            req.get("tool_use_id").and_then(Value::as_str).and_then(|call| self.parents.get(call)).cloned();
+        let frame = permission_request(id.clone(), req, parent_call.clone());
         let Response::PermissionRequest { tool_name, tool_use_id, description, .. } = &frame else { unreachable!() };
         let public = PermissionAsk {
             request_id: id.clone(),
@@ -655,6 +777,7 @@ impl Bridge {
             input: input.clone(),
             tool_use_id: tool_use_id.clone(),
             description: description.clone(),
+            parent_call,
             asked_at_ms: crate::store::now_ms(),
         };
         self.pending.push(Ask { id, input, frame: frame.clone(), public: public.clone() });
@@ -713,12 +836,15 @@ impl Bridge {
             self.held.push(&self.session_id, id, text);
         } else {
             self.write(&user_message(&text)).await;
-            self.in_turn = true;
+            self.turn_began();
         }
         Ok(())
     }
 
     async fn interrupt(&mut self) {
+        if self.in_turn {
+            self.stopped = true;
+        }
         let interrupt = json!({"type":"control_request","request_id": self.req_id(),"request":{"subtype":"interrupt"}});
         self.write(&interrupt).await;
     }
@@ -770,6 +896,8 @@ impl Bridge {
         if let Some((id, text)) = self.held.pop(&self.session_id) {
             self.write(&user_message(&text)).await;
             self.in_turn = true;
+            self.stopped = false;
+            self.share.begin_next();
             self.tell(Response::MessageSent { id });
         } else {
             self.in_turn = false;
@@ -810,7 +938,7 @@ impl Bridge {
     }
 }
 
-fn permission_request(request_id: String, req: &Value) -> Response {
+fn permission_request(request_id: String, req: &Value, parent_call: Option<String>) -> Response {
     let s = |k: &str| req.get(k).and_then(Value::as_str).map(str::to_string);
     let tool = claude::tool(&s("tool_name").unwrap_or_default(), req.get("input").unwrap_or(&Value::Null));
     Response::PermissionRequest {
@@ -821,6 +949,7 @@ fn permission_request(request_id: String, req: &Value) -> Response {
         description: s("description").or_else(|| s("title")).or_else(|| s("decision_reason")),
         ask: Some(claude::ask(&tool)),
         tool: Some(tool),
+        parent_call,
     }
 }
 
@@ -888,7 +1017,7 @@ mod tests {
         let (mut run_out, from_run) = tokio::io::duplex(1 << 16);
         let task = tokio::spawn(async move {
             let mut input = FrameReader::new(run_in);
-            let (client, stream) = client();
+            let (client, stream) = client(false);
             let (_joins, joined) = mpsc::unbounded_channel();
             let (outcome, ()) = tokio::join!(run(spec, client, joined), follow(stream, &mut input, &mut run_out));
             outcome
@@ -992,7 +1121,7 @@ mod tests {
     #[tokio::test]
     async fn a_lost_client_comes_back_to_what_claude_asked() {
         let spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
-        let (first, mut first_stream) = client();
+        let (first, mut first_stream) = client(false);
         let (joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         let asked = until_asked(&mut first_stream).await.unwrap();
@@ -1000,7 +1129,7 @@ mod tests {
         drop(first_stream);
         tokio::time::sleep(Duration::from_millis(100)).await;
 
-        let (again, mut stream) = client();
+        let (again, mut stream) = client(false);
         joins.send(Control::Join(again)).unwrap();
         assert_eq!(until_asked(&mut stream).await.as_deref(), Some(asked.as_str()), "asked again");
         let allow = RunInput::PermissionDecision {
@@ -1025,6 +1154,109 @@ mod tests {
             .expect("the run left")
     }
 
+    fn allowing(request_id: String) -> Said {
+        Said::Input(RunInput::PermissionDecision {
+            request_id,
+            allow: true,
+            message: None,
+            updated_input: None,
+            updated_permissions: None,
+        })
+    }
+
+    /// The run's events a client of them hears until a turn ends, allowing what Claude asks; the
+    /// end itself last.
+    async fn events_of_a_turn(stream: &mut ClientStream) -> Vec<RunEvent> {
+        let mut told = Vec::new();
+        loop {
+            match next_frame(stream).await {
+                Response::Claude { event } => panic!("Claude's own message reached a client of events: {event}"),
+                Response::PermissionRequest { request_id, .. } => stream.said.send(allowing(request_id)).unwrap(),
+                Response::RunEvent { event } => {
+                    let ended = matches!(event, RunEvent::TurnEnded { .. });
+                    told.push(event);
+                    if ended {
+                        return told;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A client of the run's events hears Claude start, think and end its turn, with how far the
+    /// turn moved the limit and no price for a subscription, and never Claude's own messages.
+    #[tokio::test]
+    async fn a_client_of_events_hears_the_turn_not_claudes_messages() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.prompt = "think".into();
+        let session = spec.session_id.clone();
+        let (first, mut stream) = client(true);
+        let (_joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+
+        let told = events_of_a_turn(&mut stream).await;
+        assert_eq!(told[0], RunEvent::Started { session_id: session });
+        let thinking = told.iter().position(|e| *e == RunEvent::ThinkingStarted).expect("the thought begins");
+        let words = told.iter().position(|e| matches!(e, RunEvent::Thinking { .. })).expect("its words come");
+        let ended = told.iter().position(|e| *e == RunEvent::ThinkingEnded).expect("the thought ends");
+        assert!(thinking < words && words < ended, "{told:?}");
+        let Some(RunEvent::TurnEnded { outcome, steps, session_cost_usd, .. }) = told.last() else { unreachable!() };
+        assert_eq!((*outcome, *steps), (aeon_proto::run::TurnOutcome::Done, Some(2)));
+        assert_eq!(*session_cost_usd, None, "Claude read the limits: a subscription pays nothing per turn");
+
+        // The next turn starts from where the last one left the limit.
+        stream.said.send(Said::Input(RunInput::Message { text: "two".into(), id: None })).unwrap();
+        let told = events_of_a_turn(&mut stream).await;
+        assert_eq!(told[0], RunEvent::TurnStarted, "a message between turns begins one");
+        let Some(RunEvent::TurnEnded { limit_share, .. }) = told.last() else { unreachable!() };
+        assert!(limit_share.is_some_and(|share| share > 0.0), "{limit_share:?}");
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none());
+        task.await.unwrap().unwrap();
+    }
+
+    /// A client of events that takes the run over midway is told what goes on: the compaction
+    /// under way, the work in the background; and hears both end.
+    #[tokio::test]
+    async fn a_client_of_events_that_comes_back_is_told_what_goes_on() {
+        let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
+        spec.prompt = "compacting 1 background 2".into();
+        let (first, mut first_stream) = client(true);
+        let (joins, joined) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, joined));
+        let since = loop {
+            if let Response::RunEvent { event: RunEvent::Compacting { since_ms: Some(since) } } =
+                next_frame(&mut first_stream).await
+            {
+                break since;
+            }
+        };
+        first_stream.said.send(Said::Gone).unwrap();
+        drop(first_stream);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let (again, mut stream) = client(true);
+        joins.send(Control::Join(again)).unwrap();
+        assert!(matches!(next_frame(&mut stream).await, Response::RunAttached { in_turn: true, .. }));
+        let Response::RunEvent { event } = next_frame(&mut stream).await else { panic!("the compaction isn't told") };
+        assert_eq!(event, RunEvent::Compacting { since_ms: Some(since) }, "since it began, not since the client came");
+        let told = events_of_a_turn(&mut stream).await;
+        assert!(told.contains(&RunEvent::Compacting { since_ms: None }), "{told:?}");
+        let Some(RunEvent::Tasks { tasks }) = told.iter().rev().find(|e| matches!(e, RunEvent::Tasks { .. })) else {
+            panic!("the work isn't told: {told:?}")
+        };
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].title.as_deref(), Some("Wait in the background"));
+
+        // The work ends: the list empties, and Claude takes a turn of its own.
+        let told = events_of_a_turn(&mut stream).await;
+        assert_eq!(told[..2], [RunEvent::Tasks { tasks: vec![] }, RunEvent::TurnStarted], "{told:?}");
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none(), "nothing is left: Claude exits");
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
     /// Claude leaves work in the background and ends its turn: it stays for the work, a lost
     /// client takes the run over between turns and writes to it, and Claude answers the work's
     /// end with a turn of its own before it exits.
@@ -1032,7 +1264,7 @@ mod tests {
     async fn work_in_the_background_keeps_the_run_open() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
         spec.prompt = "background 2".into();
-        let (first, mut first_stream) = client();
+        let (first, mut first_stream) = client(false);
         let (joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         assert!(until_result(&mut first_stream).await.contains("Watching"));
@@ -1040,7 +1272,7 @@ mod tests {
         drop(first_stream);
         tokio::time::sleep(Duration::from_millis(100)).await;
 
-        let (again, mut stream) = client();
+        let (again, mut stream) = client(false);
         joins.send(Control::Join(again)).unwrap();
         assert!(matches!(next_frame(&mut stream).await, Response::RunAttached { in_turn: false, .. }), "between turns");
         let Response::Claude { event } = next_frame(&mut stream).await else { panic!("the work isn't told") };
@@ -1071,7 +1303,7 @@ mod tests {
     async fn a_client_done_after_the_turn_hears_the_work_end() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
         spec.prompt = "background 0.5".into();
-        let (first, mut stream) = client();
+        let (first, mut stream) = client(false);
         let (_joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         assert!(until_result(&mut stream).await.contains("Watching"));
@@ -1089,7 +1321,7 @@ mod tests {
     async fn a_command_the_last_process_left_ends_no_turn() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
         spec.prompt = "orphaned one".into();
-        let (first, mut stream) = client();
+        let (first, mut stream) = client(false);
         let (_joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         let mut told = Vec::new();
@@ -1122,7 +1354,7 @@ mod tests {
     async fn a_client_that_cant_come_back_is_not_waited_for() {
         let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(4).0);
         spec.rejoins = false;
-        let (first, mut first_stream) = client();
+        let (first, mut first_stream) = client(false);
         let (_joins, joined) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, joined));
         until_asked(&mut first_stream).await.unwrap();
@@ -1139,7 +1371,7 @@ mod tests {
         let (news, mut heard) = tokio::sync::broadcast::channel(16);
         let spec = fake_spec(Default::default(), news);
         let asks = spec.asks.clone();
-        let (first, mut stream) = client();
+        let (first, mut stream) = client(false);
         let (controls, controlled) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, controlled));
         let asked = until_asked(&mut stream).await.unwrap();
@@ -1181,7 +1413,7 @@ mod tests {
     #[tokio::test]
     async fn a_reply_answers_in_claudes_terms() {
         let spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(16).0);
-        let (first, mut stream) = client();
+        let (first, mut stream) = client(false);
         let (controls, controlled) = mpsc::unbounded_channel();
         let task = tokio::spawn(run(spec, first, controlled));
         let asked = until_asked(&mut stream).await.unwrap();
@@ -1219,7 +1451,7 @@ mod tests {
         ] {
             let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(16).0);
             spec.prompt = prompt.into();
-            let (first, mut stream) = client();
+            let (first, mut stream) = client(false);
             let (controls, controlled) = mpsc::unbounded_channel();
             let task = tokio::spawn(run(spec, first, controlled));
             let asked = until_asked(&mut stream).await.unwrap();
@@ -1239,7 +1471,7 @@ mod tests {
     async fn what_claude_asks_unfollowed_waits_and_is_told() {
         let (news, mut heard) = tokio::sync::broadcast::channel(4);
         let spec = fake_spec(Default::default(), news);
-        let (first, first_stream) = client();
+        let (first, first_stream) = client(false);
         let (joins, joined) = mpsc::unbounded_channel();
         // Lost before Claude has even started: whichever the run hears of first, the stream
         // gone or Claude's question, the question waits.
@@ -1255,10 +1487,10 @@ mod tests {
         };
         assert_eq!(ask.tool_name, "Bash");
 
-        let (second, mut second_stream) = client();
+        let (second, mut second_stream) = client(false);
         joins.send(Control::Join(second)).unwrap();
         assert_eq!(until_asked(&mut second_stream).await, Some(ask.request_id.clone()));
-        let (third, mut third_stream) = client();
+        let (third, mut third_stream) = client(false);
         joins.send(Control::Join(third)).unwrap();
         assert_eq!(until_asked(&mut third_stream).await, Some(ask.request_id.clone()));
         assert!(second_stream.frames.recv().await.is_none(), "the run left the client it had");
