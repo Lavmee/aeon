@@ -211,6 +211,13 @@ private struct ContextSection: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let compacts = fill.compactsText {
+                    Text(compacts)
+                        .font(.footnote)
+                        .foregroundStyle(.inkSecondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.inkFaint)
@@ -270,9 +277,10 @@ private struct ContextSection: View {
     private func spokenLabel(compacting: Bool) -> String {
         if compacting { return String(localized: "Compacting the conversation. Usually 1–2 minutes") }
         guard let percent = fill.percent, let used = fill.usedText else { return String(localized: "Shows up once Claude answers") }
-        return fill.isNearlyFull
+        let label = fill.isNearlyFull
             ? String(localized: "\(percent) percent full, \(used). Claude will compact the conversation soon")
             : String(localized: "\(percent) percent full, \(used)")
+        return [label, fill.compactsText].compactMap(\.self).joined(separator: ". ")
     }
 }
 
@@ -315,6 +323,18 @@ private struct ContextBar: View {
             }
         }
         .frame(height: 8)
+        .overlay(alignment: .leading) {
+            // Where Claude compacts on its own, once the bar has grown.
+            if let mark = fill.compactFraction, share > 0, !isSqueezing {
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.5))
+                        .frame(width: 2)
+                        .offset(x: geometry.size.width * mark - 1)
+                }
+                .transition(.opacity)
+            }
+        }
         .clipShape(.rect(cornerRadius: 4))
         .animation(.smooth(duration: isSqueezing ? 2.6 : 0.4), value: share)
         .animation(.smooth(duration: 0.3), value: isSplit)

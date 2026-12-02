@@ -50,6 +50,11 @@ impl Held {
         true
     }
 
+    /// The message waits here for the run's turn to end.
+    pub fn contains(&self, session: &str, id: &str) -> bool {
+        self.sessions.lock().unwrap().get(session).is_some_and(|q| q.iter().any(|(held, _)| held == id))
+    }
+
     /// The run is over: what still waited won't reach Claude.
     pub fn clear(&self, session: &str) {
         self.sessions.lock().unwrap().remove(session);

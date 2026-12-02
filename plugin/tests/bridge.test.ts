@@ -1,0 +1,92 @@
+import type { On } from 'claude-code'
+import { type Engine, expect, mock, test } from 'claude-code/testing'
+
+/** What the mod asked the daemon, by path. */
+type Asked = { path: string; body: Record<string, unknown> }
+
+/**
+ * A desktop session the mod takes part in, with the daemon answering each of its requests by
+ * `answer`; what it was asked goes into the list returned.
+ */
+function session(on: On, answer: (path: string) => unknown): Asked[] {
+  mock.env(on, { AEON_HOME: '/aeon' })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['desktop'] as const }))
+  on('session.cwd', () => ({ value: '/project' }))
+  on('session.id', () => ({ value: 's' }))
+  on('ui.toast', () => ({ value: undefined }))
+  const asked: Asked[] = []
+  on('http.fetch', (_, e) => {
+    const path = new URL(e.url).pathname
+    asked.push({ path, body: JSON.parse(String(e.init?.body ?? '{}')) as Record<string, unknown> })
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(answer(path) ?? {}) } }
+  })
+  return asked
+}
+
+test('a permission waits for the phone a request at a time', async ($, on) => {
+  const clock = mock.clock(on)
+  // The phone answers by the third request: Claude Code ends each one after half a minute.
+  const permission = [{ pending: 'r1' }, { pending: 'r1' }, { decision: 'allow' }]
+  const asked = session(on, path => (path === '/v1/poll' ? { watched: true } : path === '/v1/permission' ? permission.shift() : {}))
+
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const decided = await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } })
+
+  expect(decided).toEqual({ decision: { behavior: 'allow' } })
+  const requests = asked.filter(a => a.path === '/v1/permission').map(a => a.body)
+  expect(requests.length).toBe(3)
+  expect(requests[0]).toMatchObject({ session: 's', tool_name: 'Bash', input: { command: 'ls' } })
+  expect(typeof requests[0]?.hold_ms).toBe('number')
+  for (const again of requests.slice(1)) {
+    expect(again).toMatchObject({ session: 's', resume: 'r1' })
+    expect(again.tool_name).toBeUndefined()
+  }
+})
+
+test('a daemon that holds a permission until it is answered is asked once', async ($, on) => {
+  const clock = mock.clock(on)
+  const asked = session(on, path =>
+    path === '/v1/poll' ? { watched: true } : path === '/v1/permission' ? { decision: 'deny', message: 'Not now' } : {},
+  )
+
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const decided = await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } })
+
+  expect(decided).toEqual({ decision: { behavior: 'deny', message: 'Not now' } })
+  expect(asked.filter(a => a.path === '/v1/permission').length).toBe(1)
+})
+
+/**
+ * A session on an engine of `version` whose daemon has a message for it, sent now; what the mod
+ * told the daemon and what it submitted are returned.
+ */
+async function sentNow($: Engine, on: On, version: string): Promise<{ steers: unknown; submitted: unknown[] }> {
+  const clock = mock.clock(on)
+  on('session.version', () => ({ value: { version } }))
+  const submitted: unknown[] = []
+  on('prompt.submit', (_, e) => {
+    submitted.push(e)
+    return { text: e.text }
+  })
+  let polls = 0
+  const asked = session(on, path =>
+    path === '/v1/poll' && polls++ === 0 ? { commands: [{ kind: 'message', id: 'm1', text: 'Skip the docs', now: true }] } : {},
+  )
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  return { steers: asked.find(a => a.path === '/v1/poll')?.body.steers, submitted }
+}
+
+test('a message sent now goes into the turn under way', async ($, on) => {
+  const { steers, submitted } = await sentNow($, on, '2.1.334')
+  expect(steers).toBe(true)
+  expect(submitted[0]).toMatchObject({ text: 'Skip the docs', wait: false })
+})
+
+test('an engine that waits for the turn is not said to steer', async ($, on) => {
+  const { steers } = await sentNow($, on, '2.1.331')
+  expect(steers).toBe(false)
+})

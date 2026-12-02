@@ -6,6 +6,10 @@ import type { Override } from '../types'
 // (HTTP over a Unix socket; the protocol is in the daemon's desktop.rs).
 // Every call fails quietly when the daemon is not running: the session then
 // behaves exactly as without this mod.
+//
+// An engine refuses a module that hooks an event it doesn't have, so the module hooks only events
+// that Claude Code 2.1.331 has too; what later engines added it calls, and an older engine's
+// refusal leaves things as before. It type-checks against the types of either.
 
 /** How long the daemon may hold a poll before answering that nothing happened. */
 const POLL_WAIT_MS = 25_000
@@ -25,11 +29,23 @@ const REQUEST_TIMEOUT_MS = 5000
 const PERMISSION_TIMEOUT_MS = 61 * 60_000
 /** What the daemon is told it may wait, short of the mod giving up. */
 const PERMISSION_WAIT_MS = PERMISSION_TIMEOUT_MS - 60_000
+/**
+ * How long one request for a permission waits for the phone before the daemon answers that it
+ * still waits and the mod asks again: Claude Code ends a mod's request after half a minute.
+ */
+const PERMISSION_HOLD_MS = 20_000
 /** A report must never hold the session up. */
 const REPORT_BUDGET_MS = 300
+/** How often the mod looks at what the session waits on while a turn runs. */
+const STATE_EVERY_MS = 1500
+/** After the session ends, when the mod looks for the conversation /clear or a resume put in. */
+const FOLLOW_MS = 1000
+/** The first engine that puts a prompt into the turn under way (`wait: false`). */
+const STEERS_FROM = [2, 1, 333]
 
 type Command =
-  | { kind: 'message'; id: string; text: string }
+  /** `now`: into the turn under way, rather than after it. */
+  | { kind: 'message'; id: string; text: string; now?: boolean }
   | { kind: 'interrupt'; id: string }
   | { kind: 'compact'; id: string }
   | { kind: 'mode'; id: string; mode: string }
@@ -48,6 +64,8 @@ type PermissionAnswer = {
   updated_input?: Allow['updatedInput'] | null
   /** The mode a plan goes on in: `setMode` after ExitPlanMode. */
   updated_permissions?: Allow['updatedPermissions'] | null
+  /** No answer yet: the daemon keeps the request under this id, to be asked for again. */
+  pending?: string
 }
 
 /** The socket, once this session takes part; undefined keeps the mod out of the way. */
@@ -69,15 +87,26 @@ let failures = 0
 let reportedCommands: string | undefined
 /** The mode, model and effort as the daemon last heard them, to tell it only of a change. */
 let reportedSettings: string | undefined
+/** The engine puts a phone's message into the turn under way. */
+let steers = false
+/** What the session waits on at the Mac (a dialog, a permission), as the engine said last. */
+let waitingFor: string | undefined
+/** The mod looks at what the session waits on, while a turn runs. */
+let watchingState = false
+/** Polls of an earlier generation stop: a session swapped in starts polling anew. */
+let pollGeneration = 0
+/** Claude's questions also put to the phones, by call: their card on the Mac says so. */
+const besidePhones = new Set<string>()
 
 /**
  * What a phone put over the Mac's model and effort for this session's requests. The desktop app
  * lets no session change its own model or effort (`set_session_model` refuses "self"), so the mod
  * changes them in each request instead, and says so over the prompt there: the app's menu goes on
- * showing its own. In the session's state, so a reload of the mod keeps it; a new process (Claude
- * started again) starts without.
+ * showing its own. In the session's state, kept with the conversation, so a reload of the mod and
+ * a resumed session keep it; an engine older than that loses it with the process.
  */
-const overridden = atom({ plugin: 'aeon', key: 'override' } as const, null)
+const OVERRIDE = { plugin: 'aeon', key: 'override' } as const
+const overridden = atom(OVERRIDE, null)
 
 /** The desktop app's own tools, which every session of it has: its menus, as calls. */
 const DESKTOP_TOOLS = 'ccd_session_mgmt'
@@ -125,7 +154,7 @@ async function report($: EngineInterface, kind: string): Promise<void> {
  * passed, and the next poll follows at once: commands arrive the moment they are sent, and an
  * idle session asks a couple of times a minute. While the daemon is away, polls back off.
  */
-async function poll($: EngineInterface): Promise<void> {
+async function poll($: EngineInterface, generation = pollGeneration): Promise<void> {
   let wait = 0
   try {
     const id = await $.session.id()
@@ -139,7 +168,8 @@ async function poll($: EngineInterface): Promise<void> {
       $,
       '/v1/poll',
       // `compacts`: this mod takes `compact` (`$.session.compact()`); the first ones took it for a
-      // stop. `pins`: it takes `pin`, which only the desktop app's tools can do.
+      // stop. `pins`: it takes `pin`, which only the desktop app's tools can do. `steers`: it puts
+      // a message marked `now` into the turn under way.
       {
         session: sessionId,
         cwd,
@@ -149,9 +179,15 @@ async function poll($: EngineInterface): Promise<void> {
         wait_ms: POLL_WAIT_MS,
         compacts: true,
         pins: surface === 'desktop',
+        steers,
+        waiting_for: waitingFor,
       },
       POLL_WAIT_MS + POLL_GRACE_MS,
     )
+    if (generation !== pollGeneration) {
+      // The session was swapped meanwhile, and its own polls ask for it now.
+      return
+    }
     failures = 0
     isWatched = answer.watched === true
     // While a phone has it open, what the Mac's menus changed reaches it within a poll; a daemon
@@ -164,7 +200,7 @@ async function poll($: EngineInterface): Promise<void> {
       if (command.kind === 'message') {
         $.ui.toast(say('message'))
         // Not awaited: it resolves only once the turn starts, and polling must go on.
-        void submit($, command.text)
+        void submit($, command.text, command.now === true)
       } else if (command.kind === 'compact') {
         // Not awaited either: a compaction takes a minute.
         void compact($)
@@ -189,16 +225,22 @@ async function poll($: EngineInterface): Promise<void> {
     failures += 1
     wait = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** Math.min(failures - 1, 5))
   }
+  if (generation !== pollGeneration) {
+    return
+  }
   $.clock.after(Math.max(1, wait), () => {
-    void poll($)
+    if (generation === pollGeneration) {
+      void poll($, generation)
+    }
   })
 }
 
 /**
  * Submits a phone's message as if typed here: `/name args` runs that slash command, as the prompt
- * box would, when the session has one of that name; anything else is a prompt.
+ * box would, when the session has one of that name; anything else is a prompt, which with `now`
+ * enters the turn under way, after the tool calls running.
  */
-async function submit($: EngineInterface, text: string): Promise<void> {
+async function submit($: EngineInterface, text: string, now = false): Promise<void> {
   const slash = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (slash !== null) {
     const [, name = '', args = ''] = slash
@@ -216,6 +258,13 @@ async function submit($: EngineInterface, text: string): Promise<void> {
         const why = e instanceof Error ? e.message : String(e)
         $.ui.toast(say('command_failed', { name, why }))
       })
+      return
+    }
+  }
+  if (now) {
+    // Refused, it goes after the turn, as without `now`.
+    const intoTurn = { text, asUser: true as const, wait: false }
+    if (await $.prompt.submit(intoTurn).then(() => true, () => false)) {
       return
     }
   }
@@ -272,8 +321,11 @@ async function reportContext($: EngineInterface): Promise<void> {
   }
   try {
     const { context } = await $.session.usage({ breakdown: 'summary' })
-    const parts = context.breakdown === undefined ? undefined : contextParts(context.breakdown.categories)
-    await call($, '/v1/context', { session: sessionId, tokens: context.tokens, window: context.window, parts })
+    const breakdown = context.breakdown
+    const parts = breakdown === undefined ? undefined : contextParts(breakdown.categories)
+    // Where Claude compacts by itself; an engine that doesn't say leaves it out.
+    const compactAt = breakdown?.isAutoCompactEnabled === true ? breakdown.autoCompactThreshold : undefined
+    await call($, '/v1/context', { session: sessionId, tokens: context.tokens, window: context.window, parts, compact_at: compactAt })
   } catch {
     // The panel goes on with what the transcript says.
   }
@@ -310,8 +362,9 @@ type Settings = {
 
 /**
  * The session's mode, model and effort as its menus show them, and what a phone put over them.
- * The desktop app tells them (`get_session` of "self"); a terminal has no such tools, and only
- * the model is known there.
+ * The desktop app tells them (`get_session` of "self"); a terminal has no such tools, and there
+ * the engine tells the model and, from 2.1.333, the mode. The engine's mode is the one the
+ * session works in, which the desktop's menu follows.
  */
 async function readSettings($: EngineInterface): Promise<Settings> {
   const settings: Settings = { sets_mode: false }
@@ -332,6 +385,10 @@ async function readSettings($: EngineInterface): Promise<Settings> {
     }
   }
   settings.model ??= await $.session.model().catch(() => undefined)
+  const mode: unknown = await $.state.get({ plugin: 'engine', key: 'mode' } as never).catch(() => undefined)
+  if (typeof mode === 'string' && mode !== '') {
+    settings.mode = mode
+  }
   const override = await read($, overridden)
   if (override !== null) {
     settings.override_model = override.model
@@ -359,6 +416,60 @@ async function reportSettings($: EngineInterface): Promise<void> {
   } catch {
     // Told on the next poll.
   }
+}
+
+/**
+ * Moves the mod to the conversation /clear or a resume put in this process, if they did: the
+ * daemon hears of it now, rather than after the poll under way. Both end the session
+ * (`session.end`) and go on in the same process; `session.load`, which tells the new id, would
+ * keep the module from loading on Claude Code before 2.1.333.
+ */
+async function follow($: EngineInterface): Promise<void> {
+  const id = await $.session.id().catch(() => sessionId)
+  if (socket === undefined || id === sessionId) {
+    return
+  }
+  sessionId = id
+  reportedSettings = undefined
+  pollGeneration += 1
+  void poll($, pollGeneration)
+  void reportContext($)
+  $.clock.after(1000, () => {
+    void reportSettings($)
+  })
+}
+
+/**
+ * Tells the phones what the session waits on at the Mac (a permission, a dialog), looking while a
+ * turn runs. The engine says it from 2.1.333 (`state` of `$.session.info()`), and nothing before;
+ * its `session.state` event would keep the module from loading on an older one.
+ */
+async function watchState($: EngineInterface): Promise<void> {
+  const info = (await $.session.info().catch(() => undefined)) as { state?: { status?: string; waitingFor?: string } } | undefined
+  const now = info?.state?.status === 'waiting' ? info.state.waitingFor : undefined
+  if (now !== waitingFor && sessionId !== '') {
+    waitingFor = now
+    void call($, '/v1/event', { session: sessionId, kind: 'state', waiting_for: now ?? null }).catch(() => undefined)
+  }
+  if (busy) {
+    $.clock.after(STATE_EVERY_MS, () => {
+      void watchState($)
+    })
+  } else {
+    watchingState = false
+  }
+}
+
+/** The engine is that version or later, by its `major.minor.patch`. */
+function engineFrom(version: string, from: readonly number[]): boolean {
+  const parts = version.split(/[.-]/).slice(0, from.length).map(Number)
+  for (const [i, least] of from.entries()) {
+    const part = parts[i] ?? 0
+    if (part !== least) {
+      return part > least
+    }
+  }
+  return true
 }
 
 /**
@@ -430,7 +541,8 @@ async function setMode($: EngineInterface, mode: string): Promise<void> {
 /** Puts a phone's model and effort over the Mac's, or takes them off (neither given). */
 async function setOverride($: EngineInterface, override: Override): Promise<void> {
   const value = override.model === undefined && override.effort === undefined ? null : override
-  await update($, overridden, () => value)
+  // An engine that keeps nothing with the conversation keeps it for the process.
+  await $.state.set(OVERRIDE, value, { lasts: 'transcript' } as never).catch(() => update($, overridden, () => value))
   const picked = value === null ? '' : (value.title ?? value.model ?? value.effort)
   $.ui.toast(value === null
     ? say('model_back')
@@ -503,6 +615,7 @@ async function activate($: EngineInterface): Promise<void> {
   surface = surfaces[0] ?? null
   cwd = await $.session.cwd()
   sessionId = await $.session.id()
+  steers = engineFrom((await $.session.version().catch(() => undefined))?.version ?? '', STEERS_FROM)
   void poll($)
   void $.session
     .usage()
@@ -542,9 +655,21 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The process ends with it, or goes on in the conversation /clear or a resume put in.
   on('session.end', async ($, e, next) => {
     await report($, 'end')
-    return next(e)
+    const ended = await next(e)
+    $.clock.after(FOLLOW_MS, () => {
+      void follow($)
+    })
+    return ended
+  })
+
+  // The mode changed, in the menu here, by Shift+Tab or by an answer: a phone sees it at once.
+  on('state.set', { plugin: 'engine', key: 'mode' } as never, async ($, e, next) => {
+    const set = await next(e)
+    void reportSettings($)
+    return set
   })
 
   // A compaction of the conversation (`/compact`, the threshold, a phone's button) takes a minute
@@ -571,6 +696,10 @@ export const register: Register = on => {
       turnId = e.turnId
       // Not awaited: the turn goes on whatever the daemon is doing.
       void report($, 'turn_start')
+      if (!watchingState && socket !== undefined) {
+        watchingState = true
+        void watchState($)
+      }
     }
     return started
   })
@@ -612,6 +741,21 @@ export const register: Register = on => {
         <Button key="aeon-override-off" dimColor onPress={() => setOverride($, {})}>
           {say('as_in_menu')}
         </Button>
+      </Box>
+    )
+  })
+
+  // Over the Mac's card for Claude's questions, when the phones were asked them too.
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const id = (e.props as { tool_use_id?: string }).tool_use_id
+    if (id === undefined || !besidePhones.has(id) || failures > 0) {
+      return next(e)
+    }
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>{say('answer_on_phone')}</Text>
+        {await next(e)}
       </Box>
     )
   })
@@ -724,13 +868,31 @@ async function askPhone(
   if (toast !== undefined) {
     $.ui.toast(toast)
   }
+  // The session asking, should another be swapped in meanwhile.
+  const session = sessionId
   try {
-    return await call<PermissionAnswer>(
-      $,
-      '/v1/permission',
-      { session: sessionId, tool_name: tool, input, tool_use_id: toolUseId, wait_ms: PERMISSION_WAIT_MS, beside },
-      PERMISSION_TIMEOUT_MS,
-    )
+    const until = (await $.clock.now()) + PERMISSION_TIMEOUT_MS
+    // A daemon that doesn't know `hold_ms` holds the first request until it has an answer.
+    let body: Record<string, unknown> = {
+      session,
+      tool_name: tool,
+      input,
+      tool_use_id: toolUseId,
+      wait_ms: PERMISSION_WAIT_MS,
+      beside,
+      hold_ms: PERMISSION_HOLD_MS,
+    }
+    for (;;) {
+      const left = until - (await $.clock.now())
+      if (left <= 0) {
+        return undefined
+      }
+      const answer = await call<PermissionAnswer>($, '/v1/permission', body, left)
+      if (answer.pending === undefined) {
+        return answer
+      }
+      body = { session, resume: answer.pending, hold_ms: PERMISSION_HOLD_MS }
+    }
   } catch {
     return undefined
   }
@@ -768,6 +930,7 @@ async function askBeside<R>(
     return atMac()
   }
   type First = { result: R | QuestionsAnswered; byPhone: boolean }
+  besidePhones.add(toolUseId)
   const mac: Promise<First> = atMac().then((result) => ({ result, byPhone: false }))
   const phone: Promise<First> = askPhone($, 'AskUserQuestion', { questions }, toolUseId, undefined, true).then(
     (answer) => {
@@ -782,6 +945,7 @@ async function askBeside<R>(
     byPhone = first.byPhone
     return first.result
   } finally {
+    besidePhones.delete(toolUseId)
     if (!byPhone) {
       void call($, '/v1/event', { session: sessionId, kind: 'settled', id: toolUseId }).catch(() => undefined)
     }
@@ -1065,6 +1229,26 @@ const WORDS = {
     uk: 'Почати за планом можна тут, на Mac',
     'zh-Hans': '你可以在这里（Mac上）开始执行计划',
     'zh-Hant': '你可以在這裡（Mac上）開始執行計畫',
+  },
+  answer_on_phone: {
+    en: '📱 You can also answer on the phone',
+    ar: '📱 يمكنك الإجابة على الهاتف أيضًا',
+    de: '📱 Du kannst auch auf dem Telefon antworten',
+    es: '📱 También puedes responder en el teléfono',
+    fr: '📱 Vous pouvez aussi répondre sur le téléphone',
+    hi: '📱 आप फ़ोन पर भी जवाब दे सकते हैं',
+    id: '📱 Anda juga dapat menjawab di ponsel',
+    it: '📱 Puoi rispondere anche sul telefono',
+    ja: '📱 iPhoneでも回答できます',
+    ko: '📱 iPhone에서도 답변할 수 있습니다',
+    nl: '📱 Je kunt ook op de telefoon antwoorden',
+    pl: '📱 Możesz też odpowiedzieć na telefonie',
+    'pt-BR': '📱 Você também pode responder no celular',
+    ru: '📱 Ответить можно и на телефоне',
+    tr: '📱 Telefonda da yanıtlayabilirsiniz',
+    uk: '📱 Відповісти можна й на телефоні',
+    'zh-Hans': '📱 也可以在手机上回答',
+    'zh-Hant': '📱 也可以在手機上回答',
   },
   permission_waits: {
     en: '📱 A permission waits for an answer on the phone',

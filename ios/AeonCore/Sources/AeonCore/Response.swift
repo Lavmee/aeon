@@ -69,7 +69,9 @@ public enum Response: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
         case tokens, window, parts, error, system, tools, data, route
-        case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages
+        case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages, steers
+        case waitingFor = "waiting_for"
+        case compactAt = "compact_at"
         case mediaType = "media_type"
         case requestId = "request_id"
         case daemonVersion = "daemon_version"
@@ -139,13 +141,16 @@ public enum Response: Decodable, Sendable {
                 ? DesktopPresence(surface: try c.decodeIfPresent(String.self, forKey: .surface), busy: try c.decode(Bool.self, forKey: .busy),
                                   compacts: try c.decodeIfPresent(Bool.self, forKey: .compacts) ?? false,
                                   settings: try c.decodeIfPresent(DesktopSettings.self, forKey: .settings),
-                                  compactingSinceMs: try c.decodeIfPresent(UInt64.self, forKey: .compactingSince))
+                                  compactingSinceMs: try c.decodeIfPresent(UInt64.self, forKey: .compactingSince),
+                                  steers: try c.decodeIfPresent(Bool.self, forKey: .steers) ?? false,
+                                  waitingFor: try c.decodeIfPresent(String.self, forKey: .waitingFor))
                 : nil)
         case "context":
             self = .context(ContextUsage(
                 tokens: try c.decodeIfPresent(Int.self, forKey: .tokens),
                 window: try c.decode(Int.self, forKey: .window),
-                parts: try c.decodeIfPresent(ContextParts.self, forKey: .parts)
+                parts: try c.decodeIfPresent(ContextParts.self, forKey: .parts),
+                compactAt: try c.decodeIfPresent(Int.self, forKey: .compactAt)
             ))
         case "context_base":
             self = .contextBase(ContextBase(

@@ -106,7 +106,10 @@ def in_background(text):
     out({"type": "result", "subtype": "success", "session_id": session, "result": answer})
 
     def finish():
-        time.sleep(seconds)
+        # Claude Code says that it is there while it waits on the work.
+        time.sleep(seconds / 2)
+        out({"type": "keep_alive"})
+        time.sleep(seconds / 2)
         out({"type": "system", "subtype": "task_notification", "task_id": task_id, "tool_use_id": tool_id,
              "status": "completed", "summary": "Background command completed", "output_file": "", "session_id": session})
         said = "The background check finished."

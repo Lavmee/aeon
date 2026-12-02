@@ -79,14 +79,14 @@ struct SessionComposer: View {
 
     private var isBusy: Bool {
         guard let kind = model.status(now: .now)?.kind else { return false }
-        return kind == .working || kind == .macWorking || kind == .macBusy || kind == .starting
+        return kind == .working || kind == .macWorking || kind == .macWaiting || kind == .macBusy || kind == .starting
     }
 
     /// Stop while Claude works and nothing is written or picked; otherwise send, once there is
     /// something to and the files are on the Mac.
     private var action: ComposerAction {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking {
+        if !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking || kind == .macWaiting {
             return .stop
         }
         let hasContent = hasText || !attachments.paths.isEmpty

@@ -314,6 +314,9 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
     cmd.current_dir(&spec.cwd)
         // The aeon mod stays out of runs this daemon drives itself.
         .env("AEON_DAEMON_RUN", "1")
+        // Once its stdin closes, Claude finishes the work it left in the background, takes its
+        // turn on it and exits, rather than ending that work once the wait passes a ceiling.
+        .env("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -428,6 +431,9 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
                     }
                     // Of the partial events, Claude's thinking alone: the rest is in the messages.
                     Some("stream_event") => thought(&msg).map(|event| Response::Claude { event }),
+                    // Claude saying that it is there while it waits on work in the background:
+                    // nothing for a phone.
+                    Some("keep_alive") => None,
                     Some("control_cancel_request") => {
                         if let Some(id) = msg.get("request_id").and_then(Value::as_str) {
                             bridge.pending.retain(|ask| ask.id != id);
@@ -938,6 +944,9 @@ mod tests {
             match tokio::time::timeout(Duration::from_secs(10), stream.frames.recv()).await.unwrap().unwrap() {
                 Response::Claude { event } if event["type"] == "assistant" => said.push_str(&event.to_string()),
                 Response::Claude { event } if event["type"] == "result" => return said,
+                Response::Claude { event } if event["type"] == "keep_alive" => {
+                    panic!("a keep-alive reached the client")
+                }
                 _ => {}
             }
         }

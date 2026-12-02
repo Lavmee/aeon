@@ -16,14 +16,22 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     /// Claude Code is compacting the conversation there since this moment, in ms since the epoch;
     /// none between compactions, and from a mod or daemon of before.
     public let compactingSinceMs: UInt64?
+    /// Its mod puts a waiting message into the turn under way (`RemoteHost.sendMessageNow`): false
+    /// from a mod, Claude Code or daemon older than that.
+    public let steers: Bool
+    /// What it waits on at the Mac, in Claude Code's words (`permission prompt`, `dialog open`, …);
+    /// none while it waits on nothing there, or nothing tells.
+    public let waitingFor: String?
 
     public init(surface: String?, busy: Bool, compacts: Bool = false, settings: DesktopSettings? = nil,
-                compactingSinceMs: UInt64? = nil) {
+                compactingSinceMs: UInt64? = nil, steers: Bool = false, waitingFor: String? = nil) {
         self.surface = surface
         self.busy = busy
         self.compacts = compacts
         self.settings = settings
         self.compactingSinceMs = compactingSinceMs
+        self.steers = steers
+        self.waitingFor = waitingFor
     }
 
     /// When the compaction under way began.
@@ -32,8 +40,9 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case surface, busy, compacts, settings
+        case surface, busy, compacts, settings, steers
         case compactingSinceMs = "compacting_since"
+        case waitingFor = "waiting_for"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -43,6 +52,8 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         compacts = try c.decodeIfPresent(Bool.self, forKey: .compacts) ?? false
         settings = try c.decodeIfPresent(DesktopSettings.self, forKey: .settings)
         compactingSinceMs = try c.decodeIfPresent(UInt64.self, forKey: .compactingSinceMs)
+        steers = try c.decodeIfPresent(Bool.self, forKey: .steers) ?? false
+        waitingFor = try c.decodeIfPresent(String.self, forKey: .waitingFor)
     }
 }
 
@@ -164,11 +175,15 @@ public struct ContextUsage: Sendable, Hashable {
     public let window: Int
     /// What fills it, as `/context` estimates it.
     public let parts: ContextParts?
+    /// Where Claude compacts the conversation by itself, in tokens; none while it doesn't, or
+    /// nothing tells.
+    public let compactAt: Int?
 
-    public init(tokens: Int?, window: Int, parts: ContextParts?) {
+    public init(tokens: Int?, window: Int, parts: ContextParts?, compactAt: Int? = nil) {
         self.tokens = tokens
         self.window = window
         self.parts = parts
+        self.compactAt = compactAt
     }
 }
 

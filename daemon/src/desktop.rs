@@ -7,11 +7,11 @@
 //!
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
-//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?}` | `{commands, watched}` |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compact_start/compact_end/compacted/refused/pinned/settled, id?, error?}` | `{}` |
-//! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?, beside?}` | `{decision, message, updated_input?, updated_permissions?}`, held until answered |
+//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?, steers?, waiting_for?}` | `{commands, watched}` |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compact_start/compact_end/compacted/refused/pinned/settled/state, id?, error?, waiting_for?}` | `{}` |
+//! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?, beside?, hold_ms?}` or `{session, resume, hold_ms?}` | `{decision, message, updated_input?, updated_permissions?}`, or `{pending}` |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
-//! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}}` | `{}`   |
+//! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}, compact_at?}` | `{}` |
 //! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |
 //! | `/v1/settings`   | `{session, mode?, model?, effort?, override_model?, override_effort?, sets_mode?}` | `{known}` |
 //!
@@ -26,6 +26,11 @@
 //! the route is `mac`. Otherwise, and once no phone can answer it, the answer is `ask`, and the
 //! session shows its own dialog.
 //!
+//! A permission is held as long as the mod's request waits for it. Claude Code ends a mod's request
+//! after half a minute, so a mod that says `hold_ms` waits a request at a time: past that, the
+//! answer is `{pending}` with the request's id, the permission stays held, and the mod asks again
+//! with `resume` at once. One that doesn't ask again within `RESUME_WAIT` stopped waiting.
+//!
 //! Claude's questions the mod puts `beside` the session's own dialog, already up: they are held
 //! for any phone that opens the session, whatever the route, for as long as the mod waits, and
 //! call nobody with a push. Whichever answers first, the dialog or a phone, is the answer; once
@@ -38,6 +43,11 @@
 //! The desktop app's sidebar a phone changes through a mod too: `pin` goes to the mod of the
 //! session pinned, when it is open in the app, or else of any other open there, and the mod says
 //! how it went with a `pinned` event of the same `id`.
+//!
+//! A message from a phone waits for the turn to end, unless the phone sends it now
+//! (`Request::SendMessageNow`): then it goes to a mod that `steers` with `now`, and enters the
+//! running turn. While the session waits on the person at the Mac (a permission there, a question,
+//! a dialog), the mod says what in its polls and with a `state` event (`waiting_for`).
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -80,6 +90,9 @@ const LINGER: Duration = Duration::from_secs(30);
 const MAX_BODY: usize = 8 * 1024 * 1024;
 /// How long a phone's pin waits for a mod to say how it went: the app answers in a moment.
 const PIN_WAIT: Duration = Duration::from_secs(15);
+/// How soon a mod that was told a permission is still `pending` asks again; one that doesn't has
+/// stopped waiting for it (Stop, the session closed, the mod reloaded).
+const RESUME_WAIT: Duration = Duration::from_secs(10);
 
 pub struct Desktop {
     state: Mutex<State>,
@@ -94,6 +107,8 @@ struct State {
     sessions: HashMap<String, Presence>,
     queues: HashMap<String, VecDeque<Command>>,
     pending: HashMap<String, Pending>,
+    /// Permissions whose mod was told `pending` and is about to ask again, by request id.
+    parked: HashMap<String, Parked>,
     /// Phones with the session open, by session.
     watchers: HashMap<String, usize>,
     /// When the last phone with the session open lost it, for those that may come back.
@@ -142,23 +157,25 @@ impl State {
         self.sessions.get(session).is_some_and(|p| p.busy)
     }
 
-    /// Something the mod may have now: anything but a message while Claude works. A message the
-    /// mod submits runs only once the turn ends anyway (a mod's prompt waits for an idle
-    /// session); waiting here instead, it can still be taken back or changed from the phone.
+    /// Something the mod may have now: anything but a message that waits for the turn while
+    /// Claude works. A message the mod submits runs only once the turn ends anyway (a mod's prompt
+    /// waits for an idle session); waiting here instead, it can still be taken back or changed from
+    /// the phone.
     fn has_deliverable(&self, session: &str) -> bool {
         let busy = self.is_busy(session);
-        self.queues.get(session).is_some_and(|q| q.iter().any(|c| !busy || !matches!(c, Command::Message { .. })))
+        self.queues.get(session).is_some_and(|q| q.iter().any(|c| !busy || !c.waits_for_turn()))
     }
 
-    /// What the mod gets now: everything but messages while Claude works, and of the messages
-    /// the first alone, a turn of its own; the next waits for that turn to end.
+    /// What the mod gets now: everything but messages that wait for the turn while Claude works,
+    /// and of those the first alone, a turn of its own; the next waits for that turn to end.
+    /// Messages sent now go into the running turn, and take no turn of their own.
     fn take_deliverable(&mut self, session: &str) -> Vec<Command> {
         let busy = self.is_busy(session);
         let Some(queue) = self.queues.get_mut(session) else { return Vec::new() };
         let mut out = Vec::new();
         let mut message_given = busy;
         queue.retain(|command| {
-            let is_message = matches!(command, Command::Message { .. });
+            let is_message = command.waits_for_turn();
             if is_message && message_given {
                 return true;
             }
@@ -198,6 +215,12 @@ struct Presence {
     pins: bool,
     /// When the compaction under way began, in ms since the epoch.
     compacting_since: Option<u64>,
+    /// Its mod puts a message sent now into the running turn: a mod of before would hold it for
+    /// the turn's end.
+    steers: bool,
+    /// What the session waits on at the Mac, in Claude Code's words (`permission prompt`, `input
+    /// needed`, `dialog open`, …); none while it doesn't, and from a mod of before.
+    waiting_for: Option<String>,
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
@@ -207,6 +230,9 @@ enum Command {
     Message {
         id: String,
         text: String,
+        /// Into the running turn, rather than a turn of its own once this one ends.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        now: bool,
     },
     Interrupt {
         id: String,
@@ -233,6 +259,13 @@ enum Command {
     },
 }
 
+impl Command {
+    /// A message that goes once the turn under way ends, a turn of its own.
+    fn waits_for_turn(&self) -> bool {
+        matches!(self, Self::Message { now: false, .. })
+    }
+}
+
 struct Pending {
     session: String,
     ask: PermissionAsk,
@@ -240,6 +273,15 @@ struct Pending {
     /// the turn, or the dialog's answer, takes it back.
     beside: bool,
     reply: oneshot::Sender<Answer>,
+}
+
+/// A held permission between two requests of its mod: the answer it waits on, how long it may
+/// still wait, and until when the mod's next request is due.
+struct Parked {
+    session: String,
+    answer: oneshot::Receiver<Answer>,
+    deadline: tokio::time::Instant,
+    due: Instant,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +322,9 @@ pub struct ContextUsage {
     pub window: u64,
     #[serde(default)]
     pub parts: Option<ContextParts>,
+    /// Where Claude Code compacts the conversation by itself; none while it doesn't.
+    #[serde(default)]
+    pub compact_at: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -418,7 +463,7 @@ impl Desktop {
                 if text.trim().is_empty() {
                     bail!("empty message");
                 }
-                Command::Message { id: phone_id.unwrap_or(id), text }
+                Command::Message { id: phone_id.unwrap_or(id), text, now: false }
             }
             DesktopAction::Interrupt => Command::Interrupt { id },
             DesktopAction::Compact => Command::Compact { id },
@@ -447,7 +492,7 @@ impl Desktop {
         let mut state = self.state.lock().unwrap();
         let Some(queue) = state.queues.get_mut(session) else { return false };
         for command in queue.iter_mut() {
-            if let Command::Message { id, text } = command
+            if let Command::Message { id, text, .. } = command
                 && id == message
             {
                 *text = words.to_string();
@@ -455,6 +500,29 @@ impl Desktop {
             }
         }
         false
+    }
+
+    /// Sends a phone's message that waits for the turn into the turn under way: false when there
+    /// is none such, as the mod has it already. Only a mod that `steers` takes it so.
+    pub fn send_now(&self, session: &str, message: &str) -> Result<bool> {
+        let mut state = self.state.lock().unwrap();
+        let steers = state.sessions.get(session).is_some_and(|p| p.steers);
+        let Some(command) = state
+            .queues
+            .get_mut(session)
+            .and_then(|q| q.iter_mut().find(|c| matches!(c, Command::Message { id, .. } if id == message)))
+        else {
+            return Ok(false);
+        };
+        if !steers {
+            bail!("This session takes messages only between turns");
+        }
+        if let Command::Message { now, .. } = command {
+            *now = true;
+        }
+        drop(state);
+        self.wake.notify_waiters();
+        Ok(true)
     }
 
     /// Pins a session in the desktop app's sidebar, or unpins it, through a mod: the session's own,
@@ -592,9 +660,26 @@ impl Desktop {
         WatchGuard { desktop: self.clone(), session: session.to_string(), on_purpose: false }
     }
 
-    /// Drops sessions whose mod stopped polling, and gives up on phones that left a session and
-    /// didn't come back.
+    /// Drops sessions whose mod stopped polling, permissions whose mod stopped asking for them, and
+    /// gives up on phones that left a session and didn't come back.
     pub fn sweep(&self) {
+        let forgotten: Vec<(String, String)> = {
+            let mut state = self.state.lock().unwrap();
+            let now = Instant::now();
+            let ids: Vec<String> = state.parked.iter().filter(|(_, p)| now > p.due).map(|(id, _)| id.clone()).collect();
+            // One answered meanwhile (the turn ended, a phone decided) is told already.
+            ids.into_iter()
+                .filter_map(|id| {
+                    let parked = state.parked.remove(&id)?;
+                    state.pending.remove(&id)?;
+                    Some((parked.session, id))
+                })
+                .collect()
+        };
+        for (session, request_id) in forgotten {
+            tracing::info!(%session, %request_id, "desktop permission no longer waited for");
+            self.emit(DesktopEvent::Resolved { session, request_id });
+        }
         let lapsed = {
             let mut state = self.state.lock().unwrap();
             let before = state.left.len();
@@ -679,12 +764,16 @@ impl Desktop {
                 compacts,
                 settings,
                 compacting_since,
+                steers: poll.steers,
+                waiting_for: poll.waiting_for.clone(),
             };
             match state.sessions.get_mut(&poll.session) {
                 Some(p) => {
                     let changed = p.public() != presence;
                     p.compacts = compacts;
                     p.pins = poll.pins;
+                    p.steers = poll.steers;
+                    p.waiting_for = poll.waiting_for;
                     p.surface = poll.surface;
                     p.set_busy(poll.busy);
                     p.seen = Instant::now();
@@ -705,6 +794,8 @@ impl Desktop {
                             settings: None,
                             pins: poll.pins,
                             compacting_since: None,
+                            steers: poll.steers,
+                            waiting_for: poll.waiting_for,
                         },
                     );
                     Some(presence)
@@ -816,6 +907,18 @@ impl Desktop {
                     self.settle(&event.session, tool_use_id);
                 }
             }
+            "state" => {
+                let presence = {
+                    let mut state = self.state.lock().unwrap();
+                    let Some(p) = state.sessions.get_mut(&event.session) else { return };
+                    if p.waiting_for == event.waiting_for {
+                        return;
+                    }
+                    p.waiting_for = event.waiting_for;
+                    p.public()
+                };
+                self.emit(DesktopEvent::State { session: event.session, presence: Some(presence) });
+            }
             other => tracing::debug!(kind = other, "unknown desktop event"),
         }
     }
@@ -893,11 +996,44 @@ impl Desktop {
             );
             (ask, wait)
         };
-        let guard =
-            PendingGuard { desktop: self.clone(), session: body.session.clone(), request_id: ask.request_id.clone() };
+        let guard = PendingGuard {
+            desktop: self.clone(),
+            session: body.session.clone(),
+            request_id: ask.request_id.clone(),
+            armed: true,
+        };
         tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), beside = body.beside, "desktop permission held for a phone");
         self.emit(DesktopEvent::Permission { session: body.session, ask, beside: body.beside });
         Some((rx, guard, wait))
+    }
+
+    /// Keeps a held permission between two requests of its mod, which asks again within
+    /// `RESUME_WAIT`.
+    fn park(&self, mut guard: PendingGuard, answer: oneshot::Receiver<Answer>, deadline: tokio::time::Instant) {
+        guard.armed = false;
+        let parked = Parked { session: guard.session.clone(), answer, deadline, due: Instant::now() + RESUME_WAIT };
+        self.state.lock().unwrap().parked.insert(guard.request_id.clone(), parked);
+    }
+
+    /// A parked permission its mod asks for again, with how long it may still wait; none when it
+    /// isn't parked for this session.
+    fn unpark(
+        self: &Arc<Self>,
+        session: &str,
+        request_id: &str,
+    ) -> Option<(oneshot::Receiver<Answer>, PendingGuard, tokio::time::Instant)> {
+        let mut state = self.state.lock().unwrap();
+        if state.parked.get(request_id)?.session != session {
+            return None;
+        }
+        let parked = state.parked.remove(request_id)?;
+        let guard = PendingGuard {
+            desktop: self.clone(),
+            session: parked.session,
+            request_id: request_id.to_string(),
+            armed: true,
+        };
+        Some((parked.answer, guard, parked.deadline))
     }
 }
 
@@ -918,6 +1054,8 @@ impl Presence {
             compacts: self.compacts,
             settings: self.settings.clone(),
             compacting_since: self.compacting_since,
+            steers: self.steers,
+            waiting_for: self.waiting_for.clone(),
         }
     }
 }
@@ -978,15 +1116,20 @@ impl Drop for HeldPoll {
     }
 }
 
-/// Forgets a held permission whose mod stopped waiting (its request dropped).
+/// Forgets a held permission whose mod stopped waiting (its request dropped), unless it is parked
+/// for the mod's next request.
 struct PendingGuard {
     desktop: Arc<Desktop>,
     session: String,
     request_id: String,
+    armed: bool,
 }
 
 impl Drop for PendingGuard {
     fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
         let removed = self.desktop.state.lock().unwrap().pending.remove(&self.request_id).is_some();
         if removed {
             self.desktop
@@ -1015,6 +1158,12 @@ struct PollBody {
     /// The mod pins sessions in the desktop app's sidebar: it is in that app, and knows `pin`.
     #[serde(default)]
     pins: bool,
+    /// The mod puts a message with `now` into the running turn.
+    #[serde(default)]
+    steers: bool,
+    /// What the session waits on at the Mac, as the mod last heard; none while it doesn't.
+    #[serde(default)]
+    waiting_for: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1032,6 +1181,9 @@ struct EventBody {
     /// Why a compaction, a change of the settings or a pin did not happen.
     #[serde(default)]
     error: Option<String>,
+    /// For `state`: what the session waits on at the Mac now; none once it doesn't.
+    #[serde(default)]
+    waiting_for: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1058,6 +1210,8 @@ struct CommandsBody {
 #[derive(Deserialize)]
 struct PermissionBody {
     session: String,
+    /// The tool asked about; none when the mod asks again for one held (`resume`).
+    #[serde(default)]
     tool_name: String,
     #[serde(default)]
     input: Value,
@@ -1068,6 +1222,13 @@ struct PermissionBody {
     /// The session's own dialog is up too, and the person at the Mac may answer there first.
     #[serde(default)]
     beside: bool,
+    /// How long this request may be held, short of the answer: then it is `pending`. Older mods
+    /// don't say, and a request is held until the answer.
+    #[serde(default)]
+    hold_ms: Option<u64>,
+    /// The permission held for an earlier request, by the id `pending` gave.
+    #[serde(default)]
+    resume: Option<String>,
 }
 
 // MARK: HTTP over the Unix socket
@@ -1161,13 +1322,31 @@ async fn handle(
 }
 
 async fn permission(desktop: &Arc<Desktop>, body: PermissionBody) -> Value {
-    let Some((rx, guard, wait)) = desktop.hold_permission(body) else {
+    let hold = body.hold_ms.map(|ms| Duration::from_millis(ms).min(MAX_WAIT));
+    let held = match &body.resume {
+        Some(request_id) => desktop.unpark(&body.session, request_id),
+        None => {
+            if body.tool_name.is_empty() {
+                return json!({ "decision": DesktopDecision::Ask });
+            }
+            desktop
+                .hold_permission(body)
+                .map(|(answer, guard, wait)| (answer, guard, tokio::time::Instant::now() + wait))
+        }
+    };
+    let Some((mut answer, guard, deadline)) = held else {
         return json!({ "decision": DesktopDecision::Ask });
     };
     // Dropped with this future when the mod stops waiting (its connection closed). A phone that
     // doesn't answer in time leaves it to the Mac, whose person may be waiting on the dialog.
-    let answer = match tokio::time::timeout(wait, rx).await {
+    let until = hold.map_or(deadline, |hold| deadline.min(tokio::time::Instant::now() + hold));
+    let answer = match tokio::time::timeout_at(until, &mut answer).await {
         Ok(Ok(answer)) => answer,
+        Err(_) if until < deadline => {
+            let request_id = guard.request_id.clone();
+            desktop.park(guard, answer, deadline);
+            return json!({ "pending": request_id });
+        }
         _ => Answer::ask(),
     };
     drop(guard);
@@ -1209,6 +1388,8 @@ mod tests {
                 wait_ms: None,
                 compacts: false,
                 pins: false,
+                steers: false,
+                waiting_for: None,
             })
             .await
     }
@@ -1268,6 +1449,8 @@ mod tests {
             wait_ms: Some(0),
             compacts: false,
             pins: false,
+            steers: false,
+            waiting_for: None,
         };
         desktop.poll(first).await;
         assert!(!desktop.presence("old").unwrap().compacts);
@@ -1284,6 +1467,8 @@ mod tests {
             wait_ms: Some(0),
             compacts: true,
             pins: false,
+            steers: false,
+            waiting_for: None,
         };
         desktop.poll(today).await;
         assert!(desktop.presence("new").unwrap().compacts);
@@ -1338,6 +1523,7 @@ mod tests {
             kind: "refused".into(),
             id: None,
             error: Some("not allowed".into()),
+            waiting_for: None,
         });
         assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Refused { error, .. } if error == "not allowed"));
     }
@@ -1388,6 +1574,8 @@ mod tests {
                         wait_ms: Some(25_000),
                         compacts: false,
                         pins: false,
+                        steers: false,
+                        waiting_for: None,
                     })
                     .await
             })
@@ -1426,19 +1614,28 @@ mod tests {
                 busy: false,
                 compacts: false,
                 settings: None,
-                compacting_since: None
+                compacting_since: None,
+                steers: false,
+                waiting_for: None,
             })
         );
-        desktop.event(EventBody { session: "s".into(), kind: "turn_start".into(), id: None, error: None });
+        desktop.event(EventBody {
+            session: "s".into(),
+            kind: "turn_start".into(),
+            id: None,
+            error: None,
+            waiting_for: None,
+        });
         assert!(desktop.presence("s").unwrap().busy);
-        desktop.event(EventBody { session: "s".into(), kind: "end".into(), id: None, error: None });
+        desktop.event(EventBody { session: "s".into(), kind: "end".into(), id: None, error: None, waiting_for: None });
         assert!(desktop.presence("s").is_none());
     }
 
     #[tokio::test]
     async fn a_compaction_shows_from_its_start_to_its_end() {
         let desktop = Arc::new(Desktop::default());
-        let event = |kind: &str| EventBody { session: "s".into(), kind: kind.into(), id: None, error: None };
+        let event =
+            |kind: &str| EventBody { session: "s".into(), kind: kind.into(), id: None, error: None, waiting_for: None };
         poll(&desktop, "s", true).await;
         let mut events = desktop.events();
         desktop.event(event("compact_start"));
@@ -1470,6 +1667,8 @@ mod tests {
             tool_use_id: Some(id.into()),
             wait_ms: Some(60 * 60 * 1000),
             beside: true,
+            hold_ms: None,
+            resume: None,
         };
         let ask = |id: &'static str| {
             let desktop = desktop.clone();
@@ -1515,6 +1714,7 @@ mod tests {
             kind: kind.into(),
             id: id.map(str::to_string),
             error: None,
+            waiting_for: None,
         };
         desktop.event(settled("settled", Some("another")));
         assert_eq!(desktop.pending("s").len(), 1);
@@ -1532,6 +1732,153 @@ mod tests {
         assert!(desktop.pending("s").is_empty());
     }
 
+    /// Claude Code ends a mod's request after half a minute: a permission a phone takes longer to
+    /// answer waits a request at a time, and the phone's card stays meanwhile.
+    #[tokio::test]
+    async fn a_permission_waits_for_the_phone_a_request_at_a_time() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let _watch = desktop.watch("s");
+        let mut events = desktop.events();
+        let asked = PermissionBody {
+            session: "s".into(),
+            tool_name: "Bash".into(),
+            input: json!({"command": "ls"}),
+            tool_use_id: None,
+            wait_ms: Some(60 * 60 * 1000),
+            beside: false,
+            hold_ms: Some(20),
+            resume: None,
+        };
+        let again = |id: &str| PermissionBody {
+            session: "s".into(),
+            tool_name: String::new(),
+            input: Value::Null,
+            tool_use_id: None,
+            wait_ms: None,
+            beside: false,
+            hold_ms: Some(20),
+            resume: Some(id.into()),
+        };
+
+        let first = permission(&desktop, asked).await;
+        let request_id = first["pending"].as_str().expect("still waiting for the phone").to_string();
+        assert_eq!(desktop.pending("s").len(), 1, "the phone's card stays between requests");
+        assert!(matches!(&*events.recv().await.unwrap(), DesktopEvent::Permission { .. }));
+        assert_eq!(permission(&desktop, again(&request_id)).await["pending"], request_id.as_str());
+        // Not another session's to ask for.
+        let mut elsewhere = again(&request_id);
+        elsewhere.session = "other".into();
+        assert_eq!(permission(&desktop, elsewhere).await["decision"], "ask");
+
+        // The phone answers between two requests: the next one has it at once.
+        desktop
+            .act(
+                "s",
+                DesktopAction::Decide {
+                    request_id: request_id.clone(),
+                    decision: DesktopDecision::Allow,
+                    message: None,
+                    updated_input: None,
+                    updated_permissions: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(permission(&desktop, again(&request_id)).await["decision"], "allow");
+        assert!(desktop.state.lock().unwrap().parked.is_empty());
+    }
+
+    /// A mod that stops asking for a permission (Stop at the Mac, the mod reloaded) leaves no card
+    /// on the phones.
+    #[tokio::test]
+    async fn a_permission_nobody_asks_for_again_goes() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let _watch = desktop.watch("s");
+        let asked = PermissionBody {
+            session: "s".into(),
+            tool_name: "Bash".into(),
+            input: json!({"command": "ls"}),
+            tool_use_id: None,
+            wait_ms: None,
+            beside: false,
+            hold_ms: Some(20),
+            resume: None,
+        };
+        let request_id = permission(&desktop, asked).await["pending"].as_str().unwrap().to_string();
+        let mut events = desktop.events();
+        desktop.sweep();
+        assert_eq!(desktop.pending("s").len(), 1, "its mod may still ask again");
+        desktop.state.lock().unwrap().parked.get_mut(&request_id).unwrap().due = Instant::now();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        desktop.sweep();
+        assert!(desktop.pending("s").is_empty());
+        assert!(
+            matches!(&*events.recv().await.unwrap(), DesktopEvent::Resolved { request_id: gone, .. } if *gone == request_id)
+        );
+    }
+
+    /// A phone sends a waiting message into the turn under way: the mod gets it at once, marked
+    /// `now`, while the next one goes on waiting for the turn.
+    #[tokio::test]
+    async fn a_message_sent_now_goes_into_the_turn() {
+        let desktop = Arc::new(Desktop::default());
+        let steering = |busy: bool, steers: bool| PollBody {
+            session: "s".into(),
+            cwd: None,
+            surface: Some("desktop".into()),
+            busy,
+            watched: None,
+            wait_ms: None,
+            compacts: true,
+            pins: false,
+            steers,
+            waiting_for: None,
+        };
+        desktop.poll(steering(true, false)).await;
+        desktop.act("s", DesktopAction::Message { text: "first".into(), id: Some("m1".into()) }).unwrap();
+        desktop.act("s", DesktopAction::Message { text: "second".into(), id: Some("m2".into()) }).unwrap();
+        assert!(desktop.send_now("s", "m1").is_err(), "a mod of before would hold it for the turn");
+        assert_eq!(desktop.poll(steering(true, true)).await["commands"].as_array().unwrap().len(), 0);
+
+        assert!(desktop.send_now("s", "m1").unwrap());
+        let commands = desktop.poll(steering(true, true)).await["commands"].clone();
+        assert_eq!(commands.as_array().unwrap().len(), 1);
+        assert_eq!(commands[0]["id"], "m1");
+        assert_eq!(commands[0]["now"], true);
+        assert!(!desktop.send_now("s", "m1").unwrap(), "the mod has it");
+        assert!(!desktop.withdraw("s", "m1"));
+
+        // The other one waits for the turn to end, as before, and goes without `now`.
+        let commands = desktop.poll(steering(false, true)).await["commands"].clone();
+        assert_eq!(commands[0]["id"], "m2");
+        assert!(commands[0].get("now").is_none());
+    }
+
+    /// What the session waits on at the Mac reaches the phones following it, and goes once it
+    /// waits no more.
+    #[tokio::test]
+    async fn waiting_at_the_mac_is_told() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", true).await;
+        let mut events = desktop.events();
+        let state = |waiting_for: Option<&str>| EventBody {
+            session: "s".into(),
+            kind: "state".into(),
+            id: None,
+            error: None,
+            waiting_for: waiting_for.map(str::to_string),
+        };
+        desktop.event(state(Some("permission prompt")));
+        assert_eq!(desktop.presence("s").unwrap().waiting_for.as_deref(), Some("permission prompt"));
+        let DesktopEvent::State { presence: Some(presence), .. } = &*events.recv().await.unwrap() else {
+            panic!("not told")
+        };
+        assert_eq!(presence.waiting_for.as_deref(), Some("permission prompt"));
+        desktop.event(state(None));
+        assert!(desktop.presence("s").unwrap().waiting_for.is_none());
+    }
+
     #[tokio::test]
     async fn permission_goes_to_the_mac_unless_a_phone_watches() {
         let desktop = Arc::new(Desktop::default());
@@ -1543,6 +1890,8 @@ mod tests {
             tool_use_id: None,
             wait_ms: None,
             beside: false,
+            hold_ms: None,
+            resume: None,
         };
         assert_eq!(permission(&desktop, body()).await["decision"], "ask");
 
@@ -1633,6 +1982,8 @@ mod tests {
                     tool_use_id: None,
                     wait_ms: None,
                     beside: false,
+                    hold_ms: None,
+                    resume: None,
                 };
                 permission(&desktop, body).await
             }
@@ -1667,6 +2018,8 @@ mod tests {
             tool_use_id: None,
             wait_ms: None,
             beside: false,
+            hold_ms: None,
+            resume: None,
         };
         let watch = desktop.watch("s");
         // The Mac's: not even a phone with the session open is asked.
@@ -1707,6 +2060,8 @@ mod tests {
                     tool_use_id: None,
                     wait_ms: None,
                     beside: false,
+                    hold_ms: None,
+                    resume: None,
                 };
                 permission(&desktop, body).await
             }
@@ -1749,6 +2104,8 @@ mod tests {
             tool_use_id: None,
             wait_ms: Some(65 * 60 * 1000),
             beside: false,
+            hold_ms: None,
+            resume: None,
         };
 
         // The mod hears it at once: a poll that last heard "not watched" comes back.
@@ -1765,6 +2122,8 @@ mod tests {
                         wait_ms: Some(20_000),
                         compacts: false,
                         pins: false,
+                        steers: false,
+                        waiting_for: None,
                     })
                     .await
             }
@@ -1805,6 +2164,8 @@ mod tests {
                 wait_ms: None,
                 compacts: true,
                 pins,
+                steers: false,
+                waiting_for: None,
             })
             .await
     }
@@ -1815,6 +2176,7 @@ mod tests {
             kind: "pinned".into(),
             id: id.as_str().map(str::to_string),
             error: error.map(str::to_string),
+            waiting_for: None,
         });
     }
 

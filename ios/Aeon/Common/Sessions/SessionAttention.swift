@@ -3,7 +3,7 @@ import Foundation
 enum SessionAttention: Equatable {
     case none
     case running
-    /// Claude waits for a permission answer from this phone.
+    /// Claude waits for the person: an answer on this phone, or at the Mac's own window.
     case waiting
 }
 

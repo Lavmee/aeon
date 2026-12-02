@@ -446,10 +446,11 @@ final class AppModel {
         // What the Mac says waits, in sessions this app doesn't follow too (the Mac app's).
         if decisions.contains(where: { $0.sessionId == session.id }) { return .waiting }
         if let hostId = currentHostId, let model = sessionModels[Self.key(hostId, session.id)] {
-            if model.unansweredPrompts > 0 { return .waiting }
+            if model.unansweredPrompts > 0 || model.desktop?.waitingFor != nil { return .waiting }
             if model.phase != .idle || model.desktop?.busy == true { return .running }
         }
         guard connection == .connected else { return .none }
+        if session.desktop?.waitingFor != nil { return .waiting }
         return session.running || session.desktop?.busy == true ? .running : .none
     }
 

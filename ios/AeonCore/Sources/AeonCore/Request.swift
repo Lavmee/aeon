@@ -39,6 +39,9 @@ public enum Request: Encodable, Sendable {
     case withdrawMessage(sessionId: String, id: String)
     /// Other words for a message that waits for the session's turn to end.
     case editMessage(sessionId: String, id: String, text: String)
+    /// A message that waits for the turn to end, into the turn under way instead: only in a session
+    /// on the Mac whose mod `steers` (`DesktopPresence.steers`).
+    case sendMessageNow(sessionId: String, id: String)
     /// What Claude Code keeps there that may go to another machine.
     case claudeInventory
     /// Files of the inventory with their bytes.
@@ -148,6 +151,10 @@ public enum Request: Encodable, Sendable {
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(id, forKey: .id)
             try container.encode(text, forKey: .text)
+        case .sendMessageNow(let sessionId, let id):
+            try container.encode("send_message_now", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(id, forKey: .id)
         case .claudeInventory:
             try container.encode("claude_inventory", forKey: .type)
         case .claudeRead(let paths):
