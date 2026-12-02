@@ -628,20 +628,19 @@ export const register: Register = on => {
   // open, the phone answers them here instead, before the card is raised. Answers to the questions
   // are the tool's result; a plan sent back with what to change is a refusal. Starting on a plan
   // leaves plan mode, which only the card can do: it, "ask" and no answer go to the card on the Mac.
+  // Questions that go to the card are put to the phones beside it as well.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    if (socket === undefined || !isWatched) {
+    if (socket === undefined) {
       return next(e)
     }
-    const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, say('question_waits'))
-    if (answer?.decision === 'allow') {
-      const answers = answer.updated_input?.answers
-      if (typeof answers === 'object' && answers !== null) {
-        return { result: { questions: e.questions, answers } }
+    if (isWatched) {
+      const answer = await askPhone($, 'AskUserQuestion', { questions: e.questions }, e.tool_use_id, say('question_waits'))
+      const answered = questionsAnswered(e.questions, answer)
+      if (answered !== undefined) {
+        return answered
       }
-    } else if (answer?.decision === 'deny') {
-      return { deny: answer.message ?? 'The person chose not to answer the questions.' }
     }
-    return next(e)
+    return askBeside($, e.questions, e.tool_use_id, () => next(e))
   })
 
   on('tool.call', { tool: 'ExitPlanMode' }, async ($, e, next) => {
@@ -692,24 +691,83 @@ export const register: Register = on => {
 /**
  * Puts a call to the phone that has the session open and waits for its answer; `undefined` when
  * the daemon couldn't be asked or gave up waiting.
+ *
+ * @param toast what the Mac shows meanwhile, if anything
+ * @param beside the Mac's own card is up too: the daemon holds the call for any phone that opens
+ *   the session, until the card is answered
  */
 async function askPhone(
   $: EngineInterface,
   tool: string,
   input: unknown,
   toolUseId: string | undefined,
-  toast: string,
+  toast?: string,
+  beside = false,
 ): Promise<PermissionAnswer | undefined> {
-  $.ui.toast(toast)
+  if (toast !== undefined) {
+    $.ui.toast(toast)
+  }
   try {
     return await call<PermissionAnswer>(
       $,
       '/v1/permission',
-      { session: sessionId, tool_name: tool, input, tool_use_id: toolUseId, wait_ms: PERMISSION_WAIT_MS },
+      { session: sessionId, tool_name: tool, input, tool_use_id: toolUseId, wait_ms: PERMISSION_WAIT_MS, beside },
       PERMISSION_TIMEOUT_MS,
     )
   } catch {
     return undefined
+  }
+}
+
+/** Claude's questions as a phone answered them: the tool's result, or a refusal. */
+type QuestionsAnswered = { result: { questions: unknown; answers: object } } | { deny: string }
+
+/** The tool's outcome from a phone's answer to Claude's questions; `undefined` for none. */
+function questionsAnswered(questions: unknown, answer: PermissionAnswer | undefined): QuestionsAnswered | undefined {
+  if (answer?.decision === 'allow') {
+    const answers = answer.updated_input?.answers
+    if (typeof answers === 'object' && answers !== null) {
+      return { result: { questions, answers } }
+    }
+  } else if (answer?.decision === 'deny') {
+    return { deny: answer.message ?? 'The person chose not to answer the questions.' }
+  }
+  return undefined
+}
+
+/**
+ * Raises the Mac's own card for Claude's questions and puts them to the phones beside it, so that
+ * a phone that opens the session meanwhile answers them there; the first answer counts. A phone's
+ * settles the call above the card, and the engine takes the card down. One at the Mac withdraws
+ * the phones' card: the daemon is told, as the mod can't drop its request.
+ */
+async function askBeside<R>(
+  $: EngineInterface,
+  questions: unknown,
+  toolUseId: string | undefined,
+  atMac: () => Promise<R>,
+): Promise<R | QuestionsAnswered> {
+  if (toolUseId === undefined) {
+    return atMac()
+  }
+  type First = { result: R | QuestionsAnswered; byPhone: boolean }
+  const mac: Promise<First> = atMac().then((result) => ({ result, byPhone: false }))
+  const phone: Promise<First> = askPhone($, 'AskUserQuestion', { questions }, toolUseId, undefined, true).then(
+    (answer) => {
+      const answered = questionsAnswered(questions, answer)
+      // No answer from a phone leaves the card's.
+      return answered === undefined ? mac : { result: answered, byPhone: true }
+    },
+  )
+  let byPhone = false
+  try {
+    const first = await Promise.race([mac, phone])
+    byPhone = first.byPhone
+    return first.result
+  } finally {
+    if (!byPhone) {
+      void call($, '/v1/event', { session: sessionId, kind: 'settled', id: toolUseId }).catch(() => undefined)
+    }
   }
 }
 

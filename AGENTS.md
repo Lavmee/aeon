@@ -217,9 +217,14 @@ new ones.
   A subscription that ends without `watch: false` (the app went to the background, the connection
   dropped) still counts for 30 s (`LINGER`), so a phone back by then finds its card; the Mac app's
   window turning away says `watch: false` and leaves the decision to Claude's window at once. Once
-  the mod has let the desktop raise its own card, no phone can answer it: the phone shows Claude's
-  questions in the chat with "Answer on Mac" (`ToolCall.waitsElsewhere`), and after subscribing
-  again puts away the cards the Mac doesn't repeat (`SessionModel.confirmDesktopPrompts`).
+  the mod has let the desktop raise its own card, no phone can answer a permission or a plan there,
+  and the phone, after subscribing again, puts away the cards the Mac doesn't repeat
+  (`SessionModel.confirmDesktopPrompts`). Claude's questions the mod puts to the
+  phones beside the card (`askBeside` in the mod, `beside` in `/v1/permission`), whatever the
+  route, without a push: a phone that opens the session answers them there, the first answer
+  counts, and the engine takes down the card of a call a hook above it settled. Answered at the
+  Mac, the mod says `settled` and the phones' card goes. Questions from a mod without this the
+  phone shows with "Answer on Mac" (`ToolCall.waitsElsewhere`).
 - Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
   input (`ioreg … HIDIdleTime`). Two minutes of that and a phone that can get pushes (`set_push`
   with a relay address, or a token and the key here: `Pusher::ready`) make the Mac "nobody uses
