@@ -5,7 +5,7 @@ public enum RunEvent: Sendable {
     case started(sessionId: String)
     /// A raw `stream-json` message from the CLI (assistant text, tool calls, `result`…).
     case claude(JSONValue)
-    /// Claude waits for `RunChannel.decide(_:allow:)`.
+    /// Claude waits for a reply (`RemoteHost.reply`).
     case permission(PermissionRequest)
     /// A message sent with this id during the turn went to Claude as it ended: its turn follows
     /// the `result` this comes before, and the run goes on for it. An older Mac doesn't say.

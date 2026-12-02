@@ -442,6 +442,27 @@ async fn dispatch(
         Request::Search { query, limit, before_ms, session_id } => {
             search(daemon, query, limit, before_ms, session_id, reader, send).await
         }
+        Request::Reply { session_id, request_id, reply } => {
+            if daemon.desktop.holds(&session_id, &request_id) {
+                daemon.desktop.reply(&session_id, &request_id, reply)?;
+                return write_frame(send, &Response::Done).await;
+            }
+            let (done, taken) = tokio::sync::oneshot::channel();
+            let sent = daemon
+                .running
+                .lock()
+                .unwrap()
+                .get(&session_id)
+                .is_some_and(|info| info.controls.send(run::Control::Reply(request_id, reply, done)).is_ok());
+            if !sent {
+                bail!("this permission request is no longer waiting");
+            }
+            match taken.await {
+                Ok(Ok(())) => write_frame(send, &Response::Done).await,
+                Ok(Err(why)) => bail!("{why}"),
+                Err(_) => bail!("Claude has finished in this session"),
+            }
+        }
         Request::RunInput { session_id, input } => {
             let (reply, taken) = tokio::sync::oneshot::channel();
             let sent = daemon
@@ -862,14 +883,16 @@ fn context_frame(context: ContextUsage) -> Response {
     }
 }
 
-fn permission_request(ask: &PermissionAsk) -> Response {
+fn permission_request(waiting: &PermissionAsk) -> Response {
+    let tool = claude::tool(&waiting.tool_name, &waiting.input);
     Response::PermissionRequest {
-        request_id: ask.request_id.clone(),
-        tool_name: ask.tool_name.clone(),
-        input: ask.input.clone(),
-        tool_use_id: ask.tool_use_id.clone(),
-        description: ask.description.clone(),
-        tool: Some(claude::tool(&ask.tool_name, &ask.input)),
+        request_id: waiting.request_id.clone(),
+        tool_name: waiting.tool_name.clone(),
+        input: waiting.input.clone(),
+        tool_use_id: waiting.tool_use_id.clone(),
+        description: waiting.description.clone(),
+        ask: Some(claude::ask(&tool)),
+        tool: Some(tool),
     }
 }
 
@@ -920,6 +943,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
         Request::RunInput { .. } => "run_input",
+        Request::Reply { .. } => "reply",
         Request::Search { .. } => "search",
         Request::Desktop { .. } => "desktop",
         Request::Pin { .. } => "pin",

@@ -428,6 +428,31 @@ impl Desktop {
         state.pending.values().filter(|p| p.session == session).map(|p| p.ask.clone()).collect()
     }
 
+    /// Whether the session's permission `request_id` waits here for an answer.
+    pub fn holds(&self, session: &str, request_id: &str) -> bool {
+        self.state.lock().unwrap().pending.get(request_id).is_some_and(|p| p.session == session)
+    }
+
+    /// Answers a permission with a client's reply, put in Claude Code's terms.
+    pub fn reply(&self, session: &str, request_id: &str, reply: aeon_proto::decision::Reply) -> Result<()> {
+        let ask = match self.state.lock().unwrap().pending.get(request_id) {
+            Some(pending) if pending.session == session => pending.ask.clone(),
+            _ => bail!("this permission request is no longer waiting"),
+        };
+        let tool = crate::agents::claude::tool(&ask.tool_name, &ask.input);
+        let verdict = crate::agents::claude::verdict(reply, &tool, &ask.input).map_err(anyhow::Error::msg)?;
+        self.act(
+            session,
+            aeon_proto::DesktopAction::Decide {
+                request_id: request_id.to_string(),
+                decision: verdict.decision,
+                message: verdict.message,
+                updated_input: verdict.updated_input,
+                updated_permissions: verdict.updated_permissions,
+            },
+        )
+    }
+
     /// Queues a phone's action for the session's mod, or answers a permission.
     pub fn act(&self, session: &str, action: aeon_proto::DesktopAction) -> Result<()> {
         use aeon_proto::DesktopAction;
@@ -1376,6 +1401,7 @@ fn reply(status: StatusCode, value: Value) -> Response<Full<Bytes>> {
 mod tests {
     use super::*;
     use aeon_proto::DesktopAction;
+    use aeon_proto::decision::Reply;
 
     async fn poll(desktop: &Arc<Desktop>, session: &str, busy: bool) -> Value {
         desktop
@@ -1953,6 +1979,23 @@ mod tests {
         assert_eq!(answer["decision"], "allow");
         assert_eq!(answer["updated_input"]["answers"]["Q"], "A");
         assert_eq!(answer["updated_permissions"][0]["mode"], "acceptEdits");
+
+        // A client's reply goes to the mod in Claude Code's terms: one Claude doesn't take for the
+        // call is refused, and the call goes on waiting; leaving it to the Mac raises its dialog.
+        let waiting = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { permission(&desktop, body()).await }
+        });
+        let request_id = loop {
+            if let DesktopEvent::Permission { ask, .. } = &*events.recv().await.unwrap() {
+                break ask.request_id.clone();
+            }
+        };
+        assert!(desktop.reply("s", &request_id, Reply::Answers { answers: vec![] }).is_err());
+        assert!(desktop.holds("s", &request_id) && !desktop.holds("t", &request_id));
+        desktop.reply("s", &request_id, Reply::Pass).unwrap();
+        assert_eq!(waiting.await.unwrap()["decision"], "ask");
+        assert!(!desktop.holds("s", &request_id));
 
         // The last phone turning away hands a waiting permission back to the Mac at once.
         let waiting = tokio::spawn({

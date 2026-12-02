@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use aeon_proto::{FrameReader, Response, RunInput, write_frame};
+use aeon_proto::decision::Reply;
+use aeon_proto::{DesktopDecision, FrameReader, Response, RunInput, write_frame};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -198,6 +199,9 @@ pub enum Control {
     /// Input from a client that doesn't follow the run (`Request::RunInput`), and where to say
     /// whether it was taken.
     Input(RunInput, oneshot::Sender<Result<(), String>>),
+    /// A client's reply to what Claude waits on (`Request::Reply`), and where to say whether it
+    /// was taken.
+    Reply(String, Reply, oneshot::Sender<Result<(), String>>),
 }
 
 /// The run's end of a client's stream: the frames for it, and what it says.
@@ -469,6 +473,9 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
                 Control::Input(input, reply) => {
                     let _ = reply.send(bridge.heard_elsewhere(input).await);
                 }
+                Control::Reply(request_id, reply, taken) => {
+                    let _ = taken.send(bridge.replied(request_id, reply).await);
+                }
             },
             _ = tokio::time::sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {
                 tracing::info!(session = %spec.session_id, "no client came back for the run");
@@ -494,7 +501,7 @@ pub async fn run(spec: RunSpec, client: Client, mut controls: mpsc::UnboundedRec
             Control::Join(client) => {
                 let _ = client.frames.send(finished.clone());
             }
-            Control::Input(_, reply) => {
+            Control::Input(_, reply) | Control::Reply(_, _, reply) => {
                 let _ = reply.send(Err("Claude has finished in this session".into()));
             }
         }
@@ -716,6 +723,26 @@ impl Bridge {
         self.write(&interrupt).await;
     }
 
+    /// A client's reply to what Claude waits on, put in Claude Code's terms.
+    async fn replied(&mut self, request_id: String, reply: Reply) -> Result<(), String> {
+        let Some(ask) = self.pending.iter().find(|ask| ask.id == request_id) else {
+            return Err("this permission request is no longer waiting".into());
+        };
+        let input = &ask.public.input;
+        let verdict = claude::verdict(reply, &claude::tool(&ask.public.tool_name, input), input)?;
+        if verdict.decision == DesktopDecision::Ask {
+            return Err("Claude runs here with no window of its own to leave it to".into());
+        }
+        let decision = RunInput::PermissionDecision {
+            request_id,
+            allow: verdict.decision == DesktopDecision::Allow,
+            message: verdict.message,
+            updated_input: verdict.updated_input,
+            updated_permissions: verdict.updated_permissions,
+        };
+        self.heard_elsewhere(decision).await
+    }
+
     /// Input from a client that doesn't follow the run: a notification's decision, another
     /// window's message. The client that follows hears a decision was made.
     async fn heard_elsewhere(&mut self, input: RunInput) -> Result<(), String> {
@@ -785,13 +812,15 @@ impl Bridge {
 
 fn permission_request(request_id: String, req: &Value) -> Response {
     let s = |k: &str| req.get(k).and_then(Value::as_str).map(str::to_string);
+    let tool = claude::tool(&s("tool_name").unwrap_or_default(), req.get("input").unwrap_or(&Value::Null));
     Response::PermissionRequest {
         request_id,
         tool_name: s("tool_name").unwrap_or_default(),
         input: req.get("input").cloned().unwrap_or(Value::Null),
         tool_use_id: s("tool_use_id"),
         description: s("description").or_else(|| s("title")).or_else(|| s("decision_reason")),
-        tool: Some(claude::tool(&s("tool_name").unwrap_or_default(), req.get("input").unwrap_or(&Value::Null))),
+        ask: Some(claude::ask(&tool)),
+        tool: Some(tool),
     }
 }
 
@@ -822,6 +851,7 @@ async fn write_line(stdin: &mut Option<ChildStdin>, msg: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aeon_proto::decision::QuestionReply;
 
     fn fake_spec(held: std::sync::Arc<crate::held::Held>, news: tokio::sync::broadcast::Sender<RunNews>) -> RunSpec {
         RunSpec {
@@ -1144,6 +1174,63 @@ mod tests {
         stream.said.send(Said::Done).unwrap();
         assert!(until_asked(&mut stream).await.is_none());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
+    /// A client's reply reaches Claude in its own terms. One Claude doesn't take for the call, or
+    /// leaving it to a window the run doesn't have, is refused, and the call goes on waiting.
+    #[tokio::test]
+    async fn a_reply_answers_in_claudes_terms() {
+        let spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(16).0);
+        let (first, mut stream) = client();
+        let (controls, controlled) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(spec, first, controlled));
+        let asked = until_asked(&mut stream).await.unwrap();
+        let reply = |reply: Reply| {
+            let (done, taken) = oneshot::channel();
+            controls.send(Control::Reply(asked.clone(), reply, done)).unwrap();
+            taken
+        };
+        assert!(reply(Reply::Pass).await.unwrap().is_err(), "a run has no window of its own");
+        assert!(reply(Reply::Answers { answers: vec![] }).await.unwrap().is_err(), "a command asks no questions");
+        assert_eq!(reply(Reply::Allow).await.unwrap(), Ok(()));
+        assert!(until_result(&mut stream).await.contains("src/main.rs"), "the command ran");
+        stream.said.send(Said::Done).unwrap();
+        assert!(until_asked(&mut stream).await.is_none());
+        tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    }
+
+    /// Claude's questions and plan, answered with replies: the answers reach Claude by the
+    /// questions' words, and the plan goes on in the mode picked.
+    #[tokio::test]
+    async fn questions_and_plans_take_replies_of_their_own() {
+        for (prompt, reply, said) in [
+            (
+                "ask",
+                Reply::Answers {
+                    answers: vec![QuestionReply {
+                        question: "Where should the notes go?".into(),
+                        picked: vec!["docs/notes.md".into()],
+                        text: Some("next to the README".into()),
+                    }],
+                },
+                "docs/notes.md, next to the README",
+            ),
+            ("plan", Reply::Approve { mode: Some("acceptEdits".into()) }, "in `acceptEdits` mode"),
+        ] {
+            let mut spec = fake_spec(Default::default(), tokio::sync::broadcast::channel(16).0);
+            spec.prompt = prompt.into();
+            let (first, mut stream) = client();
+            let (controls, controlled) = mpsc::unbounded_channel();
+            let task = tokio::spawn(run(spec, first, controlled));
+            let asked = until_asked(&mut stream).await.unwrap();
+            let (done, taken) = oneshot::channel();
+            controls.send(Control::Reply(asked, reply, done)).unwrap();
+            assert_eq!(taken.await.unwrap(), Ok(()));
+            assert!(until_result(&mut stream).await.contains(said), "{prompt}: Claude heard the reply");
+            stream.said.send(Said::Done).unwrap();
+            assert!(until_asked(&mut stream).await.is_none());
+            tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+        }
     }
 
     /// Claude asks while no client follows the run: the phones hear of it, and the client that

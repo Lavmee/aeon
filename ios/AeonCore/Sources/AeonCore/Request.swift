@@ -19,8 +19,10 @@ public enum Request: Encodable, Sendable {
     case pin(sessionId: String, pinned: Bool)
     /// Sessions and messages with these words; with `sessionId`, in that session only.
     case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
-    /// Input for the Mac's run in the session without taking it over: a notification's answer.
+    /// Input for the Mac's run in the session without taking it over.
     case runInput(sessionId: String, input: RunInput)
+    /// Answers a decision the session waits on, wherever it waits.
+    case reply(sessionId: String, requestId: String, reply: Reply)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
     /// The slash commands a session in `cwd` can run.
@@ -51,7 +53,8 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply
+        case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -124,6 +127,11 @@ public enum Request: Encodable, Sendable {
             try container.encode("run_input", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(input, forKey: .input)
+        case .reply(let sessionId, let requestId, let reply):
+            try container.encode("reply", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(reply, forKey: .reply)
         case .upload(let name, let data):
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)

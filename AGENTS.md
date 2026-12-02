@@ -115,6 +115,13 @@ new ones.
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
   plan can't be started from the phone: only the card on the Mac can leave plan mode
   ([docs/limits.md](docs/limits.md) says why).
+- A decision reaches the apps with `ask`: what it is (a permission, questions, a plan) and the
+  replies its agent takes (`Offer` in `proto/src/decision.rs`). The apps offer only those and
+  answer any decision with `reply`; the daemon's Claude adapter
+  (`daemon/src/agents/claude/decision.rs`) checks the reply and puts it in Claude Code's terms:
+  answers into the call's `updated_input`, "Allow All Edits" and a plan's mode into
+  `updated_permissions`. What Claude reads of a refusal the phone writes, in the person's
+  language.
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,

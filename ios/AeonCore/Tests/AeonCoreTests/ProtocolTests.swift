@@ -44,7 +44,7 @@ struct ProtocolTests {
         let phone = try JSONEncoder().encode(Request.watchSessions(limit: 50))
         #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["decisions"] == nil)
 
-        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
+        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"ask":{"kind":"permission","offers":[{"type":"allow"},{"type":"deny","note":true},{"type":"allow_always","scope":"edits"},{"type":"allow_with_budget"}]},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
         guard case .decisions(let waiting, let settled) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("decisions"); return
         }
@@ -54,11 +54,22 @@ struct ProtocolTests {
         #expect(waiting[0].id != waiting[1].id, "the same request id in two sessions")
         #expect(settled == [DecisionKey(sessionId: "u", requestId: "r9")])
 
-        let answer = try JSONEncoder().encode(Request.runInput(sessionId: "s", input: .permissionDecision(
-            requestId: "r1", allow: true, message: nil, updatedInput: nil, updatedPermissions: nil)))
+        let ask = waiting[0].request.ask
+        #expect(ask.kind == .permission && ask.allows && ask.deniesWithNote && ask.allowsAlways("edits"))
+        #expect(ask.offers.last == .unknown, "a reply of a later Mac doesn't break the list")
+        #expect(waiting[1].request.ask == .unknown && !waiting[1].request.ask.allows,
+                "a Mac from before says nothing the app could answer with")
+
+        let answer = try JSONEncoder().encode(Request.reply(sessionId: "s", requestId: "r1", reply: .answers([
+            QuestionReply(question: "Где?", picked: ["На iPhone"], text: nil),
+        ])))
         let answerObject = try #require(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
-        #expect(answerObject["type"] as? String == "run_input")
-        #expect((answerObject["input"] as? [String: Any])?["type"] as? String == "permission_decision")
+        #expect(answerObject["type"] as? String == "reply" && answerObject["request_id"] as? String == "r1")
+        let reply = try #require(answerObject["reply"] as? [String: Any])
+        #expect(reply["type"] as? String == "answers")
+        let given = try #require((reply["answers"] as? [[String: Any]])?.first)
+        #expect(given["question"] as? String == "Где?" && given["picked"] as? [String] == ["На iPhone"])
+        #expect(given["text"] == nil, "nothing written, nothing sent")
     }
 
     @Test func searchesTheMac() throws {
@@ -160,24 +171,13 @@ struct ProtocolTests {
     }
 
     @Test func speaksTheDesktopBridge() throws {
-        let request = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(requestId: "r", decision: .ask, message: nil)))
-        let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
-        #expect(object["type"] as? String == "desktop")
-        let action = try #require(object["action"] as? [String: Any])
-        #expect(action["type"] as? String == "decide")
-        #expect(action["request_id"] as? String == "r")
-        #expect(action["decision"] as? String == "ask")
-        #expect(action["updated_input"] == nil, "older daemons are sent what they knew")
-
-        // An answer to Claude's questions, and the mode a plan goes on in.
-        let answered = try JSONEncoder().encode(Request.desktop(sessionId: "s", action: .decide(
-            requestId: "r", decision: .allow, message: nil,
-            updatedInput: .object(["answers": .object(["Где?": .string("На iPhone")])]),
-            updatedPermissions: .array([.object(["type": .string("setMode"), "mode": .string("acceptEdits"), "destination": .string("session")])])
-        )))
-        let answeredAction = try #require((try JSONSerialization.jsonObject(with: answered) as? [String: Any])?["action"] as? [String: Any])
-        #expect((answeredAction["updated_input"] as? [String: Any])?["answers"] as? [String: String] == ["Где?": "На iPhone"])
-        #expect(((answeredAction["updated_permissions"] as? [[String: Any]])?.first)?["mode"] as? String == "acceptEdits")
+        // Left to the person at the Mac, and a plan that goes on in the session's own mode.
+        for (reply, expected) in [(Reply.pass, ["type": "pass"]), (.approve(mode: nil), ["type": "approve"]),
+                                  (.revise(message: "Короче"), ["type": "revise", "message": "Короче"])] {
+            let request = try JSONEncoder().encode(Request.reply(sessionId: "s", requestId: "r", reply: reply))
+            let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+            #expect(object["reply"] as? [String: String] == expected)
+        }
 
         let frames = [
             #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#,

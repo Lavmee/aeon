@@ -268,7 +268,7 @@ final class SessionModel {
     /// The requests that only ask to run something: Claude's questions and plans need answers of
     /// their own and are left out of "Allow All".
     var plainPrompts: [PermissionRequest] {
-        openPrompts.filter { $0.tool.lone == nil }
+        openPrompts.filter { $0.ask.kind == .permission }
     }
 
     /// The last request answered here was denied: its card leaves to the side, an allowed one
@@ -1452,75 +1452,69 @@ final class SessionModel {
         return transcript.changes(since: start)
     }
 
-    /// - Parameters:
-    ///   - note: with a no, what to do instead.
-    ///   - input: with a yes, what the tool runs with instead: the answers to Claude's questions.
-    ///   - mode: with a yes, the mode Claude goes on in: after a plan, or edits without asking.
-    func answer(_ request: PermissionRequest, allow: Bool, note: String? = nil, input: JSONValue? = nil,
-                mode: PermissionMode? = nil) {
+    /// Answers what the agent waits on with one of the replies its `ask` offers, wherever it
+    /// waits: in the session open on the Mac, or in the Mac's run, which this app follows or not.
+    func answer(_ request: PermissionRequest, _ reply: Reply) {
         guard let ref = promptRefs[request.requestId] else { return }
-        deniedLast = !allow
-        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let message = switch request.tool.lone {
-        case .plan: trimmed.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(trimmed)")
-        case .questions: String(localized: "The person chose not to answer the questions.")
-        case nil: Self.denial(trimmed)
-        }
-        let updates: JSONValue? = mode.map {
-            .array([.object(["type": .string("setMode"), "mode": .string($0.rawValue), "destination": .string("session")])])
-        }
-        if allow, let mode, isFromMac(request), request.tool.lone != .plan {
-            // The session on the Mac takes it with the answer (a plan only its own card starts).
-            pendingMacMode = mode.rawValue
-        }
-        if allow, let mode {
-            // The next message from here goes on in it, not back into planning.
-            self.mode = mode
-        }
-        if isFromMac(request) {
-            decideOnMac(request, at: ref, decision: allow ? .allow : .deny, message: allow ? nil : message,
-                        input: allow ? input : nil, updates: allow ? updates : nil, shown: allow ? .allowed : .denied)
-            return
-        }
-        if elsewhereRequests.contains(request.requestId) {
-            setAnswer(allow ? .allowed : .denied, for: ref)
-            Task {
-                do {
-                    try await host.decideRun(sessionId: sessionId, request, allow: allow, message: allow ? nil : message,
-                                             updatedInput: allow ? input : nil, updatedPermissions: allow ? updates : nil)
-                } catch {
-                    setAnswer(.resolvedOnMac, for: ref)
-                    runError = error.localizedDescription
-                }
-            }
-            return
-        }
-        guard let run else {
-            // The connection is lost: the Mac asks again once the run is taken over.
-            if runLost { return }
+        let ownRun = !isFromMac(request) && !elsewhereRequests.contains(request.requestId)
+        if ownRun, run == nil, !runLost {
             // The run ended before the answer.
             setAnswer(.expired, for: ref)
             return
         }
-        setAnswer(allow ? .allowed : .denied, for: ref)
+        deniedLast = !reply.allows && reply != .pass
+        if let mode = Self.mode(after: reply) {
+            if isFromMac(request), request.ask.kind != .plan {
+                // The session on the Mac takes it with the answer (a plan only its own card starts).
+                pendingMacMode = mode.rawValue
+            }
+            // The next message from here goes on in it, not back into planning.
+            self.mode = mode
+        }
+        setAnswer(reply == .pass ? .passedToMac : reply.allows ? .allowed : .denied, for: ref)
         Task {
             do {
-                try await run.decide(request, allow: allow, message: allow ? nil : message,
-                                     updatedInput: allow ? input : nil, updatedPermissions: allow ? updates : nil)
+                try await host.reply(reply, to: request.requestId, in: sessionId)
             } catch {
-                setAnswer(nil, for: ref)
+                // Answered at the Mac or elsewhere in the meantime, unless it is this app's own run's.
+                setAnswer(ownRun ? nil : .resolvedOnMac, for: ref)
                 runError = error.localizedDescription
             }
         }
     }
 
-    /// What Claude reads of a denial, with the person's note, from where it came.
-    private static func denial(_ note: String) -> String {
+    /// The mode the session goes on in after the reply: a plan's, or edits without asking.
+    private static func mode(after reply: Reply) -> PermissionMode? {
+        switch reply {
+        case .approve(let mode): mode.flatMap(PermissionMode.init(rawValue:))
+        case .allowAlways("edits"): .acceptEdits
+        default: nil
+        }
+    }
+
+    /// A refusal of `request`, with what the agent reads of it when it reads one: the person's
+    /// note, and where it came from.
+    static func denial(of request: PermissionRequest, note: String = "") -> Reply {
+        guard request.ask.deniesWithNote else { return .deny(message: nil) }
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         #if os(macOS)
-        note.isEmpty ? String(localized: "Denied in the Aeon app.") : String(localized: "Denied in the Aeon app: \(note)")
+        let message = note.isEmpty ? String(localized: "Denied in the Aeon app.") : String(localized: "Denied in the Aeon app: \(note)")
         #else
-        note.isEmpty ? String(localized: "Denied from the phone.") : String(localized: "Denied from the phone: \(note)")
+        let message = note.isEmpty ? String(localized: "Denied from the phone.") : String(localized: "Denied from the phone: \(note)")
         #endif
+        return .deny(message: message)
+    }
+
+    /// What the agent reads when told to revise its plan, with what to change.
+    static func revision(_ note: String) -> Reply {
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .revise(message: note.isEmpty ? String(localized: "Revise the plan.") : String(localized: "Revise the plan: \(note)"))
+    }
+
+    /// Leaves the agent's questions unanswered, telling it so when it reads why.
+    static func declining(_ request: PermissionRequest) -> Reply {
+        guard request.ask.deniesWithNote else { return .deny(message: nil) }
+        return .deny(message: String(localized: "The person chose not to answer the questions."))
     }
 
     /// What the Mac says waits in its sessions: what its run here asks while another client follows
@@ -1542,33 +1536,17 @@ final class SessionModel {
         }
     }
 
-    /// Allows every plain request that waits, as Claude asked them.
+    /// Allows every plain request that waits, as the agent asked them.
     func allowAll() {
-        for request in plainPrompts {
-            answer(request, allow: true)
+        for request in plainPrompts where request.ask.allows {
+            answer(request, .allow)
         }
     }
 
-    /// Leaves a request from the Mac's Claude to the person at the Mac: it shows its own dialog there.
+    /// Leaves a request from the Mac's agent to the person at the Mac: it shows its own dialog there.
     func passToMac(_ request: PermissionRequest) {
-        guard let ref = promptRefs[request.requestId], isFromMac(request) else { return }
-        deniedLast = false
-        decideOnMac(request, at: ref, decision: .ask, message: nil, shown: .passedToMac)
-    }
-
-    private func decideOnMac(_ request: PermissionRequest, at ref: PromptRef, decision: DesktopDecision, message: String?,
-                             input: JSONValue? = nil, updates: JSONValue? = nil, shown: PermissionPrompt.Answer) {
-        setAnswer(shown, for: ref)
-        Task {
-            do {
-                try await host.desktop(sessionId: sessionId, .decide(requestId: request.requestId, decision: decision, message: message,
-                                                                     updatedInput: input, updatedPermissions: updates))
-            } catch {
-                // Usually answered at the Mac in the meantime.
-                setAnswer(.resolvedOnMac, for: ref)
-                runError = error.localizedDescription
-            }
-        }
+        guard isFromMac(request) else { return }
+        answer(request, .pass)
     }
 
     // MARK: Context

@@ -22,14 +22,18 @@
 //! `DecisionRoute` says, and changes, whether those decisions go to a phone or to the Mac's own
 //! dialog.
 //!
+//! A decision an agent waits on (a permission, its questions, a plan) says what it is and which
+//! replies the agent takes (see [`decision`]), on the stream that follows the session or run and in
+//! `Decisions`; a client answers any of them with `Reply`, whoever holds it.
+//!
 //! Transcript lines reach a phone without their pictures' bytes; `Image` gives one picture
 //! when the phone shows it: of a line, by its place there, or a file a phone sent.
 //!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `aeon` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
-//! their permission requests, and `Request::Desktop` sends messages, stops turns,
-//! compacts and answers permissions. `Pin` pins a session in the desktop app's sidebar, or
+//! their permission requests, and `Request::Desktop` sends messages, stops turns and
+//! compacts. `Pin` pins a session in the desktop app's sidebar, or
 //! unpins it, through the mod of any session open in that app.
 
 use anyhow::{Context, Result};
@@ -39,6 +43,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+pub mod decision;
 pub mod push;
 pub mod timeline;
 
@@ -177,6 +182,12 @@ pub enum Request {
     /// `Error` when nothing runs there or the request no longer waits. The client that follows
     /// the run hears `PermissionResolved` for a decision. An older daemon closes the stream.
     RunInput { session_id: String, input: RunInput },
+    /// Answers a decision the session waits on (`Response::PermissionRequest`, `Decision`), with
+    /// one of the replies its `ask` offers, wherever it waits: the session open on the Mac, or
+    /// the daemon's run, followed by this client or another. Answered with `Done`, or `Error` when
+    /// it no longer waits or its agent doesn't take that reply. The stream that follows the
+    /// session or run hears `PermissionResolved`. An older daemon closes the stream.
+    Reply { session_id: String, request_id: String, reply: decision::Reply },
     /// Puts a file from the phone on the Mac, for a message to name: Claude
     /// reads it from there, images and PDFs included. Answered with `Uploaded`.
     /// A message names each file on a line of its own, `[Attached: <path>]`.
@@ -568,6 +579,9 @@ pub enum Response {
         /// The call, as the timeline tells of it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<timeline::Tool>,
+        /// What the decision is, and the replies its agent takes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<decision::Ask>,
     },
     RunFinished {
         session_id: Option<String>,
@@ -729,6 +743,9 @@ pub struct Decision {
     /// The call, as the timeline tells of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<timeline::Tool>,
+    /// What the decision is, and the replies its agent takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<decision::Ask>,
     /// The session's name, as a push titles it: a notification needs no list for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,

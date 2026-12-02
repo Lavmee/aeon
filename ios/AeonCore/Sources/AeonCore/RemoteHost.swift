@@ -206,28 +206,17 @@ public final class RemoteHost: Sendable {
         }
     }
 
-    /// Answers a decision from the list of what waits, wherever it waits: in a session open on the
-    /// Mac, or in the Mac's own run, which goes on following the client it had. Throws when it no
-    /// longer waits; an older Mac, which can't answer a run's from here, throws `outdated`.
-    public func decide(_ decision: WaitingDecision, allow: Bool, message: String? = nil) async throws {
-        switch decision.heldBy {
-        case .desktop:
-            try await desktop(sessionId: decision.sessionId,
-                              .decide(requestId: decision.request.requestId, decision: allow ? .allow : .deny, message: message))
-        case .run:
-            try await decideRun(sessionId: decision.sessionId, decision.request, allow: allow, message: message)
-        case .unknown:
-            throw RemoteError.outdated
-        }
+    /// Answers a decision the session waits on with one of the replies its `ask` offers, wherever
+    /// it waits: in a session open on the Mac, or in the Mac's own run, followed by this client or
+    /// another; the one that follows it hears it was answered. Throws when it no longer waits, and
+    /// `outdated` from a Mac from before replies.
+    public func reply(_ reply: Reply, to requestId: String, in sessionId: String) async throws {
+        try await done(.reply(sessionId: sessionId, requestId: requestId, reply: reply))
     }
 
-    /// Answers what the Mac's run in the session asks, without taking the run over from the client
-    /// that follows it; that one hears it was answered. An older Mac throws `outdated`.
-    public func decideRun(sessionId: String, _ request: PermissionRequest, allow: Bool, message: String? = nil,
-                          updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil) async throws {
-        let input = RunInput.permissionDecision(requestId: request.requestId, allow: allow, message: message,
-                                                updatedInput: updatedInput, updatedPermissions: updatedPermissions)
-        try await done(.runInput(sessionId: sessionId, input: input))
+    /// Answers a decision from the list of what waits (`watchSessions` with `decisions`).
+    public func reply(_ reply: Reply, to decision: WaitingDecision) async throws {
+        try await self.reply(reply, to: decision.request.requestId, in: decision.sessionId)
     }
 
     /// Puts a file on the Mac and returns where it is, for a message to name on a line of its

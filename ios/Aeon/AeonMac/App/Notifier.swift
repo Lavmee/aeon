@@ -69,7 +69,7 @@ final class Notifier {
         guard let decision = model.decisions.first(where: { $0.sessionId == place.sessionId && $0.request.requestId == place.requestId }),
               let remote = model.remote(for: place.hostId) else { return }
         Task {
-            try? await remote.decide(decision, allow: allow)
+            try? await remote.reply(allow ? .allow : .deny(message: nil), to: decision)
         }
     }
 
@@ -123,14 +123,14 @@ final class Notifier {
         }
     }
 
-    /// Claude asks only to run something, not a question or a plan: Allow and Deny answer it.
+    /// The agent asks only to run something, not a question or a plan: Allow and Deny answer it.
     private static func isPlain(_ request: PermissionRequest) -> Bool {
-        request.tool.lone == nil
+        request.ask.kind == .permission && request.ask.allows && request.ask.denies
     }
 
-    /// The command, the file, or what Claude says it is about.
+    /// The command, the file, or what the agent says it is about.
     private static func what(_ request: PermissionRequest) -> String {
-        request.input["command"]?.string ?? request.input["file_path"]?.string ?? request.description ?? ""
+        request.tool.subject?.line ?? request.description ?? ""
     }
 
     private func post(id: String, title: String, subtitle: String?, body: String, category: String?) {

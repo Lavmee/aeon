@@ -100,46 +100,52 @@ struct DecisionCard: View {
         }
 
         HStack(spacing: 10) {
-            Button {
-                model.answer(request, allow: false)
-            } label: {
-                Text("Deny")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.ink)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(.surfaceRaised, in: .capsule)
-                    .contentShape(.capsule)
+            if request.ask.denies {
+                Button {
+                    model.answer(request, SessionModel.denial(of: request))
+                } label: {
+                    Text("Deny")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.ink)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(.surfaceRaised, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .macShortcut(.delete, modifiers: .command)
+                .contextMenu {
+                    if request.ask.deniesWithNote {
+                        Button("Deny and Explain", systemImage: "text.bubble") { explain() }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .macShortcut(.delete, modifiers: .command)
-            .contextMenu {
-                Button("Deny and Explain", systemImage: "text.bubble") { explain() }
+            if request.ask.allows {
+                Button {
+                    model.answer(request, .allow)
+                } label: {
+                    Text("Allow")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(.accentFill, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .macShortcut(.return)
             }
-            Button {
-                model.answer(request, allow: true)
-            } label: {
-                Text("Allow")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(.accentFill, in: .capsule)
-                    .contentShape(.capsule)
-            }
-            .buttonStyle(.plain)
-            .macShortcut(.return)
         }
 
         HStack(spacing: 0) {
             if model.isFromMac(request) {
                 // The session is open on the Mac: the person there can take this one.
                 link("Decide on \(model.hostWord)") { model.passToMac(request) }
-            } else {
+            } else if request.ask.deniesWithNote {
                 link("Deny and Explain") { explain() }
                     .macShortcut(.escape)
             }
             if allowsAllEdits {
                 // As Claude Code's own "Yes, allow all edits": the session goes on accepting them.
-                link("Allow All Edits") { model.answer(request, allow: true, mode: .acceptEdits) }
+                link("Allow All Edits") { model.answer(request, .allowAlways(scope: "edits")) }
             }
             #if os(macOS)
             if model.plainPrompts.count > 1 {
@@ -153,7 +159,7 @@ struct DecisionCard: View {
 
     /// An edit asked about in a session that asks before each: the answer can stop the asking.
     private var allowsAllEdits: Bool {
-        traits.step == .edit
+        request.ask.allowsAlways("edits")
             && (model.isFromMac(request) ? model.macMode == "default" : model.mode == .standard)
     }
 
@@ -247,7 +253,7 @@ struct DecisionCard: View {
                 .foregroundStyle(.inkSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                model.answer(request, allow: false, note: note)
+                model.answer(request, SessionModel.denial(of: request, note: note))
             } label: {
                 Text("Deny")
                     .font(.body.weight(.semibold))

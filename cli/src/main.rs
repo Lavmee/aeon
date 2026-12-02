@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 
+use aeon_proto::decision::{Ask, Offer, Reply};
 use aeon_proto::timeline::{Item, Subject};
 use aeon_proto::{
     ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
@@ -62,11 +63,9 @@ enum Command {
     Decide {
         session_id: String,
         request_id: String,
-        /// allow | deny
+        /// `allow`, `all-edits`, `deny[:why]`, `approve[:mode]`, `revise[:what]` or `pass`, as the
+        /// decision's offers say; `pass` leaves it to the window on the Mac.
         answer: String,
-        /// The decision waits in the daemon's run, not in a session open on the Mac.
-        #[arg(long)]
-        run: bool,
     },
     /// Print a session's transcript and follow it.
     Tail {
@@ -333,8 +332,9 @@ async fn main() -> Result<()> {
                             send.finish()?;
                         }
                     }
-                    Response::PermissionRequest { request_id, tool_name, input, .. } => {
+                    Response::PermissionRequest { request_id, tool_name, input, ask, .. } => {
                         println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                        println!("  takes: {}", offers(ask.as_ref()));
                         let decision = match answer.as_deref() {
                             Some("allow") => DesktopDecision::Allow,
                             Some("deny") => DesktopDecision::Deny,
@@ -519,39 +519,24 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::Decide { session_id, request_id, answer, run } => {
-            let allow = match answer.as_str() {
-                "allow" => true,
-                "deny" => false,
-                other => bail!("answer allow or deny, not {other}"),
+        Command::Decide { session_id, request_id, answer } => {
+            let reply = match answer.split_once(':').unwrap_or((answer.as_str(), "")) {
+                ("allow", "") => Reply::Allow,
+                ("all-edits", "") => Reply::AllowAlways { scope: "edits".into() },
+                ("deny", note) => Reply::Deny { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
+                ("approve", mode) => Reply::Approve { mode: Some(mode).filter(|m| !m.is_empty()).map(str::to_string) },
+                ("revise", note) => Reply::Revise { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
+                ("pass", "") => Reply::Pass,
+                _ => bail!("answer allow, all-edits, deny[:why], approve[:mode], revise[:what] or pass, not {answer}"),
             };
             let conn = connect(&endpoint, &home).await?;
-            if run {
-                let input = RunInput::PermissionDecision {
-                    request_id,
-                    allow,
-                    message: None,
-                    updated_input: None,
-                    updated_permissions: None,
-                };
-                let (mut send, mut recv) = request(&conn, &Request::RunInput { session_id, input }).await?;
-                send.finish()?;
-                match recv.next::<Response>().await? {
-                    Some(Response::Done) => {}
-                    Some(Response::Error { message }) => bail!(message),
-                    None => bail!("the daemon is older than run_input"),
-                    other => bail!("unexpected answer: {other:?}"),
-                }
-            } else {
-                let decision = if allow { DesktopDecision::Allow } else { DesktopDecision::Deny };
-                let action = DesktopAction::Decide {
-                    request_id,
-                    decision,
-                    message: None,
-                    updated_input: None,
-                    updated_permissions: None,
-                };
-                desktop(&conn, &session_id, action).await?;
+            let (mut send, mut recv) = request(&conn, &Request::Reply { session_id, request_id, reply }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Done) => {}
+                Some(Response::Error { message }) => bail!(message),
+                None => bail!("the daemon is older than reply"),
+                other => bail!("unexpected answer: {other:?}"),
             }
             println!("{answer} sent");
         }
@@ -635,8 +620,9 @@ async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto
                 println!("→ message {id} went to Claude, its turn follows");
                 turn_follows = true;
             }
-            Response::PermissionRequest { request_id, tool_name, input, description, .. } => {
+            Response::PermissionRequest { request_id, tool_name, input, description, ask, .. } => {
                 println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                println!("  takes: {}", offers(ask.as_ref()));
                 if let Some(d) = description {
                     println!("  ({d})");
                 }
@@ -738,6 +724,28 @@ fn short_path(p: &str) -> String {
 
 /// One line for a transcript entry, or None for bookkeeping entries.
 /// One line of a record's item, as the tail prints it.
+/// The replies a decision takes, as `decide` names them.
+fn offers(ask: Option<&Ask>) -> String {
+    let Some(ask) = ask else { return "(an older daemon doesn't say)".into() };
+    let named: Vec<String> = ask
+        .offers
+        .iter()
+        .map(|offer| match offer {
+            Offer::Allow => "allow".into(),
+            Offer::AllowAlways { scope } if scope == "edits" => "all-edits".into(),
+            Offer::AllowAlways { scope } => format!("always:{scope}"),
+            Offer::Deny { note: true } => "deny[:why]".into(),
+            Offer::Deny { note: false } => "deny".into(),
+            Offer::Answers => "answers".into(),
+            Offer::Approve { modes } if modes.is_empty() => "approve".into(),
+            Offer::Approve { modes } => format!("approve[:{}]", modes.join("|")),
+            Offer::Revise => "revise[:what]".into(),
+            Offer::Unknown => "?".into(),
+        })
+        .collect();
+    format!("{:?}: {}", ask.kind, named.join(", "))
+}
+
 fn describe_item(item: &Item) -> Option<String> {
     let line = |text: &str| truncate(&text.replace('\n', " "), 160);
     Some(match item {

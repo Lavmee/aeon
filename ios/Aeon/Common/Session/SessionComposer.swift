@@ -58,12 +58,12 @@ struct SessionComposer: View {
 
     @ViewBuilder
     private func card(for request: PermissionRequest) -> some View {
-        switch request.tool.lone {
+        switch request.ask.kind {
         case .questions:
             QuestionCard(request: request)
         case .plan:
             PlanDecisionCard(request: request)
-        case nil:
+        case .permission, .unknown:
             DecisionCard(request: request, cwd: model.cwd, counter: model.promptCounter)
         }
     }

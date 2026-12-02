@@ -83,7 +83,7 @@ struct PlanDecisionCard: View {
                 if onMac {
                     model.passToMac(request)
                 } else {
-                    model.answer(request, allow: true, mode: mode)
+                    model.answer(request, .approve(mode: mode.rawValue))
                 }
             } label: {
                 (onMac ? Text("Decide on \(model.hostWord)") : Text("Start"))
@@ -166,7 +166,7 @@ struct PlanDecisionCard: View {
             }
             .buttonStyle(.plain)
             Button {
-                model.answer(request, allow: false, note: note)
+                model.answer(request, SessionModel.revision(note))
             } label: {
                 Text("Send")
                     .font(.body.weight(.semibold))

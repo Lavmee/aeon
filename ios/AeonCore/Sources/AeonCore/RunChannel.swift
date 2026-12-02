@@ -49,17 +49,6 @@ public final class RunChannel: Sendable {
         }
     }
 
-    /// - Parameters:
-    ///   - updatedInput: the tool's input to run with instead, when allowing: the answers to
-    ///     Claude's questions.
-    ///   - updatedPermissions: Claude Code's permission updates, when allowing: the mode a plan
-    ///     goes on in. A daemon from before them goes on as without.
-    public func decide(_ request: PermissionRequest, allow: Bool, message: String? = nil,
-                       updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil) async throws {
-        try await stream.send(.permissionDecision(requestId: request.requestId, allow: allow, message: message,
-                                                  updatedInput: updatedInput, updatedPermissions: updatedPermissions))
-    }
-
     /// A follow-up message in the same run.
     /// A message for the run; during a turn it waits on the Mac until the turn ends, and `id`
     /// takes it back or changes it meanwhile (`RemoteHost.withdrawMessage`).
