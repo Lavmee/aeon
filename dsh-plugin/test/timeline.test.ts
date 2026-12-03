@@ -30,6 +30,19 @@ test('every event has a record, numbered as the log', () => {
   assert.deepEqual(lines, [...lines.keys()], 'a page of history and a client cache count on gap-free lines')
 })
 
+test("a turn that ended as it should says how long it took, by DSH's times", () => {
+  const event = (seq: number, type: string, time: number, data: object): SessionEvent => ({ type, seq, time, data })
+  const translator = new Translator()
+  translator.record(event(0, 'turn/start', 1_000, { turn: 7 }))
+  const ended = translator.record(event(1, 'turn/end', 373_000, { turn: 7, reason: { kind: 'completed' } }))
+  assert.deepEqual(ended.items, [{ type: 'turn_ended', duration_ms: 372_000 }])
+  const page = new Translator().record(event(1, 'turn/end', 373_000, { turn: 7, reason: { kind: 'completed' } }))
+  assert.equal(page.items, undefined, 'a page that starts past the turn\'s start has nothing to measure from')
+  translator.record(event(2, 'turn/start', 400_000, { turn: 8 }))
+  const stopped = translator.record(event(3, 'turn/end', 401_000, { turn: 8, reason: { kind: 'interrupted' } }))
+  assert.deepEqual(stopped.items, [{ type: 'notice', notice: { kind: 'interrupted' } }], 'a stopped turn says only that')
+})
+
 test('a result whose call came before the page reads as plain output', () => {
   const translator = new Translator()
   const record = translator.record({

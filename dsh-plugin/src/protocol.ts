@@ -29,6 +29,7 @@ export type Item =
   | { type: 'notice'; notice: Notice }
   | { type: 'task_ended'; call: string; status: TaskStatus; exit_code?: number }
   | { type: 'turn_error'; kind: string; text: string }
+  | { type: 'turn_ended'; duration_ms: number }
 
 export interface Picture {
   index: number
@@ -132,6 +133,8 @@ export type Reply =
 export interface AgentInfo {
   id: string
   name: string
+  product?: string
+  short?: string
   modes: AgentMode[]
   raises_open?: boolean
   default_mode?: string
@@ -151,6 +154,8 @@ export interface ModelOption {
   is_default?: boolean
   more?: boolean
   display_name: string
+  /** The name without its maker's, where the apps have little room. */
+  short_name?: string
   description: string
   /** The model the entry stands for now: the default's names a model of the list. */
   resolved_model?: string

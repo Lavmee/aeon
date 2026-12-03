@@ -106,12 +106,16 @@ public enum TimelineItem: Decodable, Sendable, Hashable {
     /// An error cut the turn short: its kind (`rate_limit`, `authentication_failed`, …) and the
     /// agent's words for it, shown as the agent's.
     case turnError(kind: String, text: String)
+    /// The turn ended as it should, this long after it started, in ms by the agent's own clock.
+    /// Claude Code's records give none: the end of a turn this app ran comes with the run.
+    case turnEnded(durationMs: UInt64)
     /// A kind from a newer Mac.
     case unknown
 
     private enum CodingKeys: String, CodingKey {
         case type, text, pictures, id, tool, notice, call, status, kind
         case exitCode = "exit_code"
+        case durationMs = "duration_ms"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -134,6 +138,8 @@ public enum TimelineItem: Decodable, Sendable, Hashable {
                               exitCode: try c.decodeIfPresent(Int.self, forKey: .exitCode))
         case "turn_error":
             self = .turnError(kind: try c.decode(String.self, forKey: .kind), text: try c.decode(String.self, forKey: .text))
+        case "turn_ended":
+            self = .turnEnded(durationMs: try c.decode(UInt64.self, forKey: .durationMs))
         default:
             self = .unknown
         }

@@ -47,6 +47,13 @@ final class AgentCatalog {
         agent(id, hostId: hostId)?.name ?? id ?? AgentInfo.firstName
     }
 
+    /// What tags and tabs call the Mac's agent of this id: its product (Claude Code), where the
+    /// texts name the agent (Claude).
+    func product(_ id: String?, hostId: String?) -> String {
+        if let agent = agent(id, hostId: hostId) { return agent.productName }
+        return id == nil ? AgentInfo.firstProduct : name(id, hostId: hostId)
+    }
+
     /// Asks the Mac for its agents, unless it was asked in the last ten minutes.
     func refresh(hostId: String, host: RemoteHost) async {
         if let last = asked[hostId], Date.now.timeIntervalSince(last) < 600 { return }

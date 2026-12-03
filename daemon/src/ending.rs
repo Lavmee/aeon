@@ -75,8 +75,12 @@ pub fn of_records(records: impl DoubleEndedIterator<Item = Record>) -> Option<En
                     said.get_or_insert(text);
                 }
                 Item::Thinking { .. } | Item::TurnError { .. } => spoke = true,
-                // A tool's result is part of the turn, and a compaction happens within one.
-                Item::Result(_) | Item::Notice { notice: Notice::Compacted } | Item::Unknown => {}
+                // A tool's result is part of the turn, and a compaction happens within one. The
+                // turn's end comes after what was said in it.
+                Item::Result(_)
+                | Item::Notice { notice: Notice::Compacted }
+                | Item::TurnEnded { .. }
+                | Item::Unknown => {}
                 // Anything else said to the agent started the turn.
                 Item::User { .. } | Item::Notice { .. } | Item::TaskEnded { .. } => {
                     return spoke.then(|| Ending::Said(said.unwrap_or_default()));
@@ -186,6 +190,17 @@ mod tests {
         );
         let stopped = r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#;
         assert_eq!(ending(&lines(&[PROMPT, TOOL_USE, stopped])), Some(Ending::Interrupted));
+    }
+
+    #[test]
+    fn another_agents_turn_ends_with_what_it_said_before_its_end() {
+        let record = |line, items| Record { line, items, ..Record::default() };
+        let records = vec![
+            record(1, vec![Item::User { text: "Fix the build".into(), pictures: Vec::new() }]),
+            record(2, vec![Item::Text { text: "Fixed.".into() }]),
+            record(3, vec![Item::TurnEnded { duration_ms: 372_000 }]),
+        ];
+        assert_eq!(of_records(records.into_iter()), Some(Ending::Said("Fixed.".into())));
     }
 
     #[test]

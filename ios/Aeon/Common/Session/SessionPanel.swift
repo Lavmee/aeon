@@ -16,6 +16,7 @@ struct SessionPanel: View {
         let ended = model.background.filter { $0.state != .running }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                WhoAndWhere(model: model)
                 ContextSection(model: model, fill: model.context, isShown: isShown)
                 if !model.plan.isEmpty {
                     section("Tasks", trailing: Text(progress).foregroundStyle(.inkSecondary)) {
@@ -37,15 +38,16 @@ struct SessionPanel: View {
                         TaskRows(tasks: Array(ended.suffix(Self.endedShown).reversed()))
                     }
                 }
+                // Under the cards that are always there, where the others would come.
+                if model.plan.isEmpty, files.isEmpty, model.background.isEmpty {
+                    EmptyPanel(agentName: model.agentName)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 28)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 24)
-        }
-        .overlay {
-            if model.plan.isEmpty, files.isEmpty, model.background.isEmpty {
-                EmptyPanel(agentName: model.agentName)
-            }
         }
         .navigationTitle("Session")
         .inlineLargeToolbarTitle()
@@ -63,6 +65,68 @@ struct SessionPanel: View {
     private func section<Content: View>(_ title: LocalizedStringKey, trailing: Text? = nil, @ViewBuilder content: () -> Content) -> some View {
         PanelSection(title: title, trailing: trailing, content: content)
     }
+}
+
+/// Whose session it is and where it runs: the agent, the computer, the folder and its branch. The
+/// chat's title names only the computer and the folder, so the branch is here.
+private struct WhoAndWhere: View {
+    let model: SessionModel
+
+    var body: some View {
+        let card = VStack(spacing: 0) {
+            row("Agent") {
+                AgentTag(agent: model.agent, name: AgentCatalog.shared.product(model.agent, hostId: model.hostId), size: Self.tagSize)
+            }
+            Divider().overlay(Color.line)
+            row("Computer") { value(model.hostName) }
+            if let place = model.folderAndBranch {
+                Divider().overlay(Color.line)
+                row("Folder") { value(place) }
+            }
+        }
+        .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))
+        #if os(macOS)
+        // The Mac's inspector heads each section, this one too.
+        PanelSection(title: "Who and Where") { card }
+        #else
+        // The iPhone's panel opens with the card alone, as the session's own header.
+        card
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Who and Where")
+        #endif
+    }
+
+    private func row<Value: View>(_ key: LocalizedStringKey, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: 12) {
+            Text(key)
+                .foregroundStyle(.inkSecondary)
+            Spacer(minLength: 0)
+            value()
+        }
+        .font(Self.font)
+        .padding(.horizontal, Self.inset)
+        .frame(minHeight: Self.rowHeight)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(verbatim: text)
+            .foregroundStyle(.ink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    #if os(macOS)
+    private static let tagSize = AgentTag.Size.regular
+    private static let font = Font.system(size: 12)
+    private static let rowHeight: CGFloat = 30
+    private static let inset: CGFloat = 12
+    #else
+    private static let tagSize = AgentTag.Size.large
+    private static let font = Font.subheadline
+    private static let rowHeight: CGFloat = 44
+    private static let inset: CGFloat = 16
+    #endif
 }
 
 /// A section of the panel: its title, a figure beside it, and its card.

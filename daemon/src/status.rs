@@ -115,6 +115,8 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
             .desktop
             .presences()
             .into_iter()
+            // Another agent's sessions, open in its own window, aren't Claude Code's.
+            .filter(|(session_id, _)| !daemon.hosted.knows(session_id))
             .map(|(session_id, p)| DesktopStatus { session_id, surface: p.surface, busy: p.busy })
             .collect(),
         update: crate::update::report(daemon.store.home()),

@@ -8,6 +8,7 @@ mod commands;
 mod decisions;
 mod desktop;
 mod ending;
+mod git;
 mod held;
 mod images;
 mod index;

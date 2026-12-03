@@ -1,6 +1,9 @@
 import Foundation
 
 public enum TranscriptEvent: Sendable {
+    /// The session's agent isn't running on the Mac, and the Mac is opening its app: the backlog
+    /// comes once it is up. `agent` is its `AgentInfo.id`.
+    case agentStarting(agent: String)
     /// One line of the session's transcript as the timeline has it, and as sent, for keeping.
     case record(TranscriptLine)
     /// The backlog is done; later entries are live. It began at `firstLine`.

@@ -272,9 +272,9 @@ struct MacSettingsButtons: View {
                     let isOn = mode == option.id
                     let moves = settings.setsMode && agent.canMoveOpen(from: mode, to: option.id)
                     Toggle(isOn: Binding(get: { isOn }, set: { if $0 { model.setMacMode(option.id) } })) {
-                        Text(option.name)
+                        Text(agent.name(of: option))
                         if isOn || moves {
-                            if let meaning = option.meaning { Text(meaning) }
+                            if let meaning = agent.meaning(of: option) { Text(meaning) }
                         } else {
                             Text("Only on \(model.hostWord)")
                         }

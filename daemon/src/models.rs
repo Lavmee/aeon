@@ -163,6 +163,7 @@ fn aliases() -> Vec<ModelOption> {
             effort_levels: Vec::new(),
             default_effort: None,
             fast_mode: false,
+            short_name: None,
         })
         .collect()
 }
@@ -199,6 +200,7 @@ fn parse(list: &Value) -> Vec<ModelOption> {
                 effort_levels,
                 default_effort: None,
                 fast_mode: m.get("supportsFastMode").and_then(Value::as_bool).unwrap_or(false),
+                short_name: None,
                 value,
             })
         })
@@ -331,6 +333,7 @@ mod tests {
                 effort_levels: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into(), "max".into()],
                 default_effort: None,
                 fast_mode: true,
+                short_name: None,
             }
         );
         assert_eq!(listed.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), ["default", "haiku"]);

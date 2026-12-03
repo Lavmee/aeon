@@ -32,6 +32,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::desktop::{AWAY_WAIT, ContextUsage, Desktop, DesktopEvent, PERMISSION_WAIT, PermissionAsk};
+use crate::git::Branches;
 use crate::store::now_ms;
 
 /// How long a host has to say who it is once connected.
@@ -57,6 +58,8 @@ pub struct Hosted {
     /// A host connected: those waiting for one look again.
     joined: watch::Sender<u64>,
     next_id: AtomicU64,
+    /// The branch of each session's folder: a host doesn't say it.
+    branches: Branches,
 }
 
 #[derive(Default)]
@@ -85,6 +88,16 @@ struct Known {
     /// The slash commands sessions in each folder can run.
     #[serde(default)]
     commands: HashMap<String, Vec<SlashCommand>>,
+}
+
+impl Known {
+    /// The app the daemon opens to start the host: a Mac app, on a Mac.
+    fn app(&self) -> Option<&str> {
+        match &self.launch {
+            Some(Launch::MacApp { bundle_id }) if cfg!(target_os = "macos") => Some(bundle_id),
+            _ => None,
+        }
+    }
 }
 
 /// A host's connection.
@@ -159,6 +172,7 @@ impl Hosted {
             changed: watch::channel(0).0,
             joined: watch::channel(0).0,
             next_id: AtomicU64::new(1),
+            branches: Branches::default(),
         }
     }
 
@@ -198,6 +212,18 @@ impl Hosted {
         state.agents.values().any(|a| a.link.is_some() && a.known.sessions.contains_key(session))
     }
 
+    /// The agent of the session when reaching it means opening the agent's app first: its host
+    /// isn't connected, and said how to start it.
+    pub fn starts(&self, session: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        state
+            .agents
+            .iter()
+            .find(|(_, a)| a.known.sessions.contains_key(session))
+            .filter(|(_, a)| a.link.is_none() && a.known.app().is_some())
+            .map(|(id, _)| id.clone())
+    }
+
     /// What clients call the agent.
     pub fn name(&self, agent: &str) -> String {
         let state = self.state.lock().unwrap();
@@ -206,8 +232,14 @@ impl Hosted {
 
     /// Every session of the hosts, as the list has them; what they are doing comes from `Desktop`.
     pub fn sessions(&self) -> Vec<SessionInfo> {
-        let state = self.state.lock().unwrap();
-        state.agents.iter().flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s))).collect()
+        let mut sessions: Vec<SessionInfo> = {
+            let state = self.state.lock().unwrap();
+            state.agents.iter().flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s))).collect()
+        };
+        for session in &mut sessions {
+            session.git_branch = session.cwd.as_deref().and_then(|cwd| self.branches.of(Path::new(cwd)));
+        }
+        sessions
     }
 
     /// The session's name, as a push titles it.
@@ -382,28 +414,24 @@ impl Hosted {
     /// Makes sure the agent's host is connected, starting it when it said how.
     async fn reach(&self, agent: &str) -> Result<()> {
         let mut joined = self.joined.subscribe();
-        let launch = {
+        let app = {
             let state = self.state.lock().unwrap();
             let entry = state.agents.get(agent).context("no such agent")?;
             if entry.link.is_some() {
                 return Ok(());
             }
-            entry.known.launch.clone()
+            entry.known.app().map(str::to_string)
         };
         let name = self.name(agent);
-        match launch {
-            Some(Launch::MacApp { bundle_id }) if cfg!(target_os = "macos") => {
-                tracing::info!(%agent, %bundle_id, "starting the agent's app for its host");
-                let started = tokio::process::Command::new("/usr/bin/open")
-                    .args(["-g", "-j", "-b", &bundle_id])
-                    .status()
-                    .await
-                    .is_ok_and(|s| s.success());
-                if !started {
-                    bail!("{name} couldn't be started on the Mac");
-                }
-            }
-            _ => bail!("{name} isn't running on the Mac"),
+        let Some(bundle_id) = app else { bail!("{name} isn't running on the Mac") };
+        tracing::info!(%agent, %bundle_id, "starting the agent's app for its host");
+        let started = tokio::process::Command::new("/usr/bin/open")
+            .args(["-g", "-j", "-b", &bundle_id])
+            .status()
+            .await
+            .is_ok_and(|s| s.success());
+        if !started {
+            bail!("{name} couldn't be started on the Mac");
         }
         let arrived = tokio::time::timeout(LAUNCH_WAIT, async {
             loop {
@@ -806,7 +834,7 @@ fn presence(state: &SessionState) -> DesktopPresence {
     }
 }
 
-/// A host's session in the list.
+/// A host's session in the list, but for its branch.
 fn info(agent: &str, s: &HostSession) -> SessionInfo {
     SessionInfo {
         id: s.id.clone(),
@@ -866,6 +894,8 @@ mod tests {
         AgentInfo {
             id: "dsh".into(),
             name: "DeepSeek Harness".into(),
+            product: None,
+            short: Some("DSH".into()),
             modes: Vec::new(),
             raises_open: true,
             default_mode: None,
@@ -919,7 +949,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_hosts_sessions_are_open_on_the_mac() {
-        let (hosted, desktop, home, _host) = connected("list", DecisionRoute::WhileOpen).await;
+        let (hosted, desktop, home, mut host) = connected("list", DecisionRoute::WhileOpen).await;
         let listed = hosted.sessions();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].agent.as_deref(), Some("dsh"));
@@ -927,6 +957,22 @@ mod tests {
         let presence = desktop.presence("s1").expect("open, as a session in the agent's window");
         assert!(presence.busy && presence.steers && presence.compacts);
         assert_eq!(hosted.agents(), vec![agent()]);
+
+        // The host doesn't say a session's branch: the list reads it from the session's folder.
+        let repo = home.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/fix-login\n").unwrap();
+        let in_repo = HostSession { cwd: Some(repo.to_string_lossy().into_owned()), ..session("s2", false) };
+        host.say(HostFrame::Sessions { sessions: vec![in_repo], removed: Vec::new(), full: false }).await;
+        for _ in 0..200 {
+            if hosted.knows("s2") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let branch = |id: &str| hosted.sessions().into_iter().find(|s| s.id == id).and_then(|s| s.git_branch);
+        assert_eq!(branch("s2").as_deref(), Some("fix-login"));
+        assert_eq!(branch("s1"), None, "a folder outside a repository is on no branch");
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -1034,10 +1080,49 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    /// A session's decision makes it wait on the person in the list and for those following it,
+    /// as a session of Claude's that waits at the Mac does, until it no longer waits.
+    #[tokio::test]
+    async fn a_session_waits_while_its_decision_does() {
+        let (_hosted, desktop, home, mut host) = connected("waits", DecisionRoute::WhileOpen).await;
+        let mut events = desktop.events();
+        let waiting_for = || desktop.presences().get("s1").and_then(|p| p.waiting_for.clone());
+        /// What the next change of the session's state says it waits on.
+        async fn told(events: &mut tokio::sync::broadcast::Receiver<Arc<DesktopEvent>>) -> Option<String> {
+            loop {
+                let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
+                if let DesktopEvent::State { presence: Some(presence), .. } = &*event {
+                    return presence.waiting_for.clone();
+                }
+            }
+        }
+        assert_eq!(waiting_for(), None);
+        let mut questions = decision("q", true);
+        questions.ask = Ask { kind: AskKind::Questions, offers: vec![Offer::Answers] };
+        host.say(HostFrame::Decision(questions)).await;
+        assert_eq!(told(&mut events).await.as_deref(), Some("questions"));
+        assert_eq!(waiting_for().as_deref(), Some("questions"), "the list says it too");
+        assert_eq!(desktop.presence("s1").unwrap().waiting_for.as_deref(), Some("questions"));
+
+        // What the agent says it waits on in its window stands over the decisions.
+        let state = SessionState { busy: true, waiting_for: Some("sandbox".into()), ..Default::default() };
+        host.say(HostFrame::State { session: "s1".into(), state }).await;
+        assert_eq!(told(&mut events).await.as_deref(), Some("sandbox"));
+        host.say(HostFrame::State { session: "s1".into(), state: SessionState { busy: true, ..Default::default() } })
+            .await;
+        assert_eq!(told(&mut events).await.as_deref(), Some("questions"));
+
+        host.say(HostFrame::Settled { session: "s1".into(), id: "q".into() }).await;
+        assert_eq!(told(&mut events).await, None, "answered at the agent's window, it waits no more");
+        assert_eq!(waiting_for(), None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     #[tokio::test]
     async fn a_host_gone_closes_its_sessions_and_keeps_them_listed() {
         let (hosted, desktop, home, host) = connected("gone", DecisionRoute::WhileOpen).await;
         let _watching = desktop.watch("s1");
+        assert_eq!(hosted.starts("s1"), None, "its host is up");
         drop(host);
         for _ in 0..200 {
             if desktop.presence("s1").is_none() {
@@ -1047,6 +1132,9 @@ mod tests {
         }
         assert!(desktop.presence("s1").is_none(), "closed with its host");
         assert!(!hosted.online("s1"));
+        // A client that opens it now waits for the agent's app, which only a Mac opens.
+        let starts = cfg!(target_os = "macos").then(|| "dsh".to_string());
+        assert_eq!(hosted.starts("s1"), starts);
         let again = Hosted::load(&home, Arc::new(Desktop::new(DecisionRoute::WhileOpen)));
         assert_eq!(again.sessions().len(), 1, "listed while the host is down, as it last said");
         assert_eq!(again.agents(), vec![agent()]);

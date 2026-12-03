@@ -1,9 +1,9 @@
 import AeonCore
 import SwiftUI
 
-/// The window's sidebar: which Mac, a new session and search, then the sessions that need you,
-/// those that work and those of each folder, a row each with only its name, as on the iPhone; at
-/// the bottom the week's limit.
+/// The window's sidebar: which Mac and, where it serves more than one, whose sessions; a new
+/// session and search, then the sessions that need you, those that work and those of each folder,
+/// a row each with only its name, as on the iPhone; at the bottom Claude Code's week limit.
 struct Sidebar: View {
     @Binding var pane: Pane?
     let search: () -> Void
@@ -15,7 +15,8 @@ struct Sidebar: View {
         let sections = SidebarSections(app)
         List(selection: $pane) {
             Section {
-                HostMenu()
+                NodeBar()
+                    .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 6, trailing: 8))
                 actionRow("New Session", systemImage: "square.and.pencil", keys: "⌘N") { pane = .new(folder: nil) }
                     .disabled(isOffline)
                 actionRow("Search", systemImage: "magnifyingglass", keys: "⌘K", action: search)
@@ -57,14 +58,24 @@ struct Sidebar: View {
         }
         .listStyle(.sidebar)
         .pinFailureAlert()
+        // The agents the chips offer: a window opened first knows them from here.
+        .task(id: app.currentHostId) {
+            guard let hostId = app.currentHostId, let remote = app.remote else { return }
+            await AgentCatalog.shared.refresh(hostId: hostId, host: remote)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let week = app.limits?.windows.first(where: { $0.kind == "seven_day" }) {
+            // The subscription's limits are Claude Code's.
+            if showsFirstAgent, let week = app.limits?.windows.first(where: { $0.kind == "seven_day" }) {
                 // Over the list's end: the rows go under it, not through it.
                 WeekLimit(window: week)
                     .background(.bar)
                     .overlay(alignment: .top) { Divider() }
             }
         }
+    }
+
+    private var showsFirstAgent: Bool {
+        app.shownAgent == nil || app.shownAgent == AgentCatalog.shared.agents(hostId: app.currentHostId).first?.id
     }
 
     private var isOffline: Bool {
@@ -101,9 +112,9 @@ struct Sidebar: View {
     }
 }
 
-/// The sidebar's sections, in the order it shows them: the sessions that need you, those that
-/// work, the pinned ones, then each folder's other sessions. ⌥⌘↑ and ⌥⌘↓ go through them in the
-/// same order.
+/// The sidebar's sections of the shown agent's sessions, in the order it shows them: the sessions
+/// that need you, those that work, the pinned ones, then each folder's other sessions. ⌥⌘↑ and ⌥⌘↓
+/// go through them in the same order.
 @MainActor
 struct SidebarSections {
     let attention: [String: SessionAttention]
@@ -117,15 +128,16 @@ struct SidebarSections {
     let folders: [ProjectGroup]
 
     init(_ app: AppModel) {
-        let attention = Dictionary(app.sessions.map { ($0.id, app.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        let sessions = app.sessions.filter(app.isShown)
+        let attention = Dictionary(sessions.map { ($0.id, app.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
         self.attention = attention
-        waiting = app.sessions.filter { attention[$0.id] == .waiting }
-        running = app.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
-        pinned = app.sessions.filter { $0.isPinned && attention[$0.id] != .waiting }
+        waiting = sessions.filter { attention[$0.id] == .waiting }
+        running = sessions.filter { !$0.isPinned && attention[$0.id] == .running }
+        pinned = sessions.filter { $0.isPinned && attention[$0.id] != .waiting }
             .sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
         pinnedDepths = pinned.pinnedDepths()
         // A session that needs you, works or is pinned is in its section above, not twice.
-        folders = app.groups.compactMap { group in
+        folders = app.shownGroups.compactMap { group in
             let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
             return resting.isEmpty ? nil : ProjectGroup(id: group.id, name: group.name, sessions: resting)
         }
@@ -134,6 +146,78 @@ struct SidebarSections {
     /// Every session, top to bottom.
     var order: [SessionInfo] {
         waiting + running + pinned + folders.flatMap(\.sessions)
+    }
+}
+
+/// Which Mac or server the sessions are of, and where it serves more than one agent, whose: the
+/// computer, then a chip for each agent, the picked one filled with its color and another with a
+/// dot while its sessions need you.
+private struct NodeBar: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let agents = AgentCatalog.shared.agents(hostId: app.currentHostId)
+        if agents.count > 1, let shown = app.shownAgent {
+            HStack(spacing: 2) {
+                HostMenu()
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                Rectangle()
+                    .fill(.line)
+                    .frame(width: 1, height: 14)
+                    .padding(.horizontal, 2)
+                ForEach(agents) { agent in
+                    AgentChip(agent: agent, isPicked: agent.id == shown, waiting: app.waitingSessions(of: agent.id)) {
+                        app.show(agent: agent.id)
+                    }
+                }
+            }
+            .padding(2)
+            .background(.fillMuted, in: .rect(cornerRadius: 9))
+        } else {
+            HostMenu()
+                .frame(minHeight: 30)
+        }
+    }
+}
+
+/// An agent in the computer's bar: its letters, filled with its color when its sessions are shown.
+private struct AgentChip: View {
+    let agent: AgentInfo
+    let isPicked: Bool
+    /// How many of its sessions need you: a dot on it while another agent is shown.
+    let waiting: Int
+    let pick: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let style = AgentStyle(agent.id)
+        Button(action: pick) {
+            Text(verbatim: agent.shortName)
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.33)
+                .foregroundStyle(isPicked ? style.onFill : isHovered ? Color.ink : Color.inkSecondary)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 34, minHeight: 26)
+                .background(isPicked ? style.fill : .clear, in: .rect(cornerRadius: 7))
+                .overlay(alignment: .topTrailing) {
+                    if waiting > 0, !isPicked {
+                        Circle()
+                            .fill(.waiting)
+                            .frame(width: 8, height: 8)
+                            .padding(2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!isPicked)
+        .onHover { isHovered = $0 }
+        .help(agent.productName)
+        .accessibilityLabel(Text(verbatim: agent.productName))
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
+        .accessibilityValue(waiting > 0 && !isPicked ? String(localized: "\(waiting) need you") : "")
     }
 }
 
@@ -161,12 +245,17 @@ private struct HostMenu: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.inkSecondary)
             }
+            .contentShape(.rect)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.visible)
-        .accessibilityLabel(Text(app.host?.name ?? "Mac"))
+        .menuIndicator(.hidden)
+        .accessibilityLabel(Text("Computer: \(app.host?.name ?? "Mac")"))
     }
 
     private var dot: Color {

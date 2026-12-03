@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { modelsOf, parseModel, presetTitle, selectionOf } from '../src/catalog.ts'
+import { modelsOf, parseModel, presetTitle, selectionOf, shortName } from '../src/catalog.ts'
 import { CATALOG } from './fakes.ts'
 
 test("the default stands for the catalog's, and other providers' models go under More", () => {
@@ -20,6 +20,18 @@ test("the default stands for the catalog's, and other providers' models go under
   )
   assert.deepEqual(models[1]?.effort_levels, ['off', 'high', 'max'], "DSH's efforts, least first")
   assert.equal(models[1]?.default_effort, 'high')
+})
+
+test("a chip names a model without its maker's name, which its provider's begins with", () => {
+  assert.deepEqual(
+    modelsOf(CATALOG).map(m => m.short_name),
+    ['V4.1-Flash', 'V4-Pro', 'V4.1-Flash', undefined],
+    'the default too, as the model it stands for; a model of another maker keeps its name',
+  )
+  assert.equal(shortName('DeepSeek-V4-Pro', 'DeepSeek Account'), 'V4-Pro')
+  assert.equal(shortName('DeepSeek-V4-Pro', 'OpenRouter'), undefined, 'another provider names its maker')
+  assert.equal(shortName('DeepSeek-', 'DeepSeek'), undefined, 'nothing is left')
+  assert.equal(shortName('Qwen', 'Local'), undefined)
 })
 
 test('a model value is its provider and id, split at the first slash', () => {

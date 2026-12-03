@@ -71,6 +71,7 @@ public final class RemoteHost: Sendable {
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
+                            case .agentStarting(let agent): continuation.yield(.agentStarting(agent: agent))
                             case .record(let line): continuation.yield(.record(line))
                             // A Mac from before the timeline sends lines this app can't read.
                             case .entry: throw RemoteError.outdated

@@ -22,6 +22,8 @@ pub fn info() -> AgentInfo {
     AgentInfo {
         id: ID.into(),
         name: "Claude".into(),
+        product: Some("Claude Code".into()),
+        short: Some("CC".into()),
         modes: vec![
             mode("default", ModeKind::Ask, "Ask", Some(1), true),
             mode("acceptEdits", ModeKind::AcceptEdits, "Accept Edits", Some(2), true),

@@ -23,6 +23,17 @@ struct SessionComposer: View {
             } else {
                 if model.isOffline {
                     OfflineBanner(model: model)
+                } else if let since = model.agentStartingSince {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        AgentStartingBar(text: String(localized: "\(model.agentProduct) is starting on \(model.hostName)…"),
+                                         since: since, now: context.date)
+                    }
+                    .transition(.opacity)
+                } else if model.agentOpened {
+                    AgentOpenedBar(text: String(localized: "\(model.agentProduct) is open on \(model.hostWord) in the background"))
+                        .transition(.opacity)
+                } else if model.waitsInAgentWindow {
+                    AgentWindowBar(agent: model.agent, product: model.agentProduct)
                 } else if model.needsClock {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         RunStatusBar(model: model, now: context.date)
@@ -46,7 +57,9 @@ struct SessionComposer: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .padding(.horizontal, 4)
-                    } else {
+                    } else if !model.isHostedAgent {
+                        // Another agent's session takes its settings in its own window, which isn't
+                        // open yet; a run of the phone's is Claude Code's.
                         RunSettingsButtons(agent: model.agentInfo, mode: $model.mode, choice: model.choice, models: models,
                                            card: $model.runSettingsAnchor)
                     }
@@ -54,6 +67,8 @@ struct SessionComposer: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: model.pendingPrompt?.requestId)
+        .animation(.smooth(duration: 0.35), value: model.agentStartingSince == nil)
+        .animation(.smooth(duration: 0.35), value: model.agentOpened)
         .composerBackdrop()
     }
 
@@ -75,6 +90,7 @@ struct SessionComposer: View {
 
     private var placeholder: String {
         if model.isOffline { return String(localized: "Will send when the connection is back") }
+        if model.agentStartingSince != nil { return String(localized: "Wait while \(model.agentProduct) opens…") }
         return isBusy ? String(localized: "Add a note for \(model.agentName)…") : String(localized: "Reply to \(model.agentName)…")
     }
 
@@ -199,6 +215,95 @@ struct DecisionMotion: Transition {
 #endif
 
 /// Over the field while the Mac is away: what is wrong, what to check, and a try again now.
+/// The agent's app opening on the Mac for the session, and for how long.
+private struct AgentStartingBar: View {
+    let text: String
+    let since: Date
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 10) {
+            WorkingDot()
+            Text(text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(Duration.seconds(max(0, now.timeIntervalSince(since))).formatted(.time(pattern: .minuteSecond)))
+                .font(.subheadline)
+                .foregroundStyle(.inkSecondary)
+                .monospacedDigit()
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(.surface, in: .capsule)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, ComposerMetrics.inset)
+    }
+}
+
+/// The agent's app opened in the background for the session: shown for a moment.
+private struct AgentOpenedBar: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 17))
+                .foregroundStyle(.successInk)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(.surface, in: .capsule)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, ComposerMetrics.inset)
+        .onAppear { AccessibilityNotification.Announcement(text).post() }
+    }
+}
+
+/// A decision left to the agent's own window, which hasn't answered it yet.
+private struct AgentWindowBar: View {
+    let agent: String?
+    let product: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "display")
+                .font(.system(size: 16))
+                .foregroundStyle(AgentStyle(agent).ink)
+                .accessibilityHidden(true)
+            Text("Answer in the \(product) window")
+                .font(Self.font)
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 40)
+        .background(.surface, in: .rect(cornerRadius: Self.radius, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, ComposerMetrics.inset)
+    }
+
+    #if os(macOS)
+    private static let font = Font.system(size: 13, weight: .medium)
+    private static let radius: CGFloat = 14
+    #else
+    private static let font = Font.subheadline.weight(.medium)
+    private static let radius: CGFloat = 20
+    #endif
+}
+
 private struct OfflineBanner: View {
     let model: SessionModel
 

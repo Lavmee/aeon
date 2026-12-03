@@ -51,11 +51,12 @@ final class ModelCatalog {
 
 /// How the composer and the card name the Mac's models.
 enum ModelChoice {
-    /// The chip's word for the model: its name; for the default, the name of what it is now
-    /// (`Opus 5.5`), or "Model" while the Mac hasn't said.
+    /// The chip's word for the model: its name, short where the agent gives one (`V4-Pro`); for
+    /// the default, the name of what it is now (`Opus 5.5`), or "Model" while the Mac hasn't said.
     static func shortTitle(_ value: String?, in models: [ModelOption]) -> String {
-        guard let value else { return defaultName(in: models) ?? String(localized: "Model") }
-        return name(value, in: models)
+        let model = if let value { models.first { $0.value == value } } else { defaultModel(in: models) }
+        guard let model else { return value ?? String(localized: "Model") }
+        return model.shortName ?? model.displayName
     }
 
     /// Under the card's title: "Default · Opus 5.5", or the model's name.
@@ -66,8 +67,13 @@ enum ModelChoice {
 
     /// What the default is now (`Opus 5.5`), when the Mac said.
     static func defaultName(in models: [ModelOption]) -> String? {
+        defaultModel(in: models)?.displayName
+    }
+
+    /// The model the default is now, when the Mac said.
+    private static func defaultModel(in models: [ModelOption]) -> ModelOption? {
         guard let resolved = models.first(where: \.isDefault)?.resolvedModel else { return nil }
-        return models.first { !$0.isDefault && $0.resolvedModel == resolved }?.displayName
+        return models.first { !$0.isDefault && $0.resolvedModel == resolved }
     }
 
     /// The ones the agent's picker shows first, and the rest, which it keeps under "More

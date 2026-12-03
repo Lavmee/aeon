@@ -45,13 +45,14 @@ struct ProtocolTests {
         let phone = try JSONEncoder().encode(Request.watchSessions(limit: 50))
         #expect((try JSONSerialization.jsonObject(with: phone) as? [String: Any])?["decisions"] == nil)
 
-        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"ask":{"kind":"permission","offers":[{"type":"allow"},{"type":"deny","note":true},{"type":"allow_always","scope":"edits"},{"type":"allow_with_budget"}]},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
+        let frame = #"{"type":"decisions","waiting":[{"session_id":"s","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"ask":{"kind":"permission","offers":[{"type":"allow"},{"type":"deny","note":true},{"type":"allow_always","scope":"edits"},{"type":"allow_with_budget"}]},"title":"Fix CI","held_by":"run","asked_at_ms":2000},{"session_id":"t","request_id":"r1","tool_name":"Edit","input":{},"agent":"dsh","held_by":"tomorrow","asked_at_ms":3000}],"settled":[{"session_id":"u","request_id":"r9"}]}"#
         guard case .decisions(let waiting, let settled) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("decisions"); return
         }
         #expect(waiting.map(\.request.toolName) == ["Bash", "Edit"])
         #expect(waiting[0].heldBy == .run && waiting[0].title == "Fix CI" && waiting[0].askedAt.timeIntervalSince1970 == 2)
         #expect(waiting[1].heldBy == .unknown("tomorrow"), "a holder of a later Mac doesn't break the list")
+        #expect(waiting[0].agent == nil && waiting[1].agent == "dsh", "the first agent's decisions name none")
         #expect(waiting[0].id != waiting[1].id, "the same request id in two sessions")
         #expect(settled == [DecisionKey(sessionId: "u", requestId: "r9")])
 
@@ -154,6 +155,8 @@ struct ProtocolTests {
             #"{"type":"sessions","sessions":[{"id":"a","project":"-x","cwd":"/Users/x/app","title":null,"last_prompt":"fix it","git_branch":"main","entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":true}]}"#,
             #"{"type":"something_new"}"#,
             #"{"type":"sessions_changed","sessions":[{"id":"b","project":"-x","cwd":null,"title":"Сборка","last_prompt":null,"git_branch":null,"entrypoint":"cli","updated_at_ms":1,"size_bytes":2,"running":false,"last_error":"rate_limit","pinned":2,"pinned_under":"a"}]}"#,
+            // As `request_json_shape` in proto writes it.
+            #"{"type":"agent_starting","agent":"dsh"}"#,
         ]
         let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
         guard case .caughtUp(12, nil) = decoded[0] else { Issue.record("caught_up"); return }
@@ -169,6 +172,7 @@ struct ProtocolTests {
         #expect(changed[0].lastError == "rate_limit")
         #expect(changed[0].isPinned && changed[0].pinned == 2 && changed[0].pinnedUnder == "a")
         #expect(sessions[0].pinnedUnder == nil)
+        guard case .agentStarting("dsh") = decoded[5] else { Issue.record("agent_starting"); return }
     }
 
     @Test func indentsPinnedSessionsUnderThoseShownThatTheyStartedFrom() throws {
@@ -345,12 +349,16 @@ struct ProtocolTests {
         #expect(try JSONSerialization.jsonObject(with: request) as? [String: String] == ["type": "list_agents"])
         // As `an_agent_leaves_out_what_it_doesnt_say` in proto writes it, and a mode of a kind this
         // app doesn't know.
-        let frame = #"{"type":"agents","agents":[{"id":"claude","name":"Claude","modes":[{"id":"default","kind":"ask","title":"Ask","rank":1,"offered":true},{"id":"plan","kind":"plan","title":"Plan","rank":0,"offered":true},{"id":"dontAsk","kind":"dont_ask","title":"Don't Ask"},{"id":"yolo","kind":"full_trust","title":"YOLO","rank":9}]},{"id":"dsh","name":"DeepSeek Harness","modes":[{"id":"read-only","kind":"other","title":"Read Only","rank":0,"offered":true},{"id":"workspace-write","kind":"other","title":"Workspace Write","rank":1,"offered":true}],"raises_open":true,"default_mode":"workspace-write"}]}"#
+        let frame = #"{"type":"agents","agents":[{"id":"claude","name":"Claude","product":"Claude Code","short":"CC","modes":[{"id":"default","kind":"ask","title":"Ask","rank":1,"offered":true},{"id":"plan","kind":"plan","title":"Plan","rank":0,"offered":true},{"id":"dontAsk","kind":"dont_ask","title":"Don't Ask"},{"id":"yolo","kind":"full_trust","title":"YOLO","rank":9}]},{"id":"dsh","name":"DeepSeek Harness","modes":[{"id":"read-only","kind":"other","title":"Read Only","rank":0,"offered":true},{"id":"workspace-write","kind":"other","title":"Workspace Write","rank":1,"offered":true}],"raises_open":true,"default_mode":"workspace-write"}]}"#
         guard case .agents(let agents) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("agents"); return
         }
         let claude = try #require(agents.first)
         #expect(claude.id == "claude" && claude.name == "Claude" && !claude.raisesOpen && claude.defaultMode == nil)
+        // Tags name the product, and the drawer's chip its letters; an agent that names neither
+        // goes by its own name and its initials.
+        #expect(claude.productName == "Claude Code" && claude.shortName == "CC")
+        #expect(agents.last?.productName == "DeepSeek Harness" && agents.last?.shortName == "DH")
         // The mode an agent's settings start sessions in, as the plugin for DSH says it.
         #expect(agents.last?.defaultMode == "workspace-write" && agents.last?.raisesOpen == true)
         #expect(claude.offeredModes.map(\.id) == ["default", "plan"])
@@ -384,7 +392,7 @@ struct ProtocolTests {
     @Test func listsModels() throws {
         let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels(agent: nil))) as? [String: Any])
         #expect(request as? [String: String] == ["type": "list_models"])
-        let frame = #"{"type":"models","models":[{"value":"default","is_default":true,"display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","more":true,"display_name":"Opus 4.6"}]}"#
+        let frame = #"{"type":"models","models":[{"value":"default","is_default":true,"display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","more":true,"display_name":"Opus 4.6"},{"value":"deepseek-official/deepseek-v4-pro","display_name":"DeepSeek-V4-Pro","short_name":"V4-Pro","description":"DeepSeek"}]}"#
         guard case .models(let models) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("models"); return
         }
@@ -393,6 +401,9 @@ struct ProtocolTests {
                         resolvedModel: "claude-opus-5-5", effortLevels: ["low", "medium", "high", "xhigh", "max"],
                         defaultEffort: "medium", fastMode: true),
             ModelOption(value: "claude-opus-4-6", displayName: "Opus 4.6", more: true),
+            // As the plugin for DSH lists it: a chip has room for the short name alone.
+            ModelOption(value: "deepseek-official/deepseek-v4-pro", displayName: "DeepSeek-V4-Pro", shortName: "V4-Pro",
+                        description: "DeepSeek"),
         ])
         let run = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
             Request.run(RunRequest(sessionId: "s", prompt: "p", model: "opus", effort: "xhigh", fast: true)))) as? [String: Any])
@@ -457,13 +468,14 @@ struct ProtocolTests {
     }
 
     @Test func readsRecordsStraightFromTheFrame() throws {
-        let frame = Data(#"{"type":"record","line":4021,"time":"2026-11-20T10:00:01.5Z","items":[{"type":"user","text":"a/b \"q\""},{"type":"hologram"}],"meta":{"cwd":"/a","compacted":{}}}"#.utf8)
+        let frame = Data(#"{"type":"record","line":4021,"time":"2026-11-20T10:00:01.5Z","items":[{"type":"user","text":"a/b \"q\""},{"type":"hologram"},{"type":"turn_ended","duration_ms":372000}],"meta":{"cwd":"/a","compacted":{}}}"#.utf8)
         guard case .record(let line) = try #require(Response.record(fromFrame: frame)) else { Issue.record("record"); return }
         #expect(line.line == 4021)
         #expect(line.raw == frame)
         #expect(line.record.time == Date(timeIntervalSince1970: 1795168801.5))
-        // What a newer Mac adds reads as unknown, and the rest as it is.
-        #expect(line.record.items == [.user("a/b \"q\"", pictures: []), .unknown])
+        // What a newer Mac adds reads as unknown, and the rest as it is: a turn's end as the plugin
+        // for DSH writes it in its golden records.
+        #expect(line.record.items == [.user("a/b \"q\"", pictures: []), .unknown, .turnEnded(durationMs: 372_000)])
         #expect(line.record.meta == RecordMeta(cwd: "/a", compacted: RecordMeta.Compaction(preTokens: nil)))
         // Anything else goes to the decoder; an older Mac's lines say it is older.
         #expect(Response.record(fromFrame: Data(#"{"type":"caught_up","next_line":1}"#.utf8)) == nil)

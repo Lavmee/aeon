@@ -25,11 +25,12 @@ struct PlanDecisionCard: View {
 
     /// What a mode means once the plan is approved in it.
     private func meaning(_ mode: String) -> String? {
-        let known = model.agentInfo?.mode(mode)
-        return switch known?.kind {
+        guard let agent = model.agentInfo, let known = agent.mode(mode) else { return nil }
+        if model.isHostedAgent { return agent.meaning(of: known) }
+        return switch known.kind {
         case .ask: String(localized: "Asks before each edit")
         case .acceptEdits: String(localized: "Commands still ask first")
-        default: known?.meaning
+        default: agent.meaning(of: known)
         }
     }
 
@@ -49,7 +50,9 @@ struct PlanDecisionCard: View {
 
     @ViewBuilder
     private var deciding: some View {
-        let onMac = model.isFromMac(request)
+        // Claude's plan in a session on the Mac starts at its card there alone; an agent that shows
+        // its decisions in its own window too takes the plan from here as well.
+        let onMac = model.isFromMac(request) && !model.decidesBeside
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checklist")
                 .font(.system(size: 15, weight: .semibold))
@@ -100,7 +103,7 @@ struct PlanDecisionCard: View {
                     model.answer(request, .approve(mode: mode))
                 }
             } label: {
-                (onMac ? Text("Decide on \(model.hostWord)") : Text("Start"))
+                (onMac ? Text(verbatim: model.decideElsewhere) : Text("Start"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -109,6 +112,11 @@ struct PlanDecisionCard: View {
             }
             .buttonStyle(.plain)
             .macShortcut(.return)
+        }
+
+        if model.decidesBeside, model.isFromMac(request) {
+            BesideNote(agent: model.agent, product: model.agentProduct, hostWord: model.hostWord)
+            DecisionLink(title: model.decideElsewhere) { model.passToMac(request) }
         }
     }
 
