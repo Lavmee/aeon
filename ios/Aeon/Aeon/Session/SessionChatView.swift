@@ -53,7 +53,7 @@ struct SessionChatView: View {
         // The model and effort, out of the composer's chip, over the whole chat.
         .overlay {
             if let anchor = model.runSettingsAnchor {
-                let models = ModelCatalog.shared.models(hostId: model.hostId)
+                let models = model.models
                 if model.macSettings != nil {
                     // The session on the Mac: the phone's own over its menu's.
                     RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,

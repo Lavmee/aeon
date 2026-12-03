@@ -160,7 +160,7 @@ struct DecisionCard: View {
     /// An edit asked about in a session that asks before each: the answer can stop the asking.
     private var allowsAllEdits: Bool {
         request.ask.allowsAlways("edits")
-            && (model.isFromMac(request) ? model.macMode == "default" : model.mode == .standard)
+            && model.modeKind(model.isFromMac(request) ? model.macMode : model.mode) == .ask
     }
 
     /// Under the question: the agent asking, and what it is about where the block doesn't say it.

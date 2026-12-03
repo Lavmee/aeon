@@ -1,0 +1,46 @@
+import AeonCore
+import Foundation
+
+/// The agents each Mac serves sessions of, with their permission modes, as the Mac last listed
+/// them: the composer's menus have them at once, from the last launch as well, and the Mac is asked
+/// again now and then.
+@MainActor @Observable
+final class AgentCatalog {
+    static let shared = AgentCatalog()
+
+    private static let keptKey = "agents.byHost"
+    private var lists: [String: [AgentInfo]] {
+        didSet {
+            if let data = try? JSONEncoder().encode(lists) { UserDefaults.standard.set(data, forKey: Self.keptKey) }
+        }
+    }
+    /// When each Mac was last asked: its agents change only with the daemon.
+    @ObservationIgnored private var asked: [String: Date] = [:]
+
+    private init() {
+        let data = UserDefaults.standard.data(forKey: Self.keptKey)
+        lists = data.flatMap { try? JSONDecoder().decode([String: [AgentInfo]].self, from: $0) } ?? [:]
+    }
+
+    /// The Mac's agent of this id, or its first for none; none until the Mac has told.
+    func agent(_ id: String?, hostId: String?) -> AgentInfo? {
+        guard let agents = hostId.flatMap({ lists[$0] }) else { return nil }
+        guard let id else { return agents.first }
+        return agents.first { $0.id == id }
+    }
+
+    /// Asks the Mac for its agents, unless it was asked in the last ten minutes.
+    func refresh(hostId: String, host: RemoteHost) async {
+        if let last = asked[hostId], Date.now.timeIntervalSince(last) < 600 { return }
+        asked[hostId] = .now
+        do {
+            let agents = try await host.agents()
+            if lists[hostId] != agents { lists[hostId] = agents }
+        } catch let error as RemoteError where error.isOutdated {
+            // A Mac from before agents: asked again once it is updated and the app relaunched.
+        } catch {
+            // Asked again next time.
+            asked[hostId] = nil
+        }
+    }
+}

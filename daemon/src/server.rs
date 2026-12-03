@@ -15,7 +15,7 @@ use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agents::claude;
+use crate::agents::{self, claude};
 use crate::changes::Changes;
 use crate::commands::Commands;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
@@ -258,11 +258,18 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), session = %session_id, pinned, "sidebar pin set");
             write_frame(send, &Response::Done).await
         }
-        Request::ListCommands { cwd } => {
-            write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await
+        Request::ListAgents => write_frame(send, &Response::Agents { agents: agents::list() }).await,
+        Request::ListCommands { cwd, agent } => {
+            let commands =
+                if agents::is_claude(agent.as_deref()) { daemon.commands.for_phone(&cwd) } else { Vec::new() };
+            write_frame(send, &Response::Commands { commands }).await
         }
-        Request::ListModels => {
-            let models = daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await;
+        Request::ListModels { agent } => {
+            let models = if agents::is_claude(agent.as_deref()) {
+                daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await
+            } else {
+                Vec::new()
+            };
             write_frame(send, &Response::Models { models }).await
         }
         Request::WithdrawMessage { session_id, id } => {
@@ -950,7 +957,8 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Pin { .. } => "pin",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
-        Request::ListModels => "list_models",
+        Request::ListAgents => "list_agents",
+        Request::ListModels { .. } => "list_models",
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
         Request::DecisionRoute { .. } => "decision_route",

@@ -142,7 +142,7 @@ private struct RunSettings: View {
     let anchor: CGRect
 
     var body: some View {
-        let models = ModelCatalog.shared.models(hostId: model.hostId)
+        let models = model.models
         if model.macSettings != nil {
             // The session open on the Mac: this app's choice over its menu's.
             RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,

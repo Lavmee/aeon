@@ -231,10 +231,25 @@ public final class RemoteHost: Sendable {
         }
     }
 
-    /// The slash commands a session in `cwd` can run, as Claude Code on the Mac last listed them;
-    /// none from a Mac that hasn't seen any yet, and from an older one that doesn't tell.
-    public func commands(cwd: String) async throws -> [SlashCommand] {
-        let stream = try await open(.listCommands(cwd: cwd))
+    /// The agents the Mac serves sessions of, with their permission modes: the first is the one a
+    /// session without `agent` is of. Throws `RemoteError.outdated` for a Mac from before agents.
+    public func agents() async throws -> [AgentInfo] {
+        let stream = try await open(.listAgents)
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .agents(let agents): return agents
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: throw RemoteError.outdated
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
+    /// The slash commands a session of `agent` (none: the Mac's first) in `cwd` can run, as the
+    /// agent on the Mac last listed them; none from a Mac that hasn't seen any yet, and from an
+    /// older one that doesn't tell.
+    public func commands(cwd: String, agent: String? = nil) async throws -> [SlashCommand] {
+        let stream = try await open(.listCommands(cwd: cwd, agent: agent))
         defer { stream.cancel() }
         switch try await stream.next() {
         case .commands(let commands): return commands
@@ -245,10 +260,10 @@ public final class RemoteHost: Sendable {
         }
     }
 
-    /// The models a run can start with, as Claude Code on the Mac lists them; none from a Mac
-    /// whose Claude couldn't say, and from an older one that doesn't tell.
-    public func models() async throws -> [ModelOption] {
-        let stream = try await open(.listModels)
+    /// The models a run of `agent` (none: the Mac's first) can start with, as the agent on the Mac
+    /// lists them; none from an older Mac that doesn't tell.
+    public func models(agent: String? = nil) async throws -> [ModelOption] {
+        let stream = try await open(.listModels(agent: agent))
         defer { stream.cancel() }
         switch try await stream.next() {
         case .models(let models): return models

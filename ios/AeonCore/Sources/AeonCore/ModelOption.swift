@@ -3,9 +3,13 @@ import Foundation
 /// A model a run can start with, as Claude Code on the Mac lists it for its own picker. Mirrors
 /// `ModelOption` in `proto/src/lib.rs`; encodable too, for the app to keep the Mac's list.
 public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
-    /// What `claude --model` takes: an alias (`opus`), a full id (`claude-opus-4-6`), or
-    /// `default`, the account's default, which a run gets without `--model`.
+    /// What the agent takes: for Claude Code, what `claude --model` takes: an alias (`opus`), a
+    /// full id (`claude-opus-4-6`), or `default`.
     public let value: String
+    /// It stands for the account's default, which a run gets without `model`.
+    public let isDefault: Bool
+    /// The agent's picker keeps it under "More models", past the ones it shows first.
+    public let more: Bool
     /// `Opus 5.5`; `Default (recommended)` for `default`.
     public let displayName: String
     /// Claude Code's line on what it is good for.
@@ -22,12 +26,11 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
 
     public var id: String { value }
 
-    /// The account's default.
-    public var isDefault: Bool { value == "default" }
-
-    public init(value: String, displayName: String, description: String = "", resolvedModel: String? = nil,
-                effortLevels: [String] = [], defaultEffort: String? = nil, fastMode: Bool = false) {
+    public init(value: String, displayName: String, isDefault: Bool = false, more: Bool = false, description: String = "",
+                resolvedModel: String? = nil, effortLevels: [String] = [], defaultEffort: String? = nil, fastMode: Bool = false) {
         self.value = value
+        self.isDefault = isDefault
+        self.more = more
         self.displayName = displayName
         self.description = description
         self.resolvedModel = resolvedModel
@@ -39,6 +42,8 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         value = try c.decode(String.self, forKey: .value)
+        isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
         displayName = try c.decode(String.self, forKey: .displayName)
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         resolvedModel = try c.decodeIfPresent(String.self, forKey: .resolvedModel)
@@ -49,7 +54,8 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case value, description
+        case value, description, more
+        case isDefault = "is_default"
         case displayName = "display_name"
         case resolvedModel = "resolved_model"
         case effortLevels = "effort_levels"

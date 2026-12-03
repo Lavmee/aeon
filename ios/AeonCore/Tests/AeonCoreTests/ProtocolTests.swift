@@ -11,7 +11,7 @@ struct ProtocolTests {
         #expect(object["tail"] as? Int == 50)
         #expect(object["from_line"] == nil)
 
-        let run = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", permissionMode: .acceptEdits)))
+        let run = try JSONEncoder().encode(Request.run(RunRequest(sessionId: "s", prompt: "hi", permissionMode: "acceptEdits")))
         let runObject = try #require(try JSONSerialization.jsonObject(with: run) as? [String: Any])
         #expect(runObject["permission_mode"] as? String == "acceptEdits")
         #expect(runObject["thinking"] == nil)
@@ -323,10 +323,13 @@ struct ProtocolTests {
     }
 
     @Test func listsSlashCommands() throws {
-        let request = try JSONEncoder().encode(Request.listCommands(cwd: "/Users/me/app"))
+        let request = try JSONEncoder().encode(Request.listCommands(cwd: "/Users/me/app", agent: nil))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
         #expect(object["type"] as? String == "list_commands")
         #expect(object["cwd"] as? String == "/Users/me/app")
+        #expect(object["agent"] == nil, "a Mac from before agents takes the request as it was")
+        let ofAgent = try JSONEncoder().encode(Request.listCommands(cwd: "/a", agent: "dsh"))
+        #expect(try JSONSerialization.jsonObject(with: ofAgent) as? [String: String] == ["type": "list_commands", "cwd": "/a", "agent": "dsh"])
         let frame = #"{"type":"commands","commands":[{"name":"compact","description":"Clear history"},{"name":"review","description":"Review a PR","argument_hint":"<pr>"}]}"#
         guard case .commands(let commands) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("commands"); return
@@ -335,6 +338,30 @@ struct ProtocolTests {
             SlashCommand(name: "compact", description: "Clear history"),
             SlashCommand(name: "review", description: "Review a PR", argumentHint: "<pr>"),
         ])
+    }
+
+    @Test func listsAgentsWithTheirModes() throws {
+        let request = try JSONEncoder().encode(Request.listAgents)
+        #expect(try JSONSerialization.jsonObject(with: request) as? [String: String] == ["type": "list_agents"])
+        // As `an_agent_leaves_out_what_it_doesnt_say` in proto writes it, and a mode of a kind this
+        // app doesn't know.
+        let frame = #"{"type":"agents","agents":[{"id":"claude","name":"Claude","modes":[{"id":"default","kind":"ask","title":"Ask","rank":1,"offered":true},{"id":"plan","kind":"plan","title":"Plan","rank":0,"offered":true},{"id":"dontAsk","kind":"dont_ask","title":"Don't Ask"},{"id":"yolo","kind":"full_trust","title":"YOLO","rank":9}]}]}"#
+        guard case .agents(let agents) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("agents"); return
+        }
+        let claude = try #require(agents.first)
+        #expect(claude.id == "claude" && claude.name == "Claude" && !claude.raisesOpen)
+        #expect(claude.offeredModes.map(\.id) == ["default", "plan"])
+        #expect(claude.mode("yolo")?.kind == .other && claude.mode("yolo")?.title == "YOLO")
+        #expect(claude.mode(of: .ask)?.id == "default")
+        // An open session goes only lower from here, and not to or from a mode outside the order.
+        #expect(claude.canMoveOpen(from: "default", to: "plan"))
+        #expect(!claude.canMoveOpen(from: "plan", to: "default"))
+        #expect(!claude.canMoveOpen(from: "dontAsk", to: "plan"))
+        let raising = AgentInfo(id: "dsh", name: "DeepSeek", modes: claude.modes, raisesOpen: true)
+        #expect(raising.canMoveOpen(from: "plan", to: "default"))
+        // Kept by the app as the Mac sent it.
+        #expect(try JSONDecoder().decode([AgentInfo].self, from: JSONEncoder().encode(agents)) == agents)
     }
 
     @Test func readsAndSetsTheDecisionRoute() throws {
@@ -353,16 +380,17 @@ struct ProtocolTests {
     }
 
     @Test func listsModels() throws {
-        let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels)) as? [String: Any])
-        #expect(request["type"] as? String == "list_models")
-        let frame = #"{"type":"models","models":[{"value":"default","display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","display_name":"Opus 4.6"}]}"#
+        let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels(agent: nil))) as? [String: Any])
+        #expect(request as? [String: String] == ["type": "list_models"])
+        let frame = #"{"type":"models","models":[{"value":"default","is_default":true,"display_name":"Default (recommended)","description":"Opus 5.5","resolved_model":"claude-opus-5-5","effort_levels":["low","medium","high","xhigh","max"],"default_effort":"medium","fast_mode":true},{"value":"claude-opus-4-6","more":true,"display_name":"Opus 4.6"}]}"#
         guard case .models(let models) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("models"); return
         }
         #expect(models == [
-            ModelOption(value: "default", displayName: "Default (recommended)", description: "Opus 5.5", resolvedModel: "claude-opus-5-5",
-                        effortLevels: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", fastMode: true),
-            ModelOption(value: "claude-opus-4-6", displayName: "Opus 4.6"),
+            ModelOption(value: "default", displayName: "Default (recommended)", isDefault: true, description: "Opus 5.5",
+                        resolvedModel: "claude-opus-5-5", effortLevels: ["low", "medium", "high", "xhigh", "max"],
+                        defaultEffort: "medium", fastMode: true),
+            ModelOption(value: "claude-opus-4-6", displayName: "Opus 4.6", more: true),
         ])
         let run = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
             Request.run(RunRequest(sessionId: "s", prompt: "p", model: "opus", effort: "xhigh", fast: true)))) as? [String: Any])
@@ -371,7 +399,7 @@ struct ProtocolTests {
         let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(
             Request.run(RunRequest(sessionId: "s", prompt: "p")))) as? [String: Any])
         #expect(plain["effort"] == nil && plain["fast"] == nil)
-        #expect(models[0].isDefault)
+        #expect(models[0].isDefault && !models[1].isDefault)
         // Kept by the app as the Mac sent it.
         let kept = try JSONDecoder().decode([ModelOption].self, from: JSONEncoder().encode(models))
         #expect(kept == models)

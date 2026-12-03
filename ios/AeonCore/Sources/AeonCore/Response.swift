@@ -54,9 +54,11 @@ public enum Response: Decodable, Sendable {
     case done
     /// Where an `upload` put the file on the Mac.
     case uploaded(path: String)
-    /// The slash commands of a `list_commands`, in Claude Code's order.
+    /// The agents of a `list_agents`: the first is the one a session without `agent` is of.
+    case agents([AgentInfo])
+    /// The slash commands of a `list_commands`, in the agent's order.
     case commands([SlashCommand])
-    /// The models of a `list_models`, in Claude Code's order: its default first.
+    /// The models of a `list_models`, in the agent's order: its default first.
     case models([ModelOption])
     /// Where decisions of the sessions open on the Mac go now (`decision_route`).
     case decisionRoute(DecisionRoute)
@@ -70,7 +72,7 @@ public enum Response: Decodable, Sendable {
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models
+        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models, agents
         case tokens, window, parts, error, system, tools, data, route
         case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages, steers
         case waitingFor = "waiting_for"
@@ -179,6 +181,8 @@ public enum Response: Decodable, Sendable {
             self = .done
         case "uploaded":
             self = .uploaded(path: try c.decode(String.self, forKey: .path))
+        case "agents":
+            self = .agents(try c.decode([AgentInfo].self, forKey: .agents))
         case "commands":
             self = .commands(try c.decode([SlashCommand].self, forKey: .commands))
         case "models":

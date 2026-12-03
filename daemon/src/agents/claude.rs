@@ -22,7 +22,9 @@ use serde_json::{Map, Value};
 
 mod decision;
 pub mod events;
+mod info;
 pub use decision::{ask, verdict};
+pub use info::{ID, info};
 
 /// What Claude Code records when someone stops a turn.
 const INTERRUPTED: &str = "[Request interrupted";

@@ -15,7 +15,8 @@ struct NewSessionScreen: View {
         get { choice.folder }
         nonmutating set { choice.folder = newValue }
     }
-    @State private var mode = PermissionMode.lastPicked
+    /// The mode picked here; until one is, the one last picked that the agent has.
+    @State private var pickedMode: String?
     @State private var runChoice = RunChoice.lastPicked
     /// The composer's chip in the window while the card with the model and effort is open over it.
     @State private var runSettingsAnchor: CGRect?
@@ -49,7 +50,7 @@ struct NewSessionScreen: View {
                 }
                 NewSessionField(folderName: folder.map { URL(fileURLWithPath: $0).lastPathComponent }, isStarting: isStarting,
                                 commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder) } ?? [],
-                                mode: $mode, choice: runChoice, card: $runSettingsAnchor,
+                                agent: agent, mode: mode, choice: runChoice, card: $runSettingsAnchor,
                                 models: ModelCatalog.shared.models(hostId: model.currentHostId), start: start)
             }
             .composerBackdrop()
@@ -100,16 +101,27 @@ struct NewSessionScreen: View {
         .onChange(of: model.recentFolders.first) { _, recent in
             if !choice.isPicked { folder = recent }
         }
-        // The Mac's models, for the composer's menu.
+        // The Mac's agents and models, for the composer's menus.
         .task(id: model.currentHostId) {
             guard let hostId = model.currentHostId, let host = model.remote else { return }
+            async let agents: Void = AgentCatalog.shared.refresh(hostId: hostId, host: host)
             await ModelCatalog.shared.refresh(hostId: hostId, host: host)
+            await agents
         }
         // The folder's own commands, for the composer's menu.
         .task(id: folder) {
             guard let folder, let hostId = model.currentHostId, let host = model.remote else { return }
             await CommandCatalog.shared.refresh(hostId: hostId, cwd: folder, host: host)
         }
+    }
+
+    /// The Mac's first agent, which a new session is of.
+    private var agent: AgentInfo? {
+        AgentCatalog.shared.agent(nil, hostId: model.currentHostId)
+    }
+
+    private var mode: Binding<String?> {
+        Binding(get: { pickedMode ?? AgentMode.lastPicked(in: agent) }, set: { pickedMode = $0 })
     }
 
     private func start(_ message: String) {
@@ -124,7 +136,7 @@ struct NewSessionScreen: View {
         first = ChatMessage(id: first?.id ?? UUID().uuidString, .outgoing, shown, date: .now, status: .sending(progress: 0))
         Task {
             do {
-                let route = try await model.startSession(in: folder, prompt: prompt, mode: mode, choice: runChoice)
+                let route = try await model.startSession(in: folder, prompt: prompt, mode: mode.wrappedValue, choice: runChoice)
                 onStarted(route)
             } catch {
                 first?.status = .failed
@@ -141,7 +153,8 @@ private struct NewSessionField: View {
     let isStarting: Bool
     /// What a session in the folder can run as `/name`.
     let commands: [SlashCommand]
-    @Binding var mode: PermissionMode
+    let agent: AgentInfo?
+    @Binding var mode: String?
     let choice: RunChoice
     @Binding var card: CGRect?
     let models: [ModelOption]
@@ -164,7 +177,8 @@ private struct NewSessionField: View {
             isFast: choice.isFast(in: models)
         ) {
             AttachButton(attachments: attachments)
-            RunSettingsButtons(mode: $mode, choice: choice, models: models, card: $card, note: String(localized: "For this session"))
+            RunSettingsButtons(agent: agent, mode: $mode, choice: choice, models: models, card: $card,
+                               note: String(localized: "For this session"))
         }
     }
 

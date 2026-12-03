@@ -250,6 +250,8 @@ impl Summary {
         }
         Some(SessionInfo {
             id: path.file_stem()?.to_str()?.to_string(),
+            // A Claude Code transcript: the first agent's, which a session names by none.
+            agent: None,
             project: path.parent()?.file_name()?.to_str()?.to_string(),
             cwd: self.cwd.clone(),
             title,

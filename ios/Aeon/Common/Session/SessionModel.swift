@@ -43,13 +43,19 @@ final class SessionModel {
     private(set) var phase = Phase.idle
     private(set) var streamError: String?
     var runError: String?
+    /// The agent's id (`SessionInfo.agent`); none for the Mac's first, Claude Code.
+    private(set) var agent: String?
+    /// The agent with its modes, once the Mac has listed them.
+    var agentInfo: AgentInfo? { AgentCatalog.shared.agent(agent, hostId: hostId) }
+    /// The models the agent's runs start with, which the phone also puts over a Mac session's.
+    var models: [ModelOption] { ModelCatalog.shared.models(hostId: hostId, agent: agent) }
     /// The mode this phone's next run in the session starts in: the one picked or a plan went on
-    /// in here, otherwise the one last picked anywhere.
-    var mode: PermissionMode {
-        get { chosenMode ?? .lastPicked }
+    /// in here, otherwise the one last picked anywhere that the agent has.
+    var mode: String? {
+        get { chosenMode ?? AgentMode.lastPicked(in: agentInfo) }
         set { chosenMode = newValue }
     }
-    private var chosenMode: PermissionMode?
+    private var chosenMode: String?
     /// The model, effort and fast mode this phone's next run in the session starts with: the
     /// ones picked here, otherwise the ones last picked anywhere.
     var choice: RunChoice {
@@ -537,10 +543,11 @@ final class SessionModel {
                 streamError = nil
                 isReconnecting = false
                 if let cwd {
-                    Task { await CommandCatalog.shared.refresh(hostId: hostId, cwd: cwd, host: host) }
+                    Task { await CommandCatalog.shared.refresh(hostId: hostId, cwd: cwd, agent: agent, host: host) }
                 }
                 // A session on the Mac picks from them too: the phone puts its own over the Mac's.
-                Task { await ModelCatalog.shared.refresh(hostId: hostId, host: host) }
+                Task { await ModelCatalog.shared.refresh(hostId: hostId, agent: agent, host: host) }
+                Task { await AgentCatalog.shared.refresh(hostId: hostId, host: host) }
                 if runLost || runsOnHost {
                     await rejoinRun()
                 }
@@ -742,6 +749,7 @@ final class SessionModel {
     /// What the session list knows of the session, before a subscription says more: where its
     /// queued messages should go.
     func seed(from info: SessionInfo) {
+        agent = info.agent
         if desktop == nil, let presence = info.desktop {
             desktop = presence
         }
@@ -848,7 +856,7 @@ final class SessionModel {
     var edits: [FileEdit] { transcript.edits }
 
     /// The slash commands the composer offers: those of the session's folder.
-    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd) }
+    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd, agent: agent) }
 
     // MARK: Sending, and the queue for when the Mac is away
 
@@ -1048,7 +1056,7 @@ final class SessionModel {
 
     private func startRun(with text: String, id: String) async throws {
         phase = .starting
-        let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
+        let asked = choice.request(in: models)
         let run = try await host.run(RunRequest(sessionId: sessionId, prompt: text, permissionMode: mode, model: asked.model,
                                                 thinking: asked.thinking, effort: asked.effort, fast: asked.fast))
         attach(run, events: run.events())
@@ -1108,7 +1116,7 @@ final class SessionModel {
         runTasks = []
         runStartedAt = .now
         // A model with effort thinks as it sees fit: the transcript tells.
-        runThinks = choice.request(in: ModelCatalog.shared.models(hostId: hostId)).thinking
+        runThinks = choice.request(in: models).thinking
         runMessageID = nil
         runReachedClaude = false
         phase = .working
@@ -1364,10 +1372,10 @@ final class SessionModel {
             return
         }
         deniedLast = !reply.allows && reply != .pass
-        if let mode = Self.mode(after: reply) {
+        if let mode = mode(after: reply) {
             if isFromMac(request), request.ask.kind != .plan {
                 // The session on the Mac takes it with the answer (a plan only its own card starts).
-                pendingMacMode = mode.rawValue
+                pendingMacMode = mode
             }
             // The next message from here goes on in it, not back into planning.
             self.mode = mode
@@ -1384,13 +1392,19 @@ final class SessionModel {
         }
     }
 
-    /// The mode the session goes on in after the reply: a plan's, or edits without asking.
-    private static func mode(after reply: Reply) -> PermissionMode? {
+    /// The mode the session goes on in after the reply: a plan's, or the agent's that edits
+    /// without asking.
+    private func mode(after reply: Reply) -> String? {
         switch reply {
-        case .approve(let mode): mode.flatMap(PermissionMode.init(rawValue:))
-        case .allowAlways("edits"): .acceptEdits
+        case .approve(let mode): mode
+        case .allowAlways("edits"): agentInfo?.mode(of: .acceptEdits)?.id
         default: nil
         }
+    }
+
+    /// What one of the agent's modes is; none until the Mac has listed them.
+    func modeKind(_ id: String?) -> AgentMode.Kind? {
+        agentInfo?.mode(id)?.kind
     }
 
     /// A refusal of `request`, with what the agent reads of it when it reads one: the person's

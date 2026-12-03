@@ -1,7 +1,7 @@
 import AeonCore
 import Foundation
 
-/// What a run of Claude starts with besides the permission mode: the model, how hard it works,
+/// What a run of an agent starts with besides the permission mode: the model, how hard it works,
 /// fast mode, and for a model without effort whether it thinks. The one picked last is a new
 /// session's, and that of every session where nothing was picked.
 struct RunChoice: Hashable, Sendable {
@@ -40,7 +40,8 @@ struct RunChoice: Hashable, Sendable {
 
     /// The model as the Mac lists it; none while it hasn't said.
     func option(in models: [ModelOption]) -> ModelOption? {
-        models.first { $0.value == (model ?? "default") }
+        guard let model else { return models.first(where: \.isDefault) }
+        return models.first { $0.value == model }
     }
 
     /// The levels of the model; none for one without effort, or one the Mac didn't list.

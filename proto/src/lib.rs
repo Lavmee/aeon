@@ -12,9 +12,10 @@
 //! A `Subscribe` stream of any session also says what Claude's requests carry
 //! besides the conversation (`ContextBase`), as the transcript records it.
 //!
-//! `ListCommands` gives the slash commands a session in a folder can run, for the
-//! phone's composer: a message that starts with `/name` runs that command. `ListModels`
-//! gives the models Claude on the Mac offers, as its own model picker lists them.
+//! `ListAgents` gives the agents the daemon serves sessions of, each with its permission modes
+//! (see [`agent`]). `ListCommands` gives the slash commands an agent's session in a folder can
+//! run, for the phone's composer: a message that starts with `/name` runs that command.
+//! `ListModels` gives the models an agent on the Mac offers, as its own model picker lists them.
 //!
 //! `SetPush` gives the daemon where to send this phone's push notifications: a session
 //! on the Mac that waits for a decision while nobody uses the Mac. An app the developer built
@@ -44,6 +45,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+pub mod agent;
 pub mod decision;
 pub mod push;
 pub mod run;
@@ -209,13 +211,24 @@ pub enum Request {
         /// The bytes, base64; at most `MAX_UPLOAD_BYTES` of them.
         data: String,
     },
-    /// The slash commands a session in `cwd` can run from a phone, as Claude Code on the Mac
-    /// last listed them for that folder (or for another, when it hasn't yet). Answered with
-    /// `Commands`; an empty list when none was seen yet.
-    ListCommands { cwd: String },
-    /// The models a run can start with, as Claude Code on the Mac lists them for its own picker
-    /// (the desktop app's too). Answered with `Models`; an empty list when Claude couldn't say.
-    ListModels,
+    /// The agents the daemon serves sessions of, with their permission modes. Answered with
+    /// `Agents`.
+    ListAgents,
+    /// The slash commands a session of `agent` (none: the first of `Agents`) in `cwd` can run
+    /// from a phone, as the agent on the Mac last listed them for that folder (or for another,
+    /// when it hasn't yet). Answered with `Commands`; an empty list when none was seen yet, or the
+    /// daemon serves no such agent.
+    ListCommands {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
+    /// The models a run of `agent` (none: the first of `Agents`) can start with, as the agent on
+    /// the Mac lists them for its own picker (Claude's desktop app's too). Answered with `Models`.
+    ListModels {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
     /// Where this phone takes push notifications, or none to stop them. Answered with `Done`.
     SetPush {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -716,11 +729,16 @@ pub enum Response {
     Uploaded {
         path: String,
     },
-    /// The slash commands of `Request::ListCommands`, in the order Claude Code lists them.
+    /// The agents of `Request::ListAgents`; the first is the one a session or request without
+    /// `agent` is of.
+    Agents {
+        agents: Vec<agent::AgentInfo>,
+    },
+    /// The slash commands of `Request::ListCommands`, in the order the agent lists them.
     Commands {
         commands: Vec<SlashCommand>,
     },
-    /// The models of `Request::ListModels`, in Claude Code's order: its default first.
+    /// The models of `Request::ListModels`, in the agent's order: its default first.
     Models {
         models: Vec<ModelOption>,
     },
@@ -824,6 +842,9 @@ pub struct LimitWindow {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SessionInfo {
     pub id: String,
+    /// The agent's id (`Response::Agents`); none for Claude Code, the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// Folder name under `~/.claude/projects`.
     pub project: String,
     pub cwd: Option<String>,
@@ -874,12 +895,18 @@ pub struct SlashCommand {
     pub argument_hint: Option<String>,
 }
 
-/// A model a run can start with, as Claude Code lists it.
+/// A model a run can start with, as its agent lists it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ModelOption {
-    /// What `claude --model` takes: an alias (`opus`), a full id (`claude-opus-4-6`), or
-    /// `default`, the account's default, which a run gets without `--model`.
+    /// What the agent takes: for Claude Code, what `claude --model` takes: an alias (`opus`), a
+    /// full id (`claude-opus-4-6`), or `default`.
     pub value: String,
+    /// It stands for the account's default, which a run gets without `model`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_default: bool,
+    /// The agent's picker keeps it under "More models", past the ones it shows first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// `Opus 5.5`; `Default (recommended)` for `default`.
     pub display_name: String,
     /// Claude Code's line on what it is good for.
@@ -1337,7 +1364,9 @@ mod tests {
     #[test]
     fn commands_json_shape() {
         let req: Request = serde_json::from_str(r#"{"type":"list_commands","cwd":"/Users/me/app"}"#).unwrap();
-        assert!(matches!(req, Request::ListCommands { cwd } if cwd == "/Users/me/app"));
+        assert!(matches!(req, Request::ListCommands { cwd, agent: None } if cwd == "/Users/me/app"));
+        let of: Request = serde_json::from_str(r#"{"type":"list_commands","cwd":"/a","agent":"dsh"}"#).unwrap();
+        assert!(matches!(of, Request::ListCommands { agent: Some(agent), .. } if agent == "dsh"));
         let reply = Response::Commands {
             commands: vec![
                 SlashCommand { name: "compact".into(), description: "Clear history".into(), argument_hint: None },
@@ -1377,11 +1406,17 @@ mod tests {
     #[test]
     fn models_json_shape() {
         let req: Request = serde_json::from_str(r#"{"type":"list_models"}"#).unwrap();
-        assert!(matches!(req, Request::ListModels));
+        assert!(matches!(req, Request::ListModels { agent: None }), "a client from before agents asks for Claude's");
+        assert_eq!(
+            serde_json::to_string(&Request::ListModels { agent: Some("dsh".into()) }).unwrap(),
+            r#"{"type":"list_models","agent":"dsh"}"#
+        );
         let reply = Response::Models {
             models: vec![
                 ModelOption {
                     value: "default".into(),
+                    is_default: true,
+                    more: false,
                     display_name: "Default (recommended)".into(),
                     description: "Opus 5.5 · Best for everyday tasks".into(),
                     resolved_model: Some("claude-opus-5-5".into()),
@@ -1391,6 +1426,8 @@ mod tests {
                 },
                 ModelOption {
                     value: "claude-haiku-4-5".into(),
+                    is_default: false,
+                    more: true,
                     display_name: "Haiku 4.5".into(),
                     description: String::new(),
                     resolved_model: None,
@@ -1403,10 +1440,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),
             serde_json::json!({"type": "models", "models": [
-                {"value": "default", "display_name": "Default (recommended)", "description": "Opus 5.5 · Best for everyday tasks",
+                {"value": "default", "is_default": true, "display_name": "Default (recommended)", "description": "Opus 5.5 · Best for everyday tasks",
                  "resolved_model": "claude-opus-5-5", "effort_levels": ["low", "medium", "high", "xhigh", "max"],
                  "default_effort": "medium", "fast_mode": true},
-                {"value": "claude-haiku-4-5", "display_name": "Haiku 4.5", "description": ""},
+                {"value": "claude-haiku-4-5", "more": true, "display_name": "Haiku 4.5", "description": ""},
             ]})
         );
         // As the daemon before effort sent it.

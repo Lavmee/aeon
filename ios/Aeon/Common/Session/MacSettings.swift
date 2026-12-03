@@ -1,10 +1,11 @@
 import AeonCore
 import Foundation
 
-/// The settings of a session open in Claude on the Mac, as the composer shows and changes them.
-/// The desktop app keeps its own: the mode goes through its switch, which from the session itself
-/// only goes lower; the model and effort it lets no session change, so the phone puts its own over
-/// them in each request (the mod does) and the Mac's menu goes on showing its own.
+/// The settings of a session open in the agent's window on the Mac, as the composer shows and
+/// changes them. The window keeps its own: the mode goes through its switch, which from the
+/// session itself may only go lower (`AgentInfo.raisesOpen`); the model and effort Claude's desktop
+/// app lets no session change, so the phone puts its own over them in each request (the mod does)
+/// and the Mac's menu goes on showing its own.
 extension SessionModel {
     /// What the session's mod told; none from a mod or daemon of before.
     var macSettings: DesktopSettings? { desktop?.settings }
@@ -16,7 +17,7 @@ extension SessionModel {
     var macChoice: RunChoice {
         get {
             if let pendingMacChoice { return pendingMacChoice }
-            let models = macModels
+            let models = self.models
             let baseline = macBaseline(in: models)
             guard let settings = macSettings, settings.isOverridden else { return baseline }
             return RunChoice(model: settings.overrideModel.map { MacModel.value(of: $0, in: models) } ?? baseline.model,
@@ -38,16 +39,15 @@ extension SessionModel {
         RunChoice(model: macSettings?.model.flatMap { MacModel.value(of: $0, in: models) }, effort: macSettings?.effort)
     }
 
-    var macModels: [ModelOption] { ModelCatalog.shared.models(hostId: hostId) }
-
-    /// Puts the session in a lower mode; a higher one is the Mac's to pick.
-    func setMacMode(_ mode: PermissionMode) {
-        guard let settings = macSettings, settings.setsMode, let current = macMode, mode.rawValue != current,
-              MacMode.canLower(from: current, to: mode.rawValue) else { return }
-        pendingMacMode = mode.rawValue
+    /// Puts the session in another mode, where the agent lets it go from here: for Claude, only a
+    /// lower one, as a higher one is the Mac's to pick.
+    func setMacMode(_ mode: String) {
+        guard let settings = macSettings, settings.setsMode, let current = macMode, mode != current,
+              agentInfo?.canMoveOpen(from: current, to: mode) == true else { return }
+        pendingMacMode = mode
         Task {
             do {
-                try await host.desktop(sessionId: sessionId, .setMode(mode.rawValue))
+                try await host.desktop(sessionId: sessionId, .setMode(mode))
             } catch {
                 macSettingsRefused(error.localizedDescription)
             }
@@ -57,7 +57,7 @@ extension SessionModel {
     /// What the phone tells the Mac's mod for a choice: the model and effort that differ from its
     /// menu's, or nothing to take the phone's off.
     private func sendOverride(_ choice: RunChoice) async {
-        let models = macModels
+        let models = self.models
         let picked = MacModel.id(of: choice.model, in: models)
         let level = choice.level(in: models)
         let sameModel = picked == macSettings?.model
@@ -91,26 +91,6 @@ extension SessionModel {
     }
 }
 
-/// The desktop app's permission modes, from the one that does least without asking.
-enum MacMode {
-    private static let order = ["plan", "default", "acceptEdits", "auto", "bypassPermissions"]
-
-    /// From the session itself the app goes only lower; higher, it asks the person at the Mac.
-    static func canLower(from current: String, to mode: String) -> Bool {
-        guard let from = order.firstIndex(of: current), let to = order.firstIndex(of: mode) else { return false }
-        return to < from
-    }
-
-    static func title(_ mode: String) -> String {
-        if let known = PermissionMode(rawValue: mode) { return known.title }
-        return switch mode {
-        case "bypassPermissions": String(localized: "Bypass Permissions")
-        case "dontAsk": String(localized: "Don't Ask")
-        default: mode
-        }
-    }
-}
-
 /// The Mac's model ids (`claude-opus-5-5`) as the card's choices, and back.
 enum MacModel {
     /// The choice for a model the Mac names: its alias where the list has one (`opus`), the
@@ -124,6 +104,6 @@ enum MacModel {
 
     /// The id a choice stands for now: what a request names.
     static func id(of value: String?, in models: [ModelOption]) -> String? {
-        models.first { $0.value == (value ?? "default") }?.resolvedModel ?? value
+        RunChoice(model: value).option(in: models)?.resolvedModel ?? value
     }
 }

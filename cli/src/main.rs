@@ -133,12 +133,22 @@ enum Command {
     Upload {
         file: PathBuf,
     },
+    /// The agents the Mac serves sessions of, with their permission modes, as the phone's mode
+    /// menu offers them.
+    Agents,
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
     Commands {
         cwd: String,
+        /// The agent's id (`aeon agents`); none for the first.
+        #[arg(long)]
+        agent: Option<String>,
     },
     /// The models a run can start with, as the phone's model menu lists them.
-    Models,
+    Models {
+        /// The agent's id (`aeon agents`); none for the first.
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// Where the decisions of sessions open on the Mac go; with a route, set it first:
     /// while-open | phone | mac.
     Route {
@@ -400,9 +410,29 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Commands { cwd } => {
+        Command::Agents => {
             let conn = connect(&endpoint, &home).await?;
-            let (mut send, mut recv) = request(&conn, &Request::ListCommands { cwd }).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListAgents).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Agents { agents }) => {
+                    for agent in agents {
+                        let raises = if agent.raises_open { "" } else { ", open sessions only lower their mode" };
+                        println!("{}  {}{raises}", agent.id, agent.name);
+                        for mode in agent.modes {
+                            let rank = mode.rank.map_or("-".to_string(), |r| r.to_string());
+                            let offered = if mode.offered { "" } else { "  (not offered)" };
+                            println!("  {rank} {}  {} [{:?}]{offered}", mode.id, mode.title, mode.kind);
+                        }
+                    }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Commands { cwd, agent } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListCommands { cwd, agent }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Commands { commands }) => {
@@ -415,9 +445,9 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Models => {
+        Command::Models { agent } => {
             let conn = connect(&endpoint, &home).await?;
-            let (mut send, mut recv) = request(&conn, &Request::ListModels).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListModels { agent }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Models { models }) => {
@@ -434,7 +464,14 @@ async fn main() -> Result<()> {
                             )
                         };
                         let fast = if m.fast_mode { ", fast mode" } else { "" };
-                        println!("{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
+                        let place = if m.is_default {
+                            "default  "
+                        } else if m.more {
+                            "more  "
+                        } else {
+                            ""
+                        };
+                        println!("{place}{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
                     }
                 }
                 Some(Response::Error { message }) => bail!(message),

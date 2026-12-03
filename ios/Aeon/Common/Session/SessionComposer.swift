@@ -47,7 +47,8 @@ struct SessionComposer: View {
                             .minimumScaleFactor(0.85)
                             .padding(.horizontal, 4)
                     } else {
-                        RunSettingsButtons(mode: $model.mode, choice: model.choice, models: models, card: $model.runSettingsAnchor)
+                        RunSettingsButtons(agent: model.agentInfo, mode: $model.mode, choice: model.choice, models: models,
+                                           card: $model.runSettingsAnchor)
                     }
                 }
             }
@@ -69,7 +70,7 @@ struct SessionComposer: View {
     }
 
     private var models: [ModelOption] {
-        ModelCatalog.shared.models(hostId: model.hostId)
+        model.models
     }
 
     private var placeholder: String {

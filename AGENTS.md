@@ -154,7 +154,10 @@ new ones.
   answers `known: false` until it has seen the session's poll, and the mod repeats. The phone
   changes the mode with the same desktop tool (`set_session_permission_mode`), which from within the
   session only goes down (`plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`); up
-  only through the card on the Mac, so such items are disabled in the phone's menu. Up is possible
+  only through the card on the Mac, so such items are disabled in the phone's menu. That order and
+  rule are Claude's entry in the agents' catalog (`daemon/src/agents/claude/info.rs`: each mode's
+  `rank`, `raises_open: false`), which the apps get with `list_agents` and go by
+  (`AgentInfo.canMoveOpen`). Up is possible
   through an answer to a permission: "Allow All Edits" is `setMode acceptEdits` in
   `updated_permissions`, as "Yes, allow all edits" in Claude Code; the desktop follows the mode the
   process reports (`system/status`) and switches its menu itself. A session at the desktop can't
@@ -315,13 +318,21 @@ new ones.
   older than 6 hours, on `list_models` the daemon starts Claude just for these requests: no message,
   with `--no-session-persistence` and `disableAllHooks`, so the model isn't called and no session is
   written (about 10 s for 14 models). A daemon run with other models in its `initialize` makes the
-  list old. The last list is in `models.json` (`FORMAT`: a list of an older format is asked again).
+  list old. The last list is in `models.json` (`FORMAT`: a list of an older format is asked again);
+  until there is one, the daemon gives the aliases Claude Code always takes (`default`, `opus`,
+  `sonnet`, `haiku`). The daemon marks the model a run without `model` gets (`is_default`) and the
+  ones the menu keeps under "More models" (`more`: full `claude-…` ids), so the apps don't read
+  Claude's names.
   A run takes effort with the `--effort` flag and fast mode with `--settings {"fastMode":true}`: in
   SDK runs Claude Code turns it on only that way.
-- The phone keeps the Macs' lists in `Shared/ModelCatalog.swift`. A run's choice is `RunChoice`
+- The phone keeps each Mac's lists by agent: the agents and their modes in
+  `Shared/AgentCatalog.swift`, models in `Shared/ModelCatalog.swift`, slash commands in
+  `Shared/SlashCommands.swift`. A mode is the agent's id for it, named in the app's words by its
+  `kind` (`Shared/PermissionModePicker.swift`). A run's choice is `RunChoice`
   (`Shared/RunChoice.swift`): model, effort (none means the model's default, which then follows a
   new model), fast mode, thinking for a model without effort. It and the mode are remembered
-  (`RunChoice.lastPicked`, `PermissionMode.lastPicked`); approving a plan while switching the mode is
+  (`RunChoice.lastPicked`, `AgentMode.lastPicked`: a session of an agent that doesn't offer the mode
+  starts in its mode that asks first); approving a plan while switching the mode is
   only for one's own session. The "Model & Effort" card (`Shared/RunSettingsCard.swift`) is drawn
   over the whole chat screen, not from the field: the field lives in a hosting controller of its own
   inside the SDK and can't draw past its edges. Where the chip and the field's top are, the card

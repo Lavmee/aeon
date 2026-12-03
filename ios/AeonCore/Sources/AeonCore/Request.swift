@@ -25,10 +25,12 @@ public enum Request: Encodable, Sendable {
     case reply(sessionId: String, requestId: String, reply: Reply)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
-    /// The slash commands a session in `cwd` can run.
-    case listCommands(cwd: String)
-    /// The models a run can start with, as Claude Code on the Mac lists them.
-    case listModels
+    /// The agents the Mac serves sessions of, with their permission modes.
+    case listAgents
+    /// The slash commands a session of `agent` (none: the Mac's first) in `cwd` can run.
+    case listCommands(cwd: String, agent: String?)
+    /// The models a run of `agent` (none: the Mac's first) can start with, as it lists them.
+    case listModels(agent: String?)
     /// Where this phone takes push notifications; none stops them.
     case setPush(PushTarget?)
     /// A push to this phone, to show that pushes reach it.
@@ -54,6 +56,7 @@ public enum Request: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
         case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
+        case agent
         case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -99,7 +102,7 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(run.sessionId, forKey: .sessionId)
             try container.encodeIfPresent(run.cwd, forKey: .cwd)
             try container.encode(run.prompt, forKey: .prompt)
-            try container.encodeIfPresent(run.permissionMode?.rawValue, forKey: .permissionMode)
+            try container.encodeIfPresent(run.permissionMode, forKey: .permissionMode)
             try container.encodeIfPresent(run.model, forKey: .model)
             try container.encodeIfPresent(run.thinking, forKey: .thinking)
             try container.encodeIfPresent(run.effort, forKey: .effort)
@@ -138,11 +141,15 @@ public enum Request: Encodable, Sendable {
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encode(data.base64EncodedString(), forKey: .data)
-        case .listCommands(let cwd):
+        case .listAgents:
+            try container.encode("list_agents", forKey: .type)
+        case .listCommands(let cwd, let agent):
             try container.encode("list_commands", forKey: .type)
             try container.encode(cwd, forKey: .cwd)
-        case .listModels:
+            try container.encodeIfPresent(agent, forKey: .agent)
+        case .listModels(let agent):
             try container.encode("list_models", forKey: .type)
+            try container.encodeIfPresent(agent, forKey: .agent)
         case .setPush(let target):
             try container.encode("set_push", forKey: .type)
             try container.encodeIfPresent(target, forKey: .target)
