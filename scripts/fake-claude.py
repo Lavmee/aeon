@@ -337,9 +337,13 @@ while True:
             assert given["questions"] == tool_input["questions"], decision
         elif allowed:
             assert given == tool_input, decision
-        passed = (" M src/main.rs\n?? notes.md" if name == "Bash" and count == 1 else "All tests passed." if name == "Bash"
-                  else OUTPUTS[name](given))
-        output = passed if allowed else "Permission denied: " + decision.get("message", "")
+        # A denied call has no output of its own, and Claude Code sends no input with a denial.
+        if not allowed:
+            output = "Permission denied: " + decision.get("message", "")
+        elif name == "Bash":
+            output = " M src/main.rs\n?? notes.md" if count == 1 else "All tests passed."
+        else:
+            output = OUTPUTS[name](given)
         results.append({"type": "tool_result", "tool_use_id": tool_id, "content": output, "is_error": not allowed})
     record("user", results)
     out({"type": "user", "session_id": session, "message": {"role": "user", "content": results}})
