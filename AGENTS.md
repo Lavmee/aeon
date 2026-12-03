@@ -508,14 +508,20 @@ looked for: walking the home folder would ask for access to Documents.
 - Each agent has its colors (`AgentStyle` in `Shared/AgentTag.swift`: Claude Code terracotta, DSH
   teal; the accent's blue stays on what acts). A square marks the agent, a circle a state. Tags and
   tabs name the product (`AgentInfo.product`: Claude Code), the texts the agent (Claude). Where a
-  Mac serves several agents, the computer's chip in the drawer and the Mac's sidebar has a segment
-  per agent (`AgentInfo.short`), the list shows the picked one's sessions (`AppModel.shownAgent`,
-  kept per Mac), another agent's segment has a dot while its sessions need you, and Claude Code's
-  limit shows only on its tab. A new session starts with the shown agent picked. The chat's title
-  is the agent's tag and `computer · folder`; the branch is in the session panel's first card.
-  Claude Code writes the branch into its transcript; another agent's records carry none, so the
-  daemon reads its folder's (`daemon/src/git.rs`) into the list, and the open session follows the
-  list (`SessionModel.listedBranch`).
+  Mac serves several agents, the computer's chip has a segment per agent (`AgentInfo.short`), and
+  the picked one (`AppModel.shownAgent`, kept per Mac) is both the list's and a new session's: on
+  the iPhone the drawer and the new session show the same chip (`Sessions/ComputerChip.swift`), on
+  the Mac the sidebar's. Another agent's segment has a dot while its sessions need you. Each agent's
+  list, and a new session's places, is a page of its own (`Shared/AgentPager.swift`): the pages
+  slide as the agent changes, each keeping its scroll, under the chip, the field and the buttons,
+  which stay; Claude Code's limit leaves with its page, and the field's mode and model come in from
+  the side of the agent's chip (`AgentSide`). There is no swipe between agents, and under Reduce
+  Motion the pages cross-fade. The list's sections are Needs You, Pinned, then the folders: a
+  working session stays in its folder with its dot, a pinned one stays pinned whatever its state.
+  The chat's title is the agent's tag and `computer · folder`; the branch is in the session panel's
+  first card. Claude Code writes the branch into its transcript; another agent's records carry none,
+  so the daemon reads its folder's (`daemon/src/git.rs`) into the list, and the open session follows
+  the list (`SessionModel.listedBranch`).
 - The phone app keeps the transcript's records in SQLite (`Shared/LocalStore.swift`), as the frames
   they came in. If the daemon starts giving records differently, raise `linesFormat`: the lines
   are dropped once. Beside them it keeps

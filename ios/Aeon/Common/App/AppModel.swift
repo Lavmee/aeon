@@ -99,16 +99,17 @@ final class AppModel {
 
     var phoneId: String { node?.endpointId ?? "" }
 
-    /// Distinct working directories of recent sessions, newest first.
-    var recentFolders: [String] {
+    /// The distinct folders the agent's recent sessions were in, newest first: each agent has its
+    /// own, as DeepSeek Harness's are its workspaces.
+    func recentFolders(of agent: String?) -> [String] {
         var seen = Set<String>()
-        return sessions.compactMap(\.cwd).filter { seen.insert($0).inserted }
+        return sessions.filter { isOf(agent, $0) }.compactMap(\.cwd).filter { seen.insert($0).inserted }
     }
 
-    /// The branch each recent folder was on in its newest session that names one.
-    var recentBranches: [String: String] {
+    /// The branch each of the agent's recent folders was on in its newest session that names one.
+    func recentBranches(of agent: String?) -> [String: String] {
         var branches: [String: String] = [:]
-        for session in sessions {
+        for session in sessions where isOf(agent, session) {
             guard let cwd = session.cwd, branches[cwd] == nil,
                   let branch = session.gitBranch, !branch.isEmpty, branch != "HEAD" else { continue }
             branches[cwd] = branch
@@ -180,20 +181,35 @@ final class AppModel {
         session.agent ?? AgentCatalog.shared.agents(hostId: currentHostId).first?.id
     }
 
-    /// The session is the shown agent's, or the Mac serves one agent.
-    func isShown(_ session: SessionInfo) -> Bool {
-        guard let shown = shownAgent else { return true }
-        return agent(of: session) == shown
+    /// The agents whose lists the computer's chip switches between, in its order; one of none
+    /// while the Mac serves one agent, or hasn't said which.
+    var listedAgents: [String?] {
+        let agents = AgentCatalog.shared.agents(hostId: currentHostId)
+        return agents.count > 1 ? agents.map(\.id) : [nil]
     }
 
-    /// The shown agent's sessions by folder.
-    var shownGroups: [ProjectGroup] {
-        guard shownAgent != nil else { return groups }
+    /// The session is the shown agent's, or the Mac serves one agent.
+    func isShown(_ session: SessionInfo) -> Bool {
+        isOf(shownAgent, session)
+    }
+
+    /// The session is the agent's; any session is when the agent is none, a Mac of one agent.
+    func isOf(_ agent: String?, _ session: SessionInfo) -> Bool {
+        guard let agent else { return true }
+        return self.agent(of: session) == agent
+    }
+
+    /// The agent's sessions by folder; every session's when the agent is none.
+    func groups(of agent: String?) -> [ProjectGroup] {
+        guard agent != nil else { return groups }
         return groups.compactMap { group in
-            let sessions = group.sessions.filter(isShown)
+            let sessions = group.sessions.filter { isOf(agent, $0) }
             return sessions.isEmpty ? nil : ProjectGroup(id: group.id, name: group.name, sessions: sessions)
         }
     }
+
+    /// The shown agent's sessions by folder.
+    var shownGroups: [ProjectGroup] { groups(of: shownAgent) }
 
     /// How many of the agent's sessions need the person, for its chip: those the list has, and
     /// those the Mac says wait.

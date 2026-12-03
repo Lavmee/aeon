@@ -109,12 +109,15 @@ private struct EmptyPane: View {
     var body: some View {
         let name = app.host?.name ?? "Mac"
         let agent = AgentCatalog.shared.product(app.shownAgent, hostId: app.currentHostId)
+        let inWorkspaces = AgentCatalog.shared.agent(app.shownAgent, hostId: app.currentHostId)?.workspaces == true
         Group {
             if !app.sessions.contains(where: app.isShown), app.connection == .connected {
                 ContentUnavailableView {
                     Label("Start a Session", systemImage: "square.and.pencil")
                 } description: {
-                    Text("Pick a folder on \(name) and write a task. \(agent) starts there, and its decisions come here.")
+                    inWorkspaces
+                        ? Text("Pick a workspace on \(name) and write a task. \(agent) starts there, and its decisions come here.")
+                        : Text("Pick a folder on \(name) and write a task. \(agent) starts there, and its decisions come here.")
                 } actions: {
                     Button("New Session", action: start)
                         .buttonStyle(.borderedProminent)

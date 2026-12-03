@@ -67,8 +67,9 @@ struct SessionPanel: View {
     }
 }
 
-/// Whose session it is and where it runs: the agent, the computer, the folder and its branch. The
-/// chat's title names only the computer and the folder, so the branch is here.
+/// Whose session it is and where it runs: the agent, the computer, the folder (an agent's
+/// workspace) and its branch. The chat's title names only the computer and the folder, so the
+/// branch is here.
 private struct WhoAndWhere: View {
     let model: SessionModel
 
@@ -81,7 +82,7 @@ private struct WhoAndWhere: View {
             row("Computer") { value(model.hostName) }
             if let place = model.folderAndBranch {
                 Divider().overlay(Color.line)
-                row("Folder") { value(place) }
+                row(model.agentInfo?.workspaces == true ? "Workspace" : "Folder") { value(place) }
             }
         }
         .background(.surface, in: .rect(cornerRadius: 20, style: .continuous))

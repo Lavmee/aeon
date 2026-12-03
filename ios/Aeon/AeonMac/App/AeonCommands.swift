@@ -48,7 +48,7 @@ struct AeonCommands: Commands {
     /// the last. It stops at the ends.
     private func step(_ delta: Int) {
         guard let pane, let hostId = app.currentHostId else { return }
-        let order = SidebarSections(app).order
+        let order = SidebarSections(app, agent: app.shownAgent).order
         guard !order.isEmpty else { return }
         let current = pane.wrappedValue?.route.flatMap { route in order.firstIndex { $0.id == route.sessionId } }
         let next = current.map { min(max($0 + delta, 0), order.count - 1) } ?? (delta > 0 ? 0 : order.count - 1)
