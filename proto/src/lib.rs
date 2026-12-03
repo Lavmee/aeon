@@ -602,6 +602,12 @@ pub enum Response {
         line: u64,
         entry: Value,
     },
+    /// The session's agent isn't running on the Mac, and the daemon is opening its app
+    /// (`Subscribe`, a session of an agent with a host of its own): the backlog comes once it is
+    /// up, which takes a few seconds. `agent` is its `AgentInfo::id`.
+    AgentStarting {
+        agent: String,
+    },
     /// One transcript line as the timeline has it (`Subscribe`, `History` with `timeline`).
     Record(timeline::Record),
     /// The backlog has been sent; what follows is live (`Subscribe`).
@@ -819,6 +825,10 @@ pub struct Decision {
     /// The session's name, as a push titles it: a notification needs no list for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The session's agent (`AgentInfo::id`); none is the first, Claude Code. A client places the
+    /// decision by it without the session in its list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// Who answers it: the session open on the Mac (`DesktopAction::Decide`), or the daemon's
     /// run (`Request::RunInput`).
     pub held_by: Holder,
@@ -939,6 +949,10 @@ pub struct ModelOption {
     pub more: bool,
     /// `Opus 5.5`; `Default (recommended)` for `default`.
     pub display_name: String,
+    /// The name without its maker's, where there is little room (a chip): `V4-Pro` for
+    /// `DeepSeek-V4-Pro`. None when it is the display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_name: Option<String>,
     /// Claude Code's line on what it is good for.
     #[serde(default)]
     pub description: String,
@@ -991,7 +1005,9 @@ pub struct DesktopPresence {
     pub steers: bool,
     /// What it waits on at the Mac, in Claude Code's words: `permission prompt`, `input needed`,
     /// `dialog open`, `goal proposal`, `sandbox request`, `worker request`. None while it waits on
-    /// nobody, and from a mod of before.
+    /// nobody, and from a mod of before. A session of an agent with a host of its own waits on a
+    /// decision held for clients too: its kind (`decision::AskKind`), `permission`, `questions` or
+    /// `plan`, unless the host says what else it waits on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
 }
@@ -1173,6 +1189,11 @@ mod tests {
         );
         let input: SubscribeInput = serde_json::from_str(r#"{"type":"watch","on":true}"#).unwrap();
         assert_eq!(input, SubscribeInput::Watch { on: true });
+        // The apps decode it by these names: a change here is a change in AeonCore too.
+        assert_eq!(
+            serde_json::to_string(&Response::AgentStarting { agent: "dsh".into() }).unwrap(),
+            r#"{"type":"agent_starting","agent":"dsh"}"#
+        );
     }
 
     #[test]
@@ -1453,6 +1474,7 @@ mod tests {
                     effort_levels: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into(), "max".into()],
                     default_effort: Some("medium".into()),
                     fast_mode: true,
+                    short_name: None,
                 },
                 ModelOption {
                     value: "claude-haiku-4-5".into(),
@@ -1464,6 +1486,7 @@ mod tests {
                     effort_levels: Vec::new(),
                     default_effort: None,
                     fast_mode: false,
+                    short_name: None,
                 },
             ],
         };
@@ -1479,6 +1502,11 @@ mod tests {
         // As the daemon before effort sent it.
         let old: ModelOption = serde_json::from_str(r#"{"value":"opus","display_name":"Opus"}"#).unwrap();
         assert!(old.effort_levels.is_empty() && old.default_effort.is_none() && !old.fast_mode);
+        assert_eq!(old.short_name, None, "a chip names it by its display name");
+        let short: ModelOption =
+            serde_json::from_str(r#"{"value":"ds/v4-pro","display_name":"DeepSeek-V4-Pro","short_name":"V4-Pro"}"#)
+                .unwrap();
+        assert_eq!(short.short_name.as_deref(), Some("V4-Pro"));
     }
 
     #[test]

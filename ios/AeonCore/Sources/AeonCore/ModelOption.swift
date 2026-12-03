@@ -12,6 +12,9 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
     public let more: Bool
     /// `Opus 5.5`; `Default (recommended)` for `default`.
     public let displayName: String
+    /// The name without its maker's, where there is little room (a chip): `V4-Pro` for
+    /// `DeepSeek-V4-Pro`. None when it is the display name.
+    public let shortName: String?
     /// Claude Code's line on what it is good for.
     public let description: String
     /// The model the value stands for now (`claude-opus-5-5`): which one the default is.
@@ -26,12 +29,14 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
 
     public var id: String { value }
 
-    public init(value: String, displayName: String, isDefault: Bool = false, more: Bool = false, description: String = "",
-                resolvedModel: String? = nil, effortLevels: [String] = [], defaultEffort: String? = nil, fastMode: Bool = false) {
+    public init(value: String, displayName: String, shortName: String? = nil, isDefault: Bool = false, more: Bool = false,
+                description: String = "", resolvedModel: String? = nil, effortLevels: [String] = [], defaultEffort: String? = nil,
+                fastMode: Bool = false) {
         self.value = value
         self.isDefault = isDefault
         self.more = more
         self.displayName = displayName
+        self.shortName = shortName
         self.description = description
         self.resolvedModel = resolvedModel
         self.effortLevels = effortLevels
@@ -45,6 +50,7 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
         isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
         more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
         displayName = try c.decode(String.self, forKey: .displayName)
+        shortName = try c.decodeIfPresent(String.self, forKey: .shortName)
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         resolvedModel = try c.decodeIfPresent(String.self, forKey: .resolvedModel)
         // A Mac from before effort sends none of these.
@@ -57,6 +63,7 @@ public struct ModelOption: Codable, Sendable, Hashable, Identifiable {
         case value, description, more
         case isDefault = "is_default"
         case displayName = "display_name"
+        case shortName = "short_name"
         case resolvedModel = "resolved_model"
         case effortLevels = "effort_levels"
         case defaultEffort = "default_effort"

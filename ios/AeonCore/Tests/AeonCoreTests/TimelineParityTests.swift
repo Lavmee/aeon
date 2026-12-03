@@ -301,7 +301,8 @@ private struct Parity {
             case .finished: exitCode.map { $0 == 0 ? "done" : "failed" } ?? "done"
             }
             return .taskEnded(id: call, state: state, exitCode: exitCode)
-        case .unknown:
+        // Claude's records end no turn: another agent's do.
+        case .turnEnded, .unknown:
             return nil
         }
     }

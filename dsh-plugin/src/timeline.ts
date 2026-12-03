@@ -20,6 +20,8 @@ const REPORTS = new Set(['subagent-settled', 'agent-message', 'team-message'])
  */
 export class Translator {
   private readonly calls = new Map<string, { name: string; args: Args }>()
+  /** When each turn under way started, by its number, in DSH's time of the event. */
+  private readonly turns = new Map<number, number>()
   /** The session's folder: where it was created, then where the agent moved. */
   private cwd: string | undefined
 
@@ -68,8 +70,18 @@ export class Translator {
           this.calls.set(data.subCallId, { name: data.name, args: parseArgs(data.arguments) })
         }
         return [this.result(data.subCallId, data.content ?? [], data.isError === true, data.meta)]
-      case 'turn/end':
+      case 'turn/start':
+        if (typeof data.turn === 'number') this.turns.set(data.turn, event.time)
+        return []
+      case 'turn/end': {
+        const started = this.turns.get(data.turn)
+        this.turns.delete(data.turn)
+        // A page of history that starts past the turn's start can't tell how long it took.
+        if (data.reason?.kind === 'completed' && started !== undefined) {
+          return [{ type: 'turn_ended', duration_ms: Math.max(0, Math.round(event.time - started)) }]
+        }
         return turnEnd(data.reason)
+      }
       case 'command/run':
         // DSH keeps what followed the name as it was typed, the space after the name included.
         return [{ type: 'user', text: `/${data.name}${typeof data.args === 'string' ? data.args : ''}` }]

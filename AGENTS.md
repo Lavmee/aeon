@@ -375,9 +375,15 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
 - A decision goes to the phones and to DSH's window at once (`beside`): the plugin's listeners
   are first in DSH's `approval/request` and `user-questions/request` waterfalls and hand the
   request on to the window. The first answer counts: a phone's aborts the window's dispatch, which
-  closes its card; the window's sends `settled`, and the phones' card goes.
+  closes its card; the window's sends `settled`, and the phones' card goes. The apps don't get
+  `beside`: every agent but the first decides beside (`SessionModel.decidesBeside`), and its cards
+  say the request is open in the agent's window too. "Decide on Mac" (on the Mac, "Decide in
+  DeepSeek Harness") is `Pass`, which leaves the card to DSH's window, and the bar over the field
+  says the answer is there while the call runs (`waitsInAgentWindow`). A DSH plan starts from the
+  phone too.
 - Modes are DSH's permission presets, titled as DSH's window titles them (`presetTitle` in
-  `catalog.ts`). DSH changes a preset by running the `/permission` command, so the change shows in
+  `catalog.ts`), and the apps show those titles and descriptions: their own words are only for
+  Claude Code's modes (`AgentInfo.name(of:)` in `PermissionModePicker.swift`). DSH changes a preset by running the `/permission` command, so the change shows in
   the session's history, as in DSH. A preset can be raised from the phone (`raises_open`). DSH's
   plan mode isn't a preset, and the phone doesn't show it.
 - Models are DSH's catalog: `provider/model` values, and an entry for the default that names the
@@ -388,7 +394,9 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   sessions again then. A session's queued messages, Stop, compaction and Send Now are DSH's own
   (`sessionController`).
 - With DSH closed, the list shows its sessions from `hosts/dsh.json`, and a phone that opens one
-  has the daemon open DSH's app hidden (`Launch::MacApp`).
+  has the daemon open DSH's app hidden (`Launch::MacApp`). A message to such a session goes as a
+  `desktop` action too, which opens DSH: the phone never starts `claude -p` for another agent's
+  session, and its composer has no run settings then.
 - DSH adds plugins to its app's profile only through the CLI it carries and only while it is
   closed. The Aeon menu offers it (`HarnessPlugin.swift`) with the plugin Aeon.app carries, which
   `build-app.sh` builds with `tsc`; `scripts/install-dsh-plugin.sh` adds the repository's. DSH
@@ -495,6 +503,17 @@ looked for: walking the home folder would ask for access to Documents.
 - The chat lies in a drawer (`Sessions/SessionDrawer.swift`): the session list slides out on the
   left, and the open session's panel on the right (`Session/SessionPanel.swift`). Both sides are one
   `DrawerState` and one gesture.
+- Each agent has its colors (`AgentStyle` in `Shared/AgentTag.swift`: Claude Code terracotta, DSH
+  teal; the accent's blue stays on what acts). A square marks the agent, a circle a state. Tags and
+  tabs name the product (`AgentInfo.product`: Claude Code), the texts the agent (Claude). Where a
+  Mac serves several agents, the computer's chip in the drawer and the Mac's sidebar has a segment
+  per agent (`AgentInfo.short`), the list shows the picked one's sessions (`AppModel.shownAgent`,
+  kept per Mac), another agent's segment has a dot while its sessions need you, and Claude Code's
+  limit shows only on its tab. A new session starts with the shown agent picked. The chat's title
+  is the agent's tag and `computer · folder`; the branch is in the session panel's first card.
+  Claude Code writes the branch into its transcript; another agent's records carry none, so the
+  daemon reads its folder's (`daemon/src/git.rs`) into the list, and the open session follows the
+  list (`SessionModel.listedBranch`).
 - The phone app keeps the transcript's records in SQLite (`Shared/LocalStore.swift`), as the frames
   they came in. If the daemon starts giving records differently, raise `linesFormat`: the lines
   are dropped once. Beside them it keeps

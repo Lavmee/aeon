@@ -316,17 +316,7 @@ fn cwds(path: &Path) -> Vec<String> {
 /// The `origin` remote of the repository at `dir` as `host/owner/repo`, from its git config:
 /// a worktree's `.git` file points at the repository's own.
 pub fn git_remote(dir: &Path) -> Option<String> {
-    let dot = dir.join(".git");
-    let config = if dot.is_dir() {
-        dot.join("config")
-    } else {
-        let pointer = std::fs::read_to_string(&dot).ok()?;
-        let gitdir = PathBuf::from(pointer.trim().strip_prefix("gitdir:")?.trim());
-        let gitdir = if gitdir.is_relative() { dir.join(gitdir) } else { gitdir };
-        let common =
-            std::fs::read_to_string(gitdir.join("commondir")).ok().map_or(gitdir.clone(), |c| gitdir.join(c.trim()));
-        common.join("config")
-    };
+    let config = crate::git::common_dir(&crate::git::git_dir(dir)?).join("config");
     origin_url(&std::fs::read_to_string(config).ok()?).and_then(|url| normalize_remote(&url))
 }
 

@@ -14,6 +14,8 @@ struct MainWindow: View {
     @State private var columns = NavigationSplitViewVisibility.all
     /// A line a search found, for the session it opens to show.
     @State private var focusLine: UInt64?
+    /// What each agent's sessions last had open, to come back to when its chip is picked again.
+    @State private var paneByAgent: [String: Pane] = [:]
 
     var body: some View {
         Group {
@@ -52,6 +54,19 @@ struct MainWindow: View {
         .onChange(of: app.currentHostId) {
             if let route = pane?.route, route.hostId != app.currentHostId { pane = nil }
         }
+        // The sidebar shows the agent of the session open, however it was opened.
+        .onChange(of: pane) { _, pane in
+            guard let pane, let session = openSession(pane), let agent = app.agent(of: session) else { return }
+            paneByAgent[agent] = pane
+            if app.shownAgent != nil { app.show(agent: agent) }
+        }
+        // Another agent picked in the sidebar: its session open last, or none. A new session stays,
+        // and starts with the agent picked.
+        .onChange(of: app.shownAgent) { _, agent in
+            if case .new? = pane { return }
+            if let session = pane.flatMap(openSession), app.agent(of: session) == agent { return }
+            pane = agent.flatMap { paneByAgent[$0] }
+        }
         // A notification, the menu bar or a link asked for a session.
         .onChange(of: app.opening, initial: true) { _, route in
             guard let route else { return }
@@ -63,6 +78,12 @@ struct MainWindow: View {
         .onAppear { MacApp.openMainWindow = { openWindow(id: "main") } }
         .focusedSceneValue(\.showsInspector, $showsInspector)
         .focusedSceneValue(\.isSearching, $isSearching)
+    }
+
+    /// The listed session a pane shows.
+    private func openSession(_ pane: Pane) -> SessionInfo? {
+        guard let id = pane.route?.sessionId else { return nil }
+        return app.sessions.first { $0.id == id }
     }
 
     @ViewBuilder
@@ -87,12 +108,13 @@ private struct EmptyPane: View {
 
     var body: some View {
         let name = app.host?.name ?? "Mac"
+        let agent = AgentCatalog.shared.product(app.shownAgent, hostId: app.currentHostId)
         Group {
-            if app.sessions.isEmpty, app.connection == .connected {
+            if !app.sessions.contains(where: app.isShown), app.connection == .connected {
                 ContentUnavailableView {
                     Label("Start a Session", systemImage: "square.and.pencil")
                 } description: {
-                    Text("Pick a folder on \(name) and write a task. Claude Code starts there, and its decisions come here.")
+                    Text("Pick a folder on \(name) and write a task. \(agent) starts there, and its decisions come here.")
                 } actions: {
                     Button("New Session", action: start)
                         .buttonStyle(.borderedProminent)

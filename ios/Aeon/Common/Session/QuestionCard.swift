@@ -40,6 +40,10 @@ struct QuestionCard: View {
                 .id(current)
                 .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 buttons(isLast: current == questions.count - 1, canGo: hasAnswer(current))
+                if model.decidesBeside, model.isFromMac(request) {
+                    BesideNote(agent: model.agent, product: model.agentProduct, hostWord: model.hostWord)
+                    DecisionLink(title: model.decideElsewhere) { model.passToMac(request) }
+                }
             }
         }
         .padding(16)
@@ -311,7 +315,7 @@ struct QuestionAnswersView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if call.waitsElsewhere {
                 AskedElsewhereView(questions: model.transcript.tools[call.toolUseId]?.questions ?? [],
-                                   place: model.desktop == nil ? nil : model.hostWord)
+                                   answerWhere: model.desktop == nil ? nil : model.answerElsewhere)
             } else if call.state == .running {
                 HStack(spacing: 8) {
                     Circle()
@@ -339,8 +343,8 @@ struct QuestionAnswersView: View {
 /// them where to answer; nowhere, once nothing runs the session to take an answer.
 private struct AskedElsewhereView: View {
     let questions: [Question]
-    /// The machine whose Claude waits for the answer.
-    let place: String?
+    /// Where the agent waits for the answer: `Answer on Mac`.
+    let answerWhere: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -367,12 +371,12 @@ private struct AskedElsewhereView: View {
             }
             HStack(spacing: 8) {
                 Circle()
-                    .fill(place == nil ? Color.inkFaint : Color.waiting)
+                    .fill(answerWhere == nil ? Color.inkFaint : Color.waiting)
                     .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
-                (place.map { Text("Answer on \($0)") } ?? Text("No answer"))
+                (answerWhere.map { Text(verbatim: $0) } ?? Text("No answer"))
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(place == nil ? Color.inkSecondary : Color.waitingInk)
+                    .foregroundStyle(answerWhere == nil ? Color.inkSecondary : Color.waitingInk)
                     .lineLimit(1)
             }
         }

@@ -659,6 +659,10 @@ async fn subscribe_hosted(
     let mut events = daemon.desktop.events();
     let mut hosts = daemon.hosted.changes();
     let mut watching = watch.then(|| daemon.desktop.watch(session_id));
+    // Opening the agent's app takes seconds with nothing else to show meanwhile.
+    if let Some(agent) = daemon.hosted.starts(session_id) {
+        write_frame(send, &Response::AgentStarting { agent }).await?;
+    }
     let mut follow = Some(daemon.hosted.follow(session_id, from_line, tail).await?);
     let (first_line, mut next_line) = follow.as_ref().map(|f| (f.followed.first_line, f.followed.next_line)).unwrap();
     // The backlog came before the follow's reply; what came after it is live already.
@@ -956,8 +960,11 @@ async fn decisions_news(daemon: &Daemon, sent: &mut crate::decisions::Sent) -> R
     let asks = crate::decisions::waiting(daemon);
     let (projects, index) = (daemon.projects_dir.clone(), daemon.index.clone());
     let mut now = tokio::task::spawn_blocking(move || crate::decisions::named(&projects, &index, asks)).await?;
-    for decision in now.iter_mut().filter(|d| d.title.is_none()) {
-        decision.title = daemon.hosted.title(&decision.session_id);
+    for decision in &mut now {
+        decision.agent = daemon.hosted.agent_of(&decision.session_id);
+        if decision.title.is_none() && decision.agent.is_some() {
+            decision.title = daemon.hosted.title(&decision.session_id);
+        }
     }
     Ok(sent.news(now))
 }

@@ -56,12 +56,22 @@ private struct SessionContent: View {
             }
             .environment(model)
             .background(.macWindow)
+            // The window's own title stays for the Window menu and Mission Control; the toolbar
+            // draws one of its own, with the agent's tag, which a window's subtitle can't.
             .navigationTitle(title)
-            .navigationSubtitle(SessionPlace.of(model) ?? "")
-            .toolbarTitleMenu {
-                SessionTitleMenu(model: model, showsInspector: $showsInspector)
-            }
+            .toolbar(removing: .title)
             .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Menu {
+                        SessionTitleMenu(model: model, showsInspector: $showsInspector)
+                    } label: {
+                        WindowTitle(title: title, agent: model.agent, hostId: model.hostId, place: SessionPlace.of(model))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItemGroup(placement: .primaryAction) {
                     if model.diffTotal.added + model.diffTotal.removed > 0 {
                         Button {
@@ -146,8 +156,10 @@ private struct RunSettings: View {
         if model.macSettings != nil {
             // The session open on the Mac: this app's choice over its menu's.
             RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,
-                            note: String(localized: "From the next request, over the menu on \(model.hostWord)"),
-                            anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true) {
+                            note: model.isHostedAgent ? String(localized: "For this session")
+                                : String(localized: "From the next request, over the menu on \(model.hostWord)"),
+                            anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true,
+                            isHostedAgent: model.isHostedAgent) {
                 model.runSettingsAnchor = nil
             }
         } else {
@@ -183,7 +195,7 @@ struct SessionTitleMenu: View {
         if model.desktop != nil {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
-                Text("Always Decide on \(model.hostWord)")
+                model.decidesBeside ? Text("Always Decide in \(model.agentProduct)") : Text("Always Decide on \(model.hostWord)")
             }
         }
         if model.phase != .idle || model.desktop?.busy == true {
@@ -193,16 +205,46 @@ struct SessionTitleMenu: View {
     }
 }
 
-/// `aeon · fix/ci`, under the title; without the Mac and nothing kept, that instead.
+/// `MacBook Pro · aeon · fix/ci`, under the title; without the Mac and nothing kept, that instead.
 @MainActor
 enum SessionPlace {
-    static func of(_ model: SessionModel) -> String? {
+    static func of(_ model: SessionModel) -> String {
         if model.streamError != nil, !model.isLoaded {
             return String(localized: "can't reach \(model.hostWord)")
         }
-        let folder = model.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
-        let branch = model.gitBranch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }
-        let parts = [folder, branch].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return [model.hostName, model.folderAndBranch].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// A window's title in its toolbar: the session's, with a chevron for its menu, and under it whose
+/// it is and where: the agent's tag, the computer, the folder, the branch.
+struct WindowTitle: View {
+    let title: String
+    let agent: String?
+    let hostId: String?
+    let place: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.inkSecondary)
+            }
+            HStack(spacing: 5) {
+                AgentTag(agent: agent, name: AgentCatalog.shared.product(agent, hostId: hostId), size: .title)
+                Text(verbatim: place)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 8)
+        .contentShape(.rect)
     }
 }

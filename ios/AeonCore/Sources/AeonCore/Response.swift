@@ -8,6 +8,9 @@ public enum Response: Decodable, Sendable {
     case sessions([SessionInfo], more: Bool)
     /// On a `watch_sessions` stream: sessions that changed, and those gone.
     case sessionsChanged([SessionInfo], removed: [String])
+    /// The session's agent isn't running on the Mac, and the Mac is opening its app (on a
+    /// subscription): the backlog comes once it is up. `agent` is its `AgentInfo.id`.
+    case agentStarting(agent: String)
     /// A transcript line as the timeline has it, and as the Mac sent it, for keeping.
     case record(TranscriptLine)
     /// A transcript line as Claude wrote it: what a Mac from before the timeline sends.
@@ -74,7 +77,7 @@ public enum Response: Decodable, Sendable {
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models, agents
+        case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models, agents, agent
         case tokens, window, parts, error, system, tools, data, route
         case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages, steers
         case waitingFor = "waiting_for"
@@ -115,6 +118,8 @@ public enum Response: Decodable, Sendable {
                 try c.decode([SessionInfo].self, forKey: .sessions),
                 removed: try c.decodeIfPresent([String].self, forKey: .removed) ?? []
             )
+        case "agent_starting":
+            self = .agentStarting(agent: try c.decode(String.self, forKey: .agent))
         case "record":
             self = .record(TranscriptLine(record: try TimelineRecord(from: decoder), raw: Data()))
         case "entry":

@@ -229,6 +229,17 @@ struct TranscriptState: Sendable {
                 messages.append(.custom(id: id, .incoming, Notice(text: Self.words(notice)), date: date))
                 awaitingClaude = false
                 replyStarted = false
+            case .turnEnded(let durationMs):
+                // A turn its agent timed itself (DeepSeek Harness): done, in how long, and what its
+                // edits changed. Claude Code's transcript has no such line; this phone's own runs
+                // tell their ends apart (`TurnEnd`).
+                openGroupIndex = nil
+                let start = messages.lastIndex { $0.direction == .outgoing } ?? 0
+                var summary = TurnSummary(outcome: .done, duration: .milliseconds(Int64(clamping: durationMs)), steps: nil, costUSD: nil)
+                summary.changes = changes(since: start)
+                messages.append(.custom(id: id, .incoming, summary, date: date))
+                awaitingClaude = false
+                replyStarted = false
             case .unknown:
                 break
             }

@@ -5,6 +5,8 @@ import type { AgentInfo, AgentMode, ModelOption, SlashCommand } from './protocol
 
 export const AGENT = 'dsh'
 export const NAME = 'DeepSeek Harness'
+/** Where the apps have room only for a few letters. */
+export const SHORT = 'DSH'
 export const BUNDLE_ID = 'com.deepseek.dsh'
 
 /**
@@ -67,7 +69,7 @@ export function agentInfo(presets: PermissionPresets): AgentInfo {
       offered: true,
     }),
   )
-  return { id: AGENT, name: NAME, modes, raises_open: true, default_mode: catalog.defaultPreset }
+  return { id: AGENT, name: NAME, short: SHORT, modes, raises_open: true, default_mode: catalog.defaultPreset }
 }
 
 /** A model as the apps' menus take it: its provider and its id. */
@@ -94,9 +96,11 @@ export function modelsOf(catalog: ModelCatalog): ModelOption[] {
     for (const model of group.models) {
       const value = modelValue({ provider: group.id, model: model.id })
       const efforts = model.reasoning?.efforts.map(e => e.id) ?? []
+      const short = shortName(model.name, group.name)
       const option: ModelOption = {
         value,
         display_name: model.name,
+        ...(short === undefined ? {} : { short_name: short }),
         description: model.description ?? group.name,
         resolved_model: value,
         ...(efforts.length > 0 ? { effort_levels: efforts } : {}),
@@ -108,6 +112,17 @@ export function modelsOf(catalog: ModelCatalog): ModelOption[] {
   })
   if (fallback !== undefined) options.unshift({ ...fallback, is_default: true })
   return options
+}
+
+/**
+ * A model's name without its maker's, which the provider's name begins with: `V4-Pro` for
+ * `DeepSeek-V4-Pro` of the provider `DeepSeek` or `DeepSeek Account`. None for a name that doesn't
+ * begin so, or is nothing else.
+ */
+export function shortName(model: string, provider: string): string | undefined {
+  const dash = model.indexOf('-')
+  if (dash <= 0 || dash === model.length - 1) return undefined
+  return provider.split(/\s+/)[0] === model.slice(0, dash) ? model.slice(dash + 1) : undefined
 }
 
 /**

@@ -56,7 +56,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aeon_proto::decision::{Ask, Reply};
+use aeon_proto::decision::{Ask, AskKind, Reply};
 use aeon_proto::timeline::Tool;
 use aeon_proto::{ContextParts, DecisionRoute, DesktopDecision, DesktopPresence, DesktopSettings};
 use anyhow::{Context, Result, bail};
@@ -159,6 +159,23 @@ impl State {
         self.sessions.get(session).is_some_and(|p| p.busy)
     }
 
+    /// The session as clients see it. One of an agent's host waits on the decisions held here for
+    /// it too, which its host doesn't count: on the oldest one's kind, unless the host said what
+    /// else it waits on.
+    fn public(&self, session: &str) -> Option<DesktopPresence> {
+        let presence = self.sessions.get(session)?;
+        let mut public = presence.public();
+        if presence.hosted && public.waiting_for.is_none() {
+            public.waiting_for = self
+                .pending
+                .values()
+                .filter(|p| p.session == session)
+                .min_by_key(|p| p.ask.asked_at_ms)
+                .map(|p| waits_on(p.ask.ask.kind).to_string());
+        }
+        Some(public)
+    }
+
     /// Something the mod may have now: anything but a message that waits for the turn while
     /// Claude works. A message the mod submits runs only once the turn ends anyway (a mod's prompt
     /// waits for an idle session); waiting here instead, it can still be taken back or changed from
@@ -197,6 +214,17 @@ impl State {
             presence.set_busy(true);
         }
         out
+    }
+}
+
+/// What a session waits on while a decision of this kind is held for it, in the words of the
+/// protocol's `AskKind`.
+fn waits_on(kind: AskKind) -> &'static str {
+    match kind {
+        AskKind::Permission => "permission",
+        AskKind::Questions => "questions",
+        AskKind::Plan => "plan",
+        AskKind::Unknown => "decision",
     }
 }
 
@@ -433,7 +461,7 @@ impl Desktop {
     }
 
     pub fn presence(&self, session: &str) -> Option<DesktopPresence> {
-        self.state.lock().unwrap().sessions.get(session).map(Presence::public)
+        self.state.lock().unwrap().public(session)
     }
 
     /// When each busy session's turn started, in ms since the epoch.
@@ -444,7 +472,7 @@ impl Desktop {
 
     pub fn presences(&self) -> HashMap<String, DesktopPresence> {
         let state = self.state.lock().unwrap();
-        state.sessions.iter().map(|(id, p)| (id.clone(), p.public())).collect()
+        state.sessions.keys().filter_map(|id| Some((id.clone(), state.public(id)?))).collect()
     }
 
     /// How full the session's context was when its mod last measured it.
@@ -830,21 +858,19 @@ impl Desktop {
 
     /// Takes a held decision out, telling the clients that it no longer waits.
     fn take_pending(&self, session: &str, request_id: &str) -> Result<Pending> {
-        let pending = {
-            let mut state = self.state.lock().unwrap();
+        let pending = self.change_pending(session, |state| {
             if !state.pending.get(request_id).is_some_and(|p| p.session == session) {
                 bail!("this permission request is no longer waiting");
             }
-            state.pending.remove(request_id).expect("checked above")
-        };
+            Ok(state.pending.remove(request_id).expect("checked above"))
+        })?;
         self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id: request_id.to_string() });
         Ok(pending)
     }
 
     /// Ends the session's held permissions that `which` picks, each told with `tell`.
     fn answer_pending(&self, session: &str, which: impl Fn(&Pending) -> bool, tell: fn(Responder)) {
-        let released: Vec<(String, Pending)> = {
-            let mut state = self.state.lock().unwrap();
+        let released: Vec<(String, Pending)> = self.change_pending(session, |state| {
             let ids: Vec<String> = state
                 .pending
                 .iter()
@@ -852,11 +878,27 @@ impl Desktop {
                 .map(|(id, _)| id.clone())
                 .collect();
             ids.into_iter().filter_map(|id| state.pending.remove(&id).map(|p| (id, p))).collect()
-        };
+        });
         for (request_id, pending) in released {
             tell(pending.reply);
             self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
         }
+    }
+
+    /// Changes the decisions held for the session, and tells its clients when that changed what
+    /// it waits on (`State::public`).
+    fn change_pending<T>(&self, session: &str, change: impl FnOnce(&mut State) -> T) -> T {
+        let (out, changed) = {
+            let mut state = self.state.lock().unwrap();
+            let before = state.public(session);
+            let out = change(&mut state);
+            let after = state.public(session);
+            (out, (after != before).then_some(after))
+        };
+        if let Some(presence) = changed {
+            self.emit(DesktopEvent::State { session: session.to_string(), presence });
+        }
+        out
     }
 
     // MARK: Requests from the mod
@@ -1174,7 +1216,7 @@ impl Desktop {
                 },
                 Some(presence) => {
                     let known = state.sessions.get(session).filter(|p| p.hosted);
-                    let changed = known.is_none_or(|p| p.public() != presence);
+                    let before = known.and_then(|_| state.public(session));
                     let busy_since =
                         presence.busy.then(|| busy_since.or(known.and_then(|p| p.busy_since)).unwrap_or_else(now_ms));
                     state.sessions.insert(
@@ -1191,10 +1233,11 @@ impl Desktop {
                             pins: false,
                             compacting_since: presence.compacting_since,
                             steers: presence.steers,
-                            waiting_for: presence.waiting_for.clone(),
+                            waiting_for: presence.waiting_for,
                         },
                     );
-                    changed.then_some(Some(presence))
+                    let after = state.public(session);
+                    (after != before).then_some(after)
                 }
             }
         };
@@ -1210,8 +1253,7 @@ impl Desktop {
     /// no phone can answer it; dropped, the decision ended otherwise.
     pub fn hold(&self, session: &str, ask: PermissionAsk, beside: bool) -> Option<oneshot::Receiver<Reply>> {
         let (tx, rx) = oneshot::channel();
-        let calls = {
-            let mut state = self.state.lock().unwrap();
+        let calls = self.change_pending(session, |state| {
             if !beside && !state.reachable(session) {
                 return None;
             }
@@ -1221,8 +1263,8 @@ impl Desktop {
             let pending =
                 Pending { session: session.to_string(), ask: ask.clone(), beside, reply: Responder::Host(tx) };
             state.pending.insert(ask.request_id.clone(), pending);
-            calls
-        };
+            Some(calls)
+        })?;
         tracing::info!(session, tool = %ask.tool_name, beside, "host's decision held for a phone");
         self.emit(DesktopEvent::Permission { session: session.to_string(), ask, calls });
         Some(rx)

@@ -1,9 +1,10 @@
 import AeonCore
 import SwiftUI
 
-/// The list of sessions: which Mac, search, the sessions that need you, those that work now, and
-/// those of each folder, a page at a time; at the bottom a new session, the limit when it is near,
-/// and the settings. In a navigation stack of the drawer's, or in the iPad's sidebar.
+/// The list of sessions: which Mac and, where it serves several agents, whose sessions, search, the
+/// sessions that need you, those that work now, and those of each folder, a page at a time; at the
+/// bottom a new session, Claude Code's limit when it is near, and the settings. In a navigation
+/// stack of the drawer's, or in the iPad's sidebar.
 ///
 /// While the app is in front, the Mac sends each change of the list, the drawer out or not: a
 /// session started meanwhile is in the list by the time the drawer comes out. In the background it
@@ -28,6 +29,7 @@ struct SessionListMenu: View {
     var body: some View {
         // Worked out once per drawing, not per row and per comparison.
         let attention = Dictionary(model.sessions.map { ($0.id, model.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        let shown = model.sessions.filter(model.isShown)
         List {
             hostRow
             if case .failed(let message) = model.connection {
@@ -38,9 +40,9 @@ struct SessionListMenu: View {
             }
             // A pinned session stays where the desktop app's sidebar has it, its mark saying what
             // it waits for or does, rather than moving up and back as it works.
-            let waiting = model.sessions.filter { !$0.isPinned && attention[$0.id] == .waiting }
-            let running = model.sessions.filter { !$0.isPinned && attention[$0.id] == .running }
-            let pinned = model.sessions.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+            let waiting = shown.filter { !$0.isPinned && attention[$0.id] == .waiting }
+            let running = shown.filter { !$0.isPinned && attention[$0.id] == .running }
+            let pinned = shown.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
             // Sections' own headers stand far apart and stick; these are rows, close to theirs.
             if !waiting.isEmpty {
                 header(String(localized: "Needs You"))
@@ -62,7 +64,7 @@ struct SessionListMenu: View {
                     row(session, attention: attention[session.id] ?? .none, showsFolder: true, depth: depths[session.id] ?? 0)
                 }
             }
-            ForEach(model.groups) { group in
+            ForEach(model.shownGroups) { group in
                 // A session that needs you, runs or is pinned is in its section above, not twice.
                 let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
                 if !resting.isEmpty {
@@ -85,12 +87,14 @@ struct SessionListMenu: View {
         // iOS 26 makes a row at least 52 points; the drawer's are 44, two apart, as designed.
         .environment(\.defaultMinListRowHeight, 0)
         .tint(.primary)
+        .animation(.easeOut(duration: 0.25), value: model.shownAgent)
         .overlay {
-            if model.sessions.isEmpty {
+            if shown.isEmpty, !model.hasMoreSessions || model.sessions.isEmpty {
                 if model.connection == .connecting {
                     ProgressView("Connecting to \(model.host?.word ?? "Mac")…")
                 } else if model.connection == .connected {
-                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac") { open(.new(folder: nil)) }
+                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac",
+                               hostedAgent: hostedAgentName) { open(.new(folder: nil)) }
                 }
             }
         }
@@ -121,8 +125,9 @@ struct SessionListMenu: View {
                 }
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            // The limit shows here only near its end; the settings have it always.
-            if let near = model.limits.flatMap(LimitWindow.nearest) {
+            // The limit shows here only near its end; the settings have it always. It is Claude
+            // Code's subscription's, so another agent's list doesn't show it.
+            if hostedAgentName == nil, let near = model.limits.flatMap(LimitWindow.nearest) {
                 ToolbarItem(placement: .bottomBar) {
                     Button {
                         showsSettings = true
@@ -161,10 +166,55 @@ struct SessionListMenu: View {
             guard scenePhase == .active else { return }
             await model.watchSessions()
         }
+        // The Mac's agents, for the chip, before any session is opened.
+        .task(id: model.currentHostId) {
+            guard let hostId = model.currentHostId, let host = model.remote else { return }
+            await AgentCatalog.shared.refresh(hostId: hostId, host: host)
+        }
+    }
+
+    /// The shown agent's product where it isn't the Mac's first.
+    private var hostedAgentName: String? {
+        guard let shown = model.shownAgent, shown != AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id else { return nil }
+        return AgentCatalog.shared.product(shown, hostId: model.currentHostId)
     }
 
     /// Which Mac's sessions these are, and the others to switch to: a chip with a dot for the link.
+    /// Where the Mac serves several agents, the chip goes on with a segment for each, and the list
+    /// shows the picked one's sessions.
+    @ViewBuilder
     private var hostRow: some View {
+        let agents = AgentCatalog.shared.agents(hostId: model.currentHostId)
+        Group {
+            if agents.count > 1 {
+                HStack(spacing: 0) {
+                    hostMenu(height: 32, leading: 11, trailing: 10)
+                    Rectangle()
+                        .fill(Color.line)
+                        .frame(width: 1, height: 18)
+                        .padding(.horizontal, 3)
+                        .accessibilityHidden(true)
+                    ForEach(agents) { agent in
+                        AgentSegment(agent: agent, isPicked: model.shownAgent == agent.id,
+                                     waiting: model.waitingSessions(of: agent.id)) {
+                            model.show(agent: agent.id)
+                        }
+                    }
+                }
+                .padding(2)
+                .background(.fillMuted, in: .capsule)
+            } else {
+                hostMenu(height: 32, leading: 12, trailing: 12)
+                    .background(.fillMuted, in: .capsule)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private func hostMenu(height: CGFloat, leading: CGFloat, trailing: CGFloat) -> some View {
         Menu {
             Picker("Computer", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
                 ForEach(model.hosts) { host in
@@ -186,15 +236,13 @@ struct SessionListMenu: View {
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.inkSecondary)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(.fillMuted, in: .capsule)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
+            .frame(height: height)
             .contentShape(.capsule)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
+        .menuOrder(.fixed)
+        .buttonStyle(.borderless)
         .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Switch or add a Mac or server")
     }
 
@@ -313,6 +361,8 @@ private struct OfflineNotice: View {
 private struct NoSessions: View {
     let hostName: String
     let hostWord: String
+    /// The product of the agent whose sessions the list shows, where it isn't the Mac's first.
+    var hostedAgent: String?
     let start: () -> Void
 
     var body: some View {
@@ -327,7 +377,13 @@ private struct NoSessions: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
-            Text("Sessions from \(hostName) will show up here: those started from the iPhone and those open in Terminal on \(hostWord).")
+            Group {
+                if let hostedAgent {
+                    Text("Pick a folder on \(hostName) and write a task. \(hostedAgent) starts there, and its decisions come here.")
+                } else {
+                    Text("Sessions from \(hostName) will show up here: those started from the iPhone and those open in Terminal on \(hostWord).")
+                }
+            }
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)
@@ -346,5 +402,47 @@ private struct NoSessions: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: 360)
+    }
+}
+
+/// An agent's segment in the computer's chip: its short name, filled with its color when its
+/// sessions are the list's, and a dot when another agent's sessions need you.
+private struct AgentSegment: View {
+    let agent: AgentInfo
+    let isPicked: Bool
+    let waiting: Int
+    let pick: () -> Void
+
+    var body: some View {
+        let style = AgentStyle(agent.id)
+        Button(action: pick) {
+            Text(verbatim: agent.shortName)
+                .font(.system(size: 13, weight: .bold))
+                .tracking(0.26)
+                .foregroundStyle(isPicked ? style.onFill : Color.inkSecondary)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 32)
+                .background(isPicked ? style.fill : .clear, in: .capsule)
+                .overlay(alignment: .topTrailing) {
+                    if !isPicked, waiting > 0 {
+                        Circle()
+                            .fill(.waiting)
+                            .frame(width: 9, height: 9)
+                            .overlay { Circle().strokeBorder(Color.canvas, lineWidth: 1.5) }
+                            .offset(x: -3, y: 3)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                // A thumb's height, the chip as it is drawn.
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+                .padding(.vertical, -6)
+        }
+        .buttonStyle(.borderless)
+        .animation(.easeInOut(duration: 0.2), value: isPicked)
+        .animation(.smooth(duration: 0.25), value: waiting > 0)
+        .accessibilityLabel(Text(verbatim: agent.productName))
+        .accessibilityValue(waiting > 0 ? Text("\(waiting) need you") : Text(verbatim: ""))
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 }

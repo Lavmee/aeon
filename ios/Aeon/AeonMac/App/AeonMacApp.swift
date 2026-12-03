@@ -67,13 +67,14 @@ struct AeonMacApp: App {
             MenuBarPanel()
                 .environment(model)
         } label: {
-            MenuBarLabel(waiting: model.decisions.count)
+            // The sessions that wait, as the panel lists them: one row each.
+            MenuBarLabel(waiting: Set(model.decisions.map(\.sessionId)).count)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
-/// The app's mark in the menu bar, with how many decisions wait.
+/// The app's mark in the menu bar, with how many sessions wait for a decision.
 private struct MenuBarLabel: View {
     let waiting: Int
 

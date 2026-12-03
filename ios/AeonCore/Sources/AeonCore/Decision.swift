@@ -8,13 +8,15 @@ public struct WaitingDecision: Decodable, Sendable, Hashable, Identifiable {
     public let request: PermissionRequest
     /// The session's name, as the Mac's list shows it.
     public let title: String?
+    /// The session's agent; none is the Mac's first, Claude Code.
+    public let agent: String?
     public let heldBy: Holder
     public let askedAt: Date
 
     public var id: DecisionKey { DecisionKey(sessionId: sessionId, requestId: request.requestId) }
 
     private enum CodingKeys: String, CodingKey {
-        case title
+        case title, agent
         case sessionId = "session_id"
         case heldBy = "held_by"
         case askedAtMs = "asked_at_ms"
@@ -25,6 +27,7 @@ public struct WaitingDecision: Decodable, Sendable, Hashable, Identifiable {
         sessionId = try c.decode(String.self, forKey: .sessionId)
         request = try PermissionRequest(from: decoder)
         title = try c.decodeIfPresent(String.self, forKey: .title)
+        agent = try c.decodeIfPresent(String.self, forKey: .agent)
         heldBy = try c.decode(Holder.self, forKey: .heldBy)
         askedAt = Date(timeIntervalSince1970: TimeInterval(try c.decode(UInt64.self, forKey: .askedAtMs)) / 1000)
     }

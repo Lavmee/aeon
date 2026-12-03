@@ -15,8 +15,8 @@ struct PermissionModePicker: View {
                 mode = option.id
                 AgentMode.lastPicked = option.id
             })) {
-                Text(option.name)
-                if let meaning = option.meaning { Text(meaning) }
+                Text(agent.name(of: option))
+                if let meaning = agent.meaning(of: option) { Text(meaning) }
             }
         }
     }
@@ -72,9 +72,22 @@ extension AgentMode {
 }
 
 extension AgentInfo {
-    /// The name of one of its modes: the app's word, or the id the agent gave for a mode it
-    /// doesn't list.
+    /// The app has words of its own, in every language, for Claude Code's modes. Another agent's
+    /// are named as its own window names them, which the person knows them by there.
+    private var namesModesItself: Bool { id != "claude" }
+
+    /// What one of its modes is called.
+    func name(of mode: AgentMode) -> String {
+        namesModesItself ? mode.title : mode.name
+    }
+
+    /// What one of its modes does, as the menu says under its name.
+    func meaning(of mode: AgentMode) -> String? {
+        namesModesItself ? mode.description : mode.meaning
+    }
+
+    /// The name of one of its modes, or the id the agent gave for a mode it doesn't list.
     func modeName(_ id: String) -> String {
-        mode(id)?.name ?? id
+        mode(id).map(name(of:)) ?? id
     }
 }

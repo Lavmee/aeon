@@ -55,10 +55,13 @@ struct SessionChatView: View {
             if let anchor = model.runSettingsAnchor {
                 let models = model.models
                 if model.macSettings != nil {
-                    // The session on the Mac: the phone's own over its menu's.
+                    // The session on the Mac: the phone's own over its menu's. Another agent's
+                    // session has no menu to go back to: the choice is the session's own.
                     RunSettingsCard(choice: Binding(get: { model.macChoice }, set: { model.macChoice = $0 }), models: models,
-                                    note: String(localized: "From the next request, over the menu on \(model.hostWord)"),
-                                    anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true) {
+                                    note: model.isHostedAgent ? String(localized: "For this session")
+                                        : String(localized: "From the next request, over the menu on \(model.hostWord)"),
+                                    anchor: anchor, baseline: model.macBaseline(in: models), isMacSession: true,
+                                    isHostedAgent: model.isHostedAgent) {
                         model.runSettingsAnchor = nil
                     }
                 } else {
@@ -68,14 +71,22 @@ struct SessionChatView: View {
                 }
             }
         }
-        // The title is a menu, as the desktop app's; under it the folder and branch.
+        // The title is a menu, as the desktop app's; under it whose the session is and where: the
+        // agent's tag, the computer and the folder. A subtitle takes only text, so the bar's title
+        // is drawn here, and the navigation title stays for the back menu and the app switcher.
         .navigationTitle(title)
-        .navigationSubtitle(SessionMenu.place(of: model) ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleMenu {
-            SessionMenu(model: model)
-        }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Menu {
+                    SessionMenu(model: model)
+                } label: {
+                    ChatTitle(title: title, model: model)
+                }
+                .menuOrder(.fixed)
+                .buttonStyle(.plain)
+            }
+            .sharedBackgroundVisibility(.hidden)
             // On the right, the session's panel, which has the changes too; where there is no
             // panel, the changes themselves.
             if let openPanel {
@@ -166,16 +177,51 @@ private struct SessionMenu: View {
         }
     }
 
-    /// `aeon · fix/ci`; without the Mac and nothing kept, that instead. With what was kept,
+}
+
+/// The chat's title: the session's, with a chevron for its menu, and under it the agent's tag and
+/// `MacBook Pro · aeon`. The branch is in the session's panel.
+private struct ChatTitle: View {
+    let title: String
+    let model: SessionModel
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Text(verbatim: title)
+                    .font(.headline)
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.inkSecondary)
+            }
+            HStack(spacing: 5) {
+                // Until the session is listed or caught up its agent isn't known: no tag rather
+                // than Claude Code's on another agent's session.
+                if model.isLoaded || model.agent != nil {
+                    AgentTag(agent: model.agent, name: model.agentProduct)
+                }
+                Text(verbatim: place)
+                    .font(.caption)
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: 260)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Session menu “\(title)”. \(model.agentProduct) on \(place)"))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// `MacBook Pro · aeon`; without the Mac and nothing kept, that instead. With what was kept,
     /// the banner over the field tells of the Mac.
-    static func place(of model: SessionModel) -> String? {
+    private var place: String {
         if model.streamError != nil, !model.isLoaded {
             return String(localized: "can't reach \(model.hostWord)")
         }
         let folder = model.cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
-        let branch = model.gitBranch.flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }
-        let parts = [folder, branch].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return [model.hostName, folder].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -4,10 +4,11 @@ import Foundation
 import Observation
 import UserNotifications
 
-/// The Mac app's notifications, from what the Mac says: a decision Claude waits on, with Allow
+/// The Mac app's notifications, from what the Mac says: a decision an agent waits on, with Allow
 /// and Deny for a plain one; a session that finished or stopped with an error. They come while the
 /// app runs, in the menu bar too, and only while it isn't in front. A decision answered anywhere
-/// takes its notification away.
+/// takes its notification away. Each says under its session's title whose it is: the agent and
+/// the computer.
 @MainActor
 final class Notifier {
     static let allow = "allow"
@@ -49,6 +50,8 @@ final class Notifier {
     private var told: Set<String> = []
     /// Whether each session worked when last seen, and its last error, to tell what changed.
     private var busy: [String: Bool] = [:]
+    /// Since when each working session has worked, to say how long its turn took.
+    private var since: [String: Date] = [:]
     private var errors: [String: String] = [:]
 
     init(model: AppModel) {
@@ -102,27 +105,48 @@ final class Notifier {
         for (id, decision) in waiting where !told.contains(id) {
             told.insert(id)
             guard defaults.bool(forKey: Setting.decisions), !quiet else { continue }
-            let agent = model.sessions.first { $0.id == decision.sessionId }?.agent
-            post(id: id, title: decision.title ?? AgentCatalog.shared.name(agent, hostId: hostId), subtitle: decision.request.tool.name,
-                 body: Self.what(decision.request), category: Self.isPlain(decision.request) ? Self.decisionCategory : Self.questionCategory)
+            let session = model.sessions.first { $0.id == decision.sessionId }
+            let agent = decision.agent ?? session?.agent
+            let request = decision.request
+            let body = [ToolSummary.question(ToolTraits(request.tool)), Self.what(request)].filter { !$0.isEmpty }
+            post(id: id, title: decision.title ?? session?.displayTitle ?? AgentCatalog.shared.product(agent, hostId: hostId),
+                 subtitle: whose(agent, hostId: hostId), body: body.joined(separator: "\n"),
+                 category: Self.isPlain(request) ? Self.decisionCategory : Self.questionCategory)
         }
 
         for session in model.sessions {
             let works = session.running || session.desktop?.busy == true
             let was = busy.updateValue(works, forKey: session.id)
+            if works, since[session.id] == nil { since[session.id] = session.busySince ?? .now }
+            let started = works ? nil : since.removeValue(forKey: session.id)
             let place = Place(hostId: hostId, sessionId: session.id, requestId: nil).id
+            let subtitle = whose(session.agent, hostId: hostId)
             if was == true, !works, session.lastError == nil, defaults.bool(forKey: Setting.finished), !quiet {
-                post(id: place, title: session.displayTitle, subtitle: nil, body: String(localized: "Finished"), category: nil)
+                let time = started.map { Duration.seconds(Date.now.timeIntervalSince($0)).formatted(Self.duration) }
+                post(id: place, title: session.displayTitle, subtitle: subtitle,
+                     body: time.map { String(localized: "Done in \($0)") } ?? String(localized: "Done"), category: nil)
             }
             if let error = session.lastError, errors[session.id] != error {
                 let first = errors[session.id] == nil && was == nil
                 errors[session.id] = error
                 if !first, defaults.bool(forKey: Setting.errors), !quiet {
-                    post(id: place, title: session.displayTitle, subtitle: String(localized: "Stopped by an error"), body: error, category: nil)
+                    post(id: place, title: session.displayTitle, subtitle: subtitle,
+                         body: "\(String(localized: "Stopped by an error")) · \(error)", category: nil)
                 }
             }
         }
     }
+
+    /// `Claude Code · MacBook Pro`.
+    private func whose(_ agent: String?, hostId: String) -> String {
+        let product = AgentCatalog.shared.product(agent, hostId: hostId)
+        guard let host = model.hosts.first(where: { $0.id == hostId })?.name else { return product }
+        return "\(product) · \(host)"
+    }
+
+    /// `6 min, 12 sec`, as a turn's end says it.
+    private static let duration = Duration.UnitsFormatStyle(
+        allowedUnits: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)
 
     /// The agent asks only to run something, not a question or a plan: Allow and Deny answer it.
     private static func isPlain(_ request: PermissionRequest) -> Bool {

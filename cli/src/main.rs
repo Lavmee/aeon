@@ -357,6 +357,7 @@ async fn main() -> Result<()> {
                             println!("{:>5} {text}", record.line);
                         }
                     }
+                    Response::AgentStarting { agent } => eprintln!("── starting {agent} on the Mac ──"),
                     Response::CaughtUp { next_line, .. } => {
                         eprintln!("── caught up at line {next_line} ──");
                         if no_follow {
@@ -432,7 +433,8 @@ async fn main() -> Result<()> {
                 Some(Response::Agents { agents }) => {
                     for agent in agents {
                         let raises = if agent.raises_open { "" } else { ", open sessions only lower their mode" };
-                        println!("{}  {}{raises}", agent.id, agent.name);
+                        let product = agent.product.as_ref().map_or(String::new(), |p| format!(" ({p})"));
+                        println!("{}  {}{product}{raises}", agent.id, agent.name);
                         for mode in agent.modes {
                             let rank = mode.rank.map_or("-".to_string(), |r| r.to_string());
                             let offered = if mode.offered { "" } else { "  (not offered)" };
@@ -487,7 +489,8 @@ async fn main() -> Result<()> {
                         } else {
                             ""
                         };
-                        println!("{place}{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
+                        let short = m.short_name.map(|s| format!(" ({s})")).unwrap_or_default();
+                        println!("{place}{}{resolved}  {}{short}  [{effort}{fast}]", m.value, m.display_name);
                     }
                 }
                 Some(Response::Error { message }) => bail!(message),
@@ -860,6 +863,7 @@ fn describe_item(item: &Item) -> Option<String> {
         }
         Item::Notice { notice } => format!("notice    {}", serde_json::to_string(notice).ok()?),
         Item::TaskEnded { status, .. } => format!("task      {status:?}"),
+        Item::TurnEnded { duration_ms } => format!("done      in {:.1} s", *duration_ms as f64 / 1000.0),
         Item::Unknown => return None,
     })
 }

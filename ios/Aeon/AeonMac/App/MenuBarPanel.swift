@@ -27,8 +27,9 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.inkSecondary)
             } else {
                 section("Needs You")
-                ForEach(app.decisions) { decision in
-                    DecisionRow(decision: decision, answered: answered[decision.id]) { allow in
+                ForEach(oldestBySession, id: \.decision.id) { decision, count in
+                    DecisionRow(decision: decision, count: count, session: app.sessions.first { $0.id == decision.sessionId },
+                                answered: answered[decision.id]) { allow in
                         answered[decision.id] = allow
                         guard let remote = app.remote else { return }
                         Task { try? await remote.reply(allow ? .allow : .deny(message: nil), to: decision) }
@@ -44,13 +45,7 @@ struct MenuBarPanel: View {
                     Button {
                         open(session.id, title: session.displayTitle)
                     } label: {
-                        HStack(spacing: 8) {
-                            WorkingDot()
-                            Text(session.displayTitle)
-                                .lineLimit(1)
-                            Spacer()
-                        }
-                        .contentShape(.rect)
+                        WorkingRow(session: session, activity: app.activity(for: session))
                     }
                     .buttonStyle(.plain)
                 }
@@ -79,6 +74,18 @@ struct MenuBarPanel: View {
         }
     }
 
+    /// A row for each session that waits: its oldest decision, and how many wait there. Answering
+    /// it brings up the next.
+    private var oldestBySession: [(decision: WaitingDecision, count: Int)] {
+        var counts: [String: Int] = [:]
+        var oldest: [WaitingDecision] = []
+        for decision in app.decisions {
+            if counts[decision.sessionId] == nil { oldest.append(decision) }
+            counts[decision.sessionId, default: 0] += 1
+        }
+        return oldest.map { ($0, counts[$0.sessionId] ?? 1) }
+    }
+
     private func section(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
@@ -104,25 +111,36 @@ struct MenuBarPanel: View {
     }
 }
 
-/// A decision in the menu: the session, what Claude wants, and Open, Deny, Allow; a question or a
-/// plan opens its session.
+/// A decision in the menu: the session and whose it is, what the agent wants, and Open, Deny,
+/// Allow; a question or a plan opens its session.
 private struct DecisionRow: View {
+    @Environment(AppModel.self) private var app
     let decision: WaitingDecision
+    /// How many wait in its session, this one first.
+    let count: Int
+    let session: SessionInfo?
     let answered: Bool?
     let answer: (Bool) -> Void
     let open: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(decision.title ?? decision.request.tool.name)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(.waiting)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(decision.title ?? session?.displayTitle ?? decision.request.tool.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                signature
+            }
             if let what = decision.request.tool.subject?.line {
                 Text(verbatim: what)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.inkSecondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
+                    .lineLimit(1)
             }
             if let answered {
                 (answered ? Text("Allowed") : Text("Denied"))
@@ -147,5 +165,58 @@ private struct DecisionRow: View {
 
     private var isPlain: Bool {
         decision.request.ask.kind == .permission && decision.request.ask.allows && decision.request.ask.denies
+    }
+
+    /// `▪ Claude Code · cc-remote`, or `· 1 of 3` where more wait in the session: only the square
+    /// in the agent's color.
+    private var signature: some View {
+        let agent = decision.agent ?? session?.agent
+        let product = AgentCatalog.shared.product(agent, hostId: app.currentHostId)
+        let rest = count > 1 ? String(localized: "\(1) of \(count)") : session?.folderName
+        return HStack(spacing: 5) {
+            AgentSwatch(agent: agent)
+            Text(verbatim: rest.map { "\(product) · \($0)" } ?? product)
+                .font(.system(size: 12))
+                .foregroundStyle(.inkSecondary)
+                .lineLimit(1)
+        }
+        .fixedSize()
+    }
+}
+
+/// A session at work in the menu: its title, and whose it is with what it does and how long.
+private struct WorkingRow: View {
+    @Environment(AppModel.self) private var app
+    let session: SessionInfo
+    let activity: SessionActivity
+
+    var body: some View {
+        HStack(spacing: 8) {
+            WorkingDot()
+            Text(session.displayTitle)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            AgentSwatch(agent: session.agent)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(verbatim: doing(at: context.date))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.inkSecondary)
+                    .monospacedDigit()
+            }
+            .fixedSize()
+        }
+        .frame(minHeight: 28)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: "\(AgentCatalog.shared.product(session.agent, hostId: app.currentHostId)), \(session.displayTitle), \(doing(at: .now))"))
+    }
+
+    /// `Command · 2:14`, `Running · 0:41`.
+    private func doing(at now: Date) -> String {
+        let tool = activity.tool ?? String(localized: "Running")
+        guard let since = activity.since else { return tool }
+        let seconds = max(0, now.timeIntervalSince(since))
+        let time = Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+        return "\(tool) · \(time)"
     }
 }

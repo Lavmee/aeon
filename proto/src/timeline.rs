@@ -88,6 +88,10 @@ pub enum Item {
     /// An error cut the turn short: its kind (`rate_limit`, `authentication_failed`, …) and the
     /// agent's words for it, which a client shows as the agent's.
     TurnError { kind: String, text: String },
+    /// The turn ended as it should, this long after it started, in ms by the agent's own clock,
+    /// so that history tells it as it was told live. Claude Code's records give none: the end of
+    /// a turn a client ran comes with the run (`RunEvent::TurnEnded`).
+    TurnEnded { duration_ms: u64 },
     /// A kind of item from a newer daemon.
     #[serde(other)]
     Unknown,
@@ -395,6 +399,13 @@ mod tests {
             record.items,
             vec![Item::Unknown, Item::Notice { notice: Notice::Unknown }, Item::Text { text: "hi".into() }]
         );
+    }
+
+    #[test]
+    fn a_turns_end_says_how_long_it_took() {
+        // The apps decode it by these names: a change here is a change in AeonCore too.
+        let ended = Item::TurnEnded { duration_ms: 372_000 };
+        assert_eq!(serde_json::to_value(&ended).unwrap(), json!({"type": "turn_ended", "duration_ms": 372_000}));
     }
 
     #[test]

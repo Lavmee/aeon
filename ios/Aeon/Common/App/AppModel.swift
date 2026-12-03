@@ -105,6 +105,17 @@ final class AppModel {
         return sessions.compactMap(\.cwd).filter { seen.insert($0).inserted }
     }
 
+    /// The branch each recent folder was on in its newest session that names one.
+    var recentBranches: [String: String] {
+        var branches: [String: String] = [:]
+        for session in sessions {
+            guard let cwd = session.cwd, branches[cwd] == nil,
+                  let branch = session.gitBranch, !branch.isEmpty, branch != "HEAD" else { continue }
+            branches[cwd] = branch
+        }
+        return branches
+    }
+
     // MARK: Macs
 
     private static func loadHosts() -> [PairedHost] {
@@ -138,6 +149,61 @@ final class AppModel {
         limits = Self.keptLimits(host: hostId)
         decisions = []
         knowsDecisions = false
+    }
+
+    // MARK: Agents
+
+    private static let pickedAgentsKey = "agents.picked"
+
+    /// The agent each Mac's list shows, as its computer chip picked it, kept for the next launch.
+    private var pickedAgents = UserDefaults.standard.dictionary(forKey: pickedAgentsKey) as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(pickedAgents, forKey: Self.pickedAgentsKey) }
+    }
+
+    /// The agent whose sessions the list shows on the shown Mac; none while the Mac serves one
+    /// agent, or hasn't said which. An agent the Mac no longer serves gives way to its first.
+    var shownAgent: String? {
+        let agents = AgentCatalog.shared.agents(hostId: currentHostId)
+        guard agents.count > 1, let hostId = currentHostId else { return nil }
+        let picked = pickedAgents[hostId]
+        return agents.first { $0.id == picked }?.id ?? agents.first?.id
+    }
+
+    /// Shows the agent's sessions of the shown Mac.
+    func show(agent: String) {
+        guard let hostId = currentHostId, agent != shownAgent else { return }
+        pickedAgents[hostId] = agent
+    }
+
+    /// The agent of a session of the shown Mac: the one it names, or the Mac's first.
+    func agent(of session: SessionInfo) -> String? {
+        session.agent ?? AgentCatalog.shared.agents(hostId: currentHostId).first?.id
+    }
+
+    /// The session is the shown agent's, or the Mac serves one agent.
+    func isShown(_ session: SessionInfo) -> Bool {
+        guard let shown = shownAgent else { return true }
+        return agent(of: session) == shown
+    }
+
+    /// The shown agent's sessions by folder.
+    var shownGroups: [ProjectGroup] {
+        guard shownAgent != nil else { return groups }
+        return groups.compactMap { group in
+            let sessions = group.sessions.filter(isShown)
+            return sessions.isEmpty ? nil : ProjectGroup(id: group.id, name: group.name, sessions: sessions)
+        }
+    }
+
+    /// How many of the agent's sessions need the person, for its chip: those the list has, and
+    /// those the Mac says wait.
+    func waitingSessions(of agent: String) -> Int {
+        let first = AgentCatalog.shared.agents(hostId: currentHostId).first?.id
+        var ids = Set(decisions.filter { ($0.agent ?? first) == agent }.map(\.sessionId))
+        for session in sessions where (session.agent ?? first) == agent && attention(for: session) == .waiting {
+            ids.insert(session.id)
+        }
+        return ids.count
     }
 
     // MARK: Limits
@@ -251,6 +317,7 @@ final class AppModel {
         }
         modelUse.removeAll { $0.hasPrefix(hostId + "|") }
         UserDefaults.standard.removeObject(forKey: Self.limitsKey(hostId))
+        pickedAgents[hostId] = nil
         Task { await store.forget(host: hostId) }
         if currentHostId == hostId {
             currentHostId = nil
@@ -336,6 +403,9 @@ final class AppModel {
         // Older ones loaded before stay; newer ones not on the page are gone.
         let older = sessions.filter { !ids.contains($0.id) && $0.updatedAtMs < oldest }
         sessions = page.sessions + older
+        for info in page.sessions {
+            sessionModels[Self.key(hostId, info.id)]?.listed(info)
+        }
         hasMoreSessions = page.more || !older.isEmpty
         connection = .connected
         lastRefreshAt = .now
@@ -371,6 +441,9 @@ final class AppModel {
         list.append(contentsOf: changed)
         list.sort { $0.updatedAtMs > $1.updatedAtMs }
         sessions = list
+        for info in changed {
+            sessionModels[Self.key(hostId, info.id)]?.listed(info)
+        }
         lastRefreshAt = .now
         Task {
             await store.save(changed, host: hostId)

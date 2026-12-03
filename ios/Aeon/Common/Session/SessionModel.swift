@@ -49,6 +49,29 @@ final class SessionModel {
     var agentInfo: AgentInfo? { AgentCatalog.shared.agent(agent, hostId: hostId) }
     /// What the texts call the agent.
     var agentName: String { AgentCatalog.shared.name(agent, hostId: hostId) }
+    /// What tags call the agent: its product.
+    var agentProduct: String { AgentCatalog.shared.product(agent, hostId: hostId) }
+    /// The agent isn't the Mac's first, Claude Code, which the daemon serves itself: it has a host
+    /// of its own, which keeps the session's model and mode.
+    var isHostedAgent: Bool { AgentCatalog.shared.tag(agent, hostId: hostId) != nil }
+    /// The agent shows its decisions in its own window on the Mac as well as here, and the first
+    /// answer counts: every hosted agent. Claude Code's window shows a decision only once the
+    /// phones leave it.
+    var decidesBeside: Bool { isHostedAgent }
+    /// The link that leaves a decision to the Mac. On the Mac itself that is the agent's window.
+    var decideElsewhere: String {
+        #if os(macOS)
+        if decidesBeside { return String(localized: "Decide in \(agentProduct)") }
+        #endif
+        return String(localized: "Decide on \(hostWord)")
+    }
+    /// Where questions left to the Mac are answered.
+    var answerElsewhere: String {
+        #if os(macOS)
+        if decidesBeside { return String(localized: "Answer in \(agentProduct)") }
+        #endif
+        return String(localized: "Answer on \(hostWord)")
+    }
     /// The models the agent's runs start with, which the phone also puts over a Mac session's.
     var models: [ModelOption] { ModelCatalog.shared.models(hostId: hostId, agent: agent) }
     /// The mode this phone's next run in the session starts in: the one picked or a plan went on
@@ -78,6 +101,16 @@ final class SessionModel {
     // What the composer and the list read, kept in step with the transcript.
     private(set) var cwd: String?
     private(set) var gitBranch: String?
+    /// The branch the session list gives: another agent's records carry none, and the Mac reads
+    /// its folder's.
+    private(set) var listedBranch: String?
+    /// `aeon · fix/ci`: the folder's name and the branch, when there is one to name.
+    var folderAndBranch: String? {
+        let folder = cwd.map { URL(fileURLWithPath: $0).lastPathComponent }
+        let branch = (gitBranch ?? listedBranch).flatMap { $0.isEmpty || $0 == "HEAD" ? nil : $0 }
+        let parts = [folder, branch].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     private(set) var currentToolText: String?
     private(set) var lastEntryDate: Date?
     private(set) var awaitingClaude = false
@@ -307,7 +340,25 @@ final class SessionModel {
         run != nil || isFromMac(request)
     }
 
-    var canSend: Bool { phase != .starting }
+    var canSend: Bool { phase != .starting && agentStartingSince == nil }
+
+    /// Since when the agent's app has been opening on the Mac for the session: it was closed, and
+    /// the session is its to run.
+    private(set) var agentStartingSince: Date?
+    /// The agent's app opened for the session a moment ago: the bar over the field says so, then
+    /// goes.
+    private(set) var agentOpened = false
+
+    /// The agent's app is open and the session caught up: a moment of "open in the background".
+    private func agentDidOpen() {
+        guard agentStartingSince != nil else { return }
+        agentStartingSince = nil
+        agentOpened = true
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            agentOpened = false
+        }
+    }
 
     /// When the turn Claude is in started: a run of the phone's, or a turn of the Mac's own Claude.
     var busySince: Date? { runStartedAt ?? desktopTurnStartedAt }
@@ -430,6 +481,8 @@ final class SessionModel {
                 guard !Task.isCancelled else { return }
                 streamError = error.localizedDescription
                 isReconnecting = false
+                // The agent's app didn't open, or the Mac went: the error says which.
+                agentStartingSince = nil
                 // Without this phone watching, the Mac asks its own questions again.
                 expireDesktopPrompts()
             }
@@ -543,6 +596,7 @@ final class SessionModel {
                 }
                 backlog = []
                 caughtUp = true
+                agentDidOpen()
                 isLoaded = true
                 streamError = nil
                 isReconnecting = false
@@ -560,6 +614,9 @@ final class SessionModel {
                 // What still waits comes next on the stream.
                 confirmDesktopPrompts()
                 lookForQuestionsAskedElsewhere()
+            case .agentStarting:
+                // The agent's app was closed: the Mac opens it, which takes a while.
+                if agentStartingSince == nil { agentStartingSince = .now }
             case .desktop(let presence):
                 setDesktop(presence)
             case .permission(let request):
@@ -758,6 +815,12 @@ final class SessionModel {
             desktop = presence
         }
         runsOnHost = info.running
+        listed(info)
+    }
+
+    /// What the list says of the session that its records may not, as the list changes.
+    func listed(_ info: SessionInfo) {
+        if listedBranch != info.gitBranch { listedBranch = info.gitBranch }
     }
 
     /// The Mac repeats what still waits right after catching up; what it doesn't was answered at
@@ -1011,7 +1074,9 @@ final class SessionModel {
             var waits = (run != nil && phase == .working) || desktop?.busy == true
             if let run {
                 try await send(text, id: id, to: run)
-            } else if desktop != nil {
+            } else if desktop != nil || isHostedAgent {
+                // Another agent's session is its host's to run, which the Mac opens if it is closed:
+                // the daemon runs only Claude Code itself.
                 try await host.desktop(sessionId: sessionId, .message(text, id: id))
             } else {
                 do {
@@ -1466,6 +1531,17 @@ final class SessionModel {
     func passToMac(_ request: PermissionRequest) {
         guard isFromMac(request) else { return }
         answer(request, .pass)
+    }
+
+    /// A call whose decision this device left to the agent's own window, which hasn't answered it
+    /// yet: the bar over the field says where it waits. The daemon withdraws a passed decision from
+    /// every device at once, so only the call's state tells that it still waits.
+    var waitsInAgentWindow: Bool {
+        guard decidesBeside else { return false }
+        return promptRefs.values.contains { ref in
+            guard case .tool(let toolUseId) = ref, prompt(for: ref)?.answer == .passedToMac else { return false }
+            return transcript.call(toolUseId)?.state == .running
+        }
     }
 
     // MARK: Context

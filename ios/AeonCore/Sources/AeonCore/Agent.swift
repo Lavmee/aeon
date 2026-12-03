@@ -7,6 +7,11 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     /// What the app calls it: `Claude`.
     public let name: String
+    /// The product it comes in, which tags and tabs name where the texts name the agent:
+    /// `Claude Code`. None when it is the agent's name.
+    public let product: String?
+    /// The product's name where there is room only for a few letters: `CC`.
+    public let short: String?
     /// Its permission modes, in the order its own menu lists them.
     public let modes: [AgentMode]
     /// A session open in the agent's own window can be put in a mode of higher rank from here;
@@ -19,10 +24,17 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
     /// What the apps call the agent of a session or request that names none, until the Mac has
     /// listed its agents: Claude Code is every daemon's first.
     public static let firstName = "Claude"
+    /// What tags call it then.
+    public static let firstProduct = "Claude Code"
 
-    public init(id: String, name: String, modes: [AgentMode], raisesOpen: Bool = false, defaultMode: String? = nil) {
+    public init(
+        id: String, name: String, product: String? = nil, short: String? = nil, modes: [AgentMode],
+        raisesOpen: Bool = false, defaultMode: String? = nil
+    ) {
         self.id = id
         self.name = name
+        self.product = product
+        self.short = short
         self.modes = modes
         self.raisesOpen = raisesOpen
         self.defaultMode = defaultMode
@@ -32,15 +44,26 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
+        product = try c.decodeIfPresent(String.self, forKey: .product)
+        short = try c.decodeIfPresent(String.self, forKey: .short)
         modes = try c.decodeIfPresent([AgentMode].self, forKey: .modes) ?? []
         raisesOpen = try c.decodeIfPresent(Bool.self, forKey: .raisesOpen) ?? false
         defaultMode = try c.decodeIfPresent(String.self, forKey: .defaultMode)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, modes
+        case id, name, product, short, modes
         case raisesOpen = "raises_open"
         case defaultMode = "default_mode"
+    }
+
+    /// What tags and tabs call it: its product, or its own name.
+    public var productName: String { product ?? name }
+
+    /// A few letters for it where there is no room for its name: its own, or its product's
+    /// initials.
+    public var shortName: String {
+        short ?? String(productName.split(separator: " ").compactMap(\.first)).uppercased()
     }
 
     /// The modes the app offers to pick, in the agent's order.

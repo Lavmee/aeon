@@ -25,6 +25,9 @@ struct RunSettingsCard: View {
     /// A session open on the Mac: only its model and effort, which the phone puts over the Mac's
     /// for its requests (no fast mode or thinking switch there), and nothing kept for later runs.
     var isMacSession = false
+    /// An agent with a host of its own, which keeps the session's model itself: nothing to reset
+    /// to, its efforts named under the slider, and each model's provider beside it.
+    var isHostedAgent = false
     let onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -117,7 +120,7 @@ struct RunSettingsCard: View {
     /// The design's heights: the main page with and without fast mode's line, the list by its rows.
     private func height(room: CGFloat) -> CGFloat {
         switch page {
-        case .main: 134 + (isFast ? 24 : 0)
+        case .main: hasSlider ? 134 + (isFast ? 24 : 0) + (hasCaptions ? 22 : 0) : 76
         case .models: min(48 + CGFloat(rowCount) * Self.row + 38, max(room, 48 + Self.row + 38))
         }
     }
@@ -135,6 +138,8 @@ struct RunSettingsCard: View {
     private var hasFast: Bool { !isMacSession && choice.option(in: models)?.fastMode == true }
     /// A model without effort thinks or not by a switch the Mac's session doesn't take from here.
     private var hasSlider: Bool { !levels.isEmpty || !isMacSession }
+    /// Another agent's levels aren't Claude Code's five: the slider names its ends and middle.
+    private var hasCaptions: Bool { isHostedAgent && levels.count > 1 }
 
     /// The slider's stops: the model's levels, or thinking off and on.
     private var effortStops: Int { levels.isEmpty ? 2 : levels.count }
@@ -190,6 +195,9 @@ struct RunSettingsCard: View {
                     onPick: pickEffort
                 )
                 .padding(.top, 14)
+                if hasCaptions {
+                    captions
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -197,10 +205,29 @@ struct RunSettingsCard: View {
         .padding(.bottom, 16)
     }
 
+    /// The first, middle and last levels' names under the slider; the slider's value says the
+    /// picked one.
+    private var captions: some View {
+        let picks = levels.count > 2 ? [0, (levels.count - 1) / 2, levels.count - 1] : [0, levels.count - 1]
+        return HStack(spacing: 0) {
+            ForEach(Array(picks.enumerated()), id: \.offset) { place, index in
+                if place > 0 { Spacer(minLength: 4) }
+                Text(Effort.title(levels[index]))
+                    .lineLimit(1)
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.inkSecondary)
+        .padding(.top, 6)
+        .padding(.horizontal, 2)
+        .frame(height: 22, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: -3) {
-                RollingTitle(text: title, rises: rises, sheen: level == "max")
+                RollingTitle(text: title, rises: rises, sheen: level == "max", isQuiet: level == nil && !hasSlider)
                     .frame(height: 25)
                 Button {
                     withAnimation(.smooth(duration: 0.45)) { page = .models }
@@ -224,7 +251,9 @@ struct RunSettingsCard: View {
             HStack {
                 fastButton
                 Spacer()
-                resetButton
+                if !isHostedAgent {
+                    resetButton
+                }
             }
             .padding(.horizontal, -6)
             .offset(y: -10)
@@ -310,7 +339,8 @@ struct RunSettingsCard: View {
                         pick(nil)
                     }
                     ForEach(main) { option in
-                        ModelRow(name: option.displayName, trailing: nil, isOn: choice.model == option.value) { pick(option.value) }
+                        ModelRow(name: option.displayName, trailing: isHostedAgent && !option.description.isEmpty ? option.description : nil,
+                                 isOn: choice.model == option.value) { pick(option.value) }
                     }
                     if !others.isEmpty {
                         Button {
@@ -407,6 +437,8 @@ private struct RollingTitle: View {
     let text: String
     let rises: Bool
     let sheen: Bool
+    /// Not a level: no effort to pick.
+    var isQuiet = false
 
     var body: some View {
         ZStack {
@@ -432,7 +464,7 @@ private struct RollingTitle: View {
             text.foregroundStyle(.clear)
                 .overlay { Sheen(colors: [.accent, .vizSystem, .accent]).mask(text) }
         } else {
-            text.foregroundStyle(.accent)
+            text.foregroundStyle(isQuiet ? Color.inkSecondary : Color.accent)
         }
     }
 
@@ -450,7 +482,7 @@ private struct RollingTitle: View {
 /// The effort as stops on a track: the thumb jumps from one to the next with a spring and a
 /// click, the fill follows it and the stops under it turn white. Tapped or dragged anywhere.
 struct EffortSlider: View {
-    /// 2 to 5 stops.
+    /// 2 to 7 stops.
     let count: Int
     let index: Int
     var isMax = false
@@ -482,8 +514,8 @@ struct EffortSlider: View {
                     }
                     .clipShape(.capsule)
                     .frame(width: x + Self.thumb, height: 40)
-                // Five always: a model with fewer levels moves them apart, and the rest go.
-                ForEach(0..<5, id: \.self) { stop in
+                // Seven always: a model with fewer levels moves them apart, and the rest go.
+                ForEach(0..<7, id: \.self) { stop in
                     Circle()
                         .fill(stop < index ? Color.white.opacity(0.75) : Color.inkFaint)
                         .frame(width: 6, height: 6)
@@ -602,7 +634,8 @@ private struct RowPress: ButtonStyle {
 /// model without effort that thinks.
 struct ModelChipLabel: View {
     let title: String
-    /// The level's place, 0 to 4; none for a model without effort.
+    /// The level's place, 0 to 4 for Claude Code's five, under 0 for the levels under them; none
+    /// for a model without effort.
     let rank: Int?
     let thinks: Bool
     let isOpen: Bool
@@ -626,7 +659,8 @@ struct ModelChipLabel: View {
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(.foreground)
-                            .frame(width: 6 + 3 * CGFloat(rank), height: 6)
+                            // The levels under Claude Code's lowest draw as its lowest.
+                            .frame(width: 6 + 3 * CGFloat(max(rank, 0)), height: 6)
                     }
                     .transition(.scale(scale: 0.3).combined(with: .opacity))
             } else if thinks {

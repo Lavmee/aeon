@@ -99,6 +99,12 @@ struct DecisionCard: View {
             .accessibilityValue(summary)
         }
 
+        #if os(macOS)
+        if beside {
+            BesideNote(agent: model.agent, product: model.agentProduct, hostWord: model.hostWord)
+        }
+        #endif
+
         HStack(spacing: 10) {
             if request.ask.denies {
                 Button {
@@ -135,10 +141,16 @@ struct DecisionCard: View {
             }
         }
 
+        #if os(iOS)
+        if beside {
+            BesideNote(agent: model.agent, product: model.agentProduct, hostWord: model.hostWord)
+        }
+        #endif
+
         HStack(spacing: 0) {
             if model.isFromMac(request) {
                 // The session is open on the Mac: the person there can take this one.
-                link("Decide on \(model.hostWord)") { model.passToMac(request) }
+                DecisionLink(title: model.decideElsewhere) { model.passToMac(request) }
             } else if request.ask.deniesWithNote {
                 link("Deny and Explain") { explain() }
                     .macShortcut(.escape)
@@ -155,6 +167,11 @@ struct DecisionCard: View {
             }
             #endif
         }
+    }
+
+    /// The agent's own window shows the request too.
+    private var beside: Bool {
+        model.decidesBeside && model.isFromMac(request)
     }
 
     /// An edit asked about in a session that asks before each: the answer can stop the asking.
@@ -274,6 +291,24 @@ struct DecisionCard: View {
 
     private func link(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
+            .modifier(DecisionLinkStyle())
+    }
+}
+
+/// A quieter answer under a decision's buttons, as a link.
+struct DecisionLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .modifier(DecisionLinkStyle())
+    }
+}
+
+private struct DecisionLinkStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
             .buttonStyle(.borderless)
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
@@ -283,4 +318,50 @@ struct DecisionCard: View {
             .frame(maxWidth: .infinity, minHeight: 36)
             .contentShape(.rect)
     }
+}
+
+/// Under a decision of an agent that shows it in its own window too: the first answer counts.
+struct BesideNote: View {
+    let agent: String?
+    let product: String
+    let hostWord: String
+
+    var body: some View {
+        let style = AgentStyle(agent)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "display")
+                .font(.system(size: Self.iconSize))
+                .accessibilityHidden(true)
+            text
+                .font(Self.font)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(style.ink)
+        .padding(.vertical, Self.vertical)
+        .padding(.horizontal, Self.horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(style.soft, in: .rect(cornerRadius: Self.radius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    #if os(macOS)
+    // On the Mac the agent's window is a glance away, and the other card closes by itself.
+    private var text: Text {
+        Text("This request is also open in the \(product) window. The first answer counts, and the other card closes.")
+    }
+    private static let font = Font.system(size: 12, weight: .medium)
+    private static let iconSize: CGFloat = 14
+    private static let vertical: CGFloat = 8
+    private static let horizontal: CGFloat = 10
+    private static let radius: CGFloat = 9
+    #else
+    private var text: Text {
+        Text("This request is also open in the \(product) window on \(hostWord). The first answer counts.")
+    }
+    private static let font = Font.footnote.weight(.medium)
+    private static let iconSize: CGFloat = 16
+    private static let vertical: CGFloat = 9
+    private static let horizontal: CGFloat = 12
+    private static let radius: CGFloat = 14
+    #endif
 }

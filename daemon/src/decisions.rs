@@ -34,6 +34,7 @@ pub fn named(projects: &Path, index: &Index, asks: Vec<(String, PermissionAsk, H
                 titles.entry(session.clone()).or_insert_with(|| crate::push::session_title(projects, index, &session));
             Decision {
                 title: title.clone(),
+                agent: None,
                 ask: Some(ask.ask),
                 tool: Some(ask.tool),
                 session_id: session,
@@ -91,6 +92,7 @@ mod tests {
             tool: None,
             ask: None,
             title: None,
+            agent: None,
             held_by: Holder::Run,
             asked_at_ms: at,
         }

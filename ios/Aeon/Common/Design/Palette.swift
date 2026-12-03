@@ -80,6 +80,17 @@ extension ShapeStyle where Self == Color {
     static var partialSoft: Color { waitingSoft }
     static var partialInk: Color { waitingInk }
 
+    // MARK: Agents
+
+    /// Claude Code's sessions: terracotta, apart from the accent's blue and the status colors.
+    static var agentClaude: Color { Color(light: 0xC2603D, dark: 0xE8916B) }
+    static var agentClaudeInk: Color { Color(light: 0xA0431B, dark: 0xF2A788) }
+    static var agentClaudeSoft: Color { Color(light: 0xC2603D, 0.14, dark: 0xE8916B, 0.2) }
+    /// DeepSeek Harness's sessions: teal.
+    static var agentDsh: Color { Color(light: 0x0B8C98, dark: 0x36C6D1) }
+    static var agentDshInk: Color { Color(light: 0x066672, dark: 0x5DD5DE) }
+    static var agentDshSoft: Color { Color(light: 0x0B8C98, 0.13, dark: 0x36C6D1, 0.18) }
+
     // MARK: Diffs
 
     static var diffAdded: Color { Color(light: 0x34C759, dark: 0x30D158).opacity(0.15) }

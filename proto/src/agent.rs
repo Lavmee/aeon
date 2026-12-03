@@ -12,6 +12,13 @@ pub struct AgentInfo {
     pub id: String,
     /// What a client calls it: `Claude`.
     pub name: String,
+    /// The product it comes in, which tags and tabs name where the texts name the agent:
+    /// `Claude Code`. None when it is the agent's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<String>,
+    /// The product's name where there is room only for a few letters: `CC`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<String>,
     /// Its permission modes, in the order its own menu lists them.
     pub modes: Vec<AgentMode>,
     /// A session open in the agent's own window can be put in a mode of higher rank from a
@@ -86,6 +93,8 @@ mod tests {
         let agent = AgentInfo {
             id: "claude".into(),
             name: "Claude".into(),
+            product: None,
+            short: None,
             modes: vec![AgentMode {
                 id: "acceptEdits".into(),
                 kind: ModeKind::AcceptEdits,

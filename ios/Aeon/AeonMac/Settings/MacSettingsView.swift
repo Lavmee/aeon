@@ -57,7 +57,7 @@ private struct GeneralSettings: View {
                         AgentMode.lastPicked = $0
                     })) {
                         ForEach(agent.offeredModes) { option in
-                            Text(option.name).tag(Optional(option.id))
+                            Text(agent.name(of: option)).tag(Optional(option.id))
                         }
                     }
                 }

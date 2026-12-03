@@ -64,14 +64,15 @@ struct NewSessionScreen: View {
                 // An agent with a host of its own keeps its sessions' model and effort itself, with
                 // no fast mode or thinking switch, and nothing is kept here for later.
                 RunSettingsCard(choice: $runChoice, models: models, note: String(localized: "For this session"),
-                                anchor: anchor, isMacSession: hostedAgent != nil) {
+                                anchor: anchor, isMacSession: hostedAgent != nil, isHostedAgent: hostedAgent != nil) {
                     runSettingsAnchor = nil
                 }
             }
         }
         .chatAppearance(.remote)
         .chatEmptyState {
-            FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name, agentName: agentName,
+            FolderList(choice: choice, folders: model.recentFolders, branches: model.recentBranches, macName: model.host?.name,
+                       agentName: agentName, isHosted: hostedAgent != nil,
                        agents: AgentCatalog.shared.agents(hostId: model.currentHostId), agent: agentPick) {
                 typedFolder = folder ?? ""
                 isTypingFolder = true
@@ -100,6 +101,8 @@ struct NewSessionScreen: View {
         .onAppear {
             if let initialFolder, folder == nil { choice.pick(initialFolder) }
             folder = folder ?? model.recentFolders.first
+            // The agent whose sessions the list shows.
+            if pickedAgent == nil, let shown = model.shownAgent { agentPick.wrappedValue = shown }
         }
         // The folders come with the list of sessions, which may come after this screen, kept from
         // before and then the Mac's: until one is picked, the newest session's folder.
@@ -244,12 +247,15 @@ final class FolderChoice {
 }
 
 /// Which agent works, where the Mac has more than one, and where: the folders recent sessions were
-/// in, the chosen one ticked, and another folder, typed or from further back.
+/// in with their branches, the chosen one ticked, and another folder, typed or from further back.
 private struct FolderList: View {
     let choice: FolderChoice
     let folders: [String]
+    let branches: [String: String]
     let macName: String?
     let agentName: String
+    /// The agent has a host of its own, whose window shows the session.
+    let isHosted: Bool
     let agents: [AgentInfo]
     @Binding var agent: String?
     let typeFolder: () -> Void
@@ -262,19 +268,24 @@ private struct FolderList: View {
         let rest = folders.filter { !listed.contains($0) }
         VStack(alignment: .leading, spacing: 14) {
             if agents.count > 1 {
-                Picker("Agent", selection: $agent) {
-                    ForEach(agents) { agent in
-                        Text(verbatim: agent.name).tag(Optional(agent.id))
-                    }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Who Should Work?")
+                        .font(.title2.bold())
+                        .foregroundStyle(.ink)
+                        .padding(.horizontal, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    AgentPicker(agents: agents, selection: $agent)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .padding(.bottom, 6)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where Should \(agentName) Work?")
                     .font(.title2.bold())
                     .foregroundStyle(.ink)
-                Text("\(agentName) will start in this folder on \(macName ?? "Mac").")
+                    .accessibilityAddTraits(.isHeader)
+                (isHosted
+                    ? Text("\(agentName) will start in this folder on \(macName ?? "Mac"), and the session will show in its window.")
+                    : Text("\(agentName) will start in this folder on \(macName ?? "Mac")."))
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
             }
@@ -331,7 +342,7 @@ private struct FolderList: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(verbatim: PathFormatting.short(path))
+                Text(verbatim: [PathFormatting.short(path), branches[path]].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
