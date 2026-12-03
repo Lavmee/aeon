@@ -180,7 +180,7 @@ pub enum RunNews {
     /// A turn ended.
     TurnEnded { session: String },
     /// Claude asks for a permission while no client follows the run.
-    Asks { session: String, ask: PermissionAsk },
+    Asks { session: String, ask: Box<PermissionAsk> },
     /// What Claude waits on in a run changed (`RunSpec::asks`).
     Waiting,
 }
@@ -770,9 +770,16 @@ impl Bridge {
         let parent_call =
             req.get("tool_use_id").and_then(Value::as_str).and_then(|call| self.parents.get(call)).cloned();
         let frame = permission_request(id.clone(), req, parent_call.clone());
-        let Response::PermissionRequest { tool_name, tool_use_id, description, .. } = &frame else { unreachable!() };
+        let Response::PermissionRequest {
+            tool_name, tool_use_id, description, tool: Some(tool), ask: Some(asked), ..
+        } = &frame
+        else {
+            unreachable!()
+        };
         let public = PermissionAsk {
             request_id: id.clone(),
+            tool: tool.clone(),
+            ask: asked.clone(),
             tool_name: tool_name.clone(),
             input: input.clone(),
             tool_use_id: tool_use_id.clone(),
@@ -784,7 +791,7 @@ impl Bridge {
         self.publish();
         self.tell(frame);
         if self.client.is_none() {
-            let _ = self.news.send(RunNews::Asks { session: self.session_id.clone(), ask: public });
+            let _ = self.news.send(RunNews::Asks { session: self.session_id.clone(), ask: Box::new(public) });
         }
     }
 

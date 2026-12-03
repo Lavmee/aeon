@@ -48,7 +48,7 @@ impl Query {
     }
 
     /// Whether the session's name, last prompt, folder or branch has the words.
-    fn names(&self, info: &SessionInfo) -> bool {
+    pub fn names(&self, info: &SessionInfo) -> bool {
         let folder = info.cwd.as_deref().and_then(|c| Path::new(c).file_name()).map(|n| n.to_string_lossy());
         [info.title.as_deref(), info.last_prompt.as_deref(), folder.as_deref(), info.git_branch.as_deref()]
             .into_iter()

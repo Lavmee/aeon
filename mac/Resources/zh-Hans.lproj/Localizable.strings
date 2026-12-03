@@ -30,6 +30,12 @@
 "Claude sessions reached: %lld" = "已连接的Claude会话：%lld";
 "Choose File…" = "选择文件…";
 "Find Automatically" = "自动查找";
+"Add Aeon to DeepSeek Harness" = "将 Aeon 添加到 DeepSeek Harness";
+"Update Aeon in DeepSeek Harness" = "更新 DeepSeek Harness 中的 Aeon";
+"Adding Aeon to DeepSeek Harness…" = "正在将 Aeon 添加到 DeepSeek Harness…";
+"Open DeepSeek Harness once to add Aeon to it" = "先打开一次 DeepSeek Harness，才能向其添加 Aeon";
+"Quit DeepSeek Harness first: it takes plugins only while closed" = "请先退出 DeepSeek Harness：它只在关闭时接受插件";
+"DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness 未接受插件：%@";
 "Open at Login" = "登录时打开";
 "Open Log" = "打开日志";
 "Start Daemon" = "启动守护进程";

@@ -41,6 +41,8 @@ final class DaemonController {
 
     let home: URL
     let logURL: URL
+    /// Aeon's plugin in DeepSeek Harness, which the menu offers to add.
+    let harness: HarnessPlugin
     private let daemonURL: URL?
     private var process: Process?
     /// The daemon exits when this pipe closes, including when this app crashes.
@@ -60,6 +62,7 @@ final class DaemonController {
                 .appendingPathComponent("aeond")
         logURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/aeond.log")
+        harness = HarnessPlugin(daemonHome: home)
         daemonURL = Bundle.main.url(forAuxiliaryExecutable: "aeond")
             ?? env["AEON_BIN"].map { URL(fileURLWithPath: $0) }
         claudeOverride = UserDefaults.standard.string(forKey: "claudeBin")
@@ -77,8 +80,12 @@ final class DaemonController {
     private func boot() async {
         shellPath = await Task.detached { ShellEnvironment.loginShellPath() }.value
         start()
+        var ticks = 0
         while true {
             refreshStatus()
+            // DSH and its profile change by hand, seldom: a look every few seconds is enough.
+            if ticks % 5 == 0 { harness.refresh() }
+            ticks += 1
             try? await Task.sleep(for: .seconds(1))
         }
     }

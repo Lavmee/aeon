@@ -6,6 +6,7 @@
 use aeon_proto::agent::AgentInfo;
 
 pub mod claude;
+pub mod hosted;
 
 /// The agents the daemon serves: the first is the one a session or request without an agent is
 /// of.

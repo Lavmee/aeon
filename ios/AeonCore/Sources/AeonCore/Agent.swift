@@ -12,16 +12,20 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
     /// A session open in the agent's own window can be put in a mode of higher rank from here;
     /// otherwise only in a lower one, and a higher one is picked at the Mac.
     public let raisesOpen: Bool
+    /// The mode a new session starts in when it names none, as the agent is set up; none when the
+    /// agent doesn't say.
+    public let defaultMode: String?
 
     /// What the apps call the agent of a session or request that names none, until the Mac has
     /// listed its agents: Claude Code is every daemon's first.
     public static let firstName = "Claude"
 
-    public init(id: String, name: String, modes: [AgentMode], raisesOpen: Bool = false) {
+    public init(id: String, name: String, modes: [AgentMode], raisesOpen: Bool = false, defaultMode: String? = nil) {
         self.id = id
         self.name = name
         self.modes = modes
         self.raisesOpen = raisesOpen
+        self.defaultMode = defaultMode
     }
 
     public init(from decoder: any Decoder) throws {
@@ -30,11 +34,13 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         modes = try c.decodeIfPresent([AgentMode].self, forKey: .modes) ?? []
         raisesOpen = try c.decodeIfPresent(Bool.self, forKey: .raisesOpen) ?? false
+        defaultMode = try c.decodeIfPresent(String.self, forKey: .defaultMode)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, modes
         case raisesOpen = "raises_open"
+        case defaultMode = "default_mode"
     }
 
     /// The modes the app offers to pick, in the agent's order.

@@ -1,0 +1,196 @@
+[
+  {
+    "line": 0,
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 1,
+    "time": "2025-12-02T18:28:20.010Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "Fix the greeting, as in this screenshot",
+        "pictures": [
+          {
+            "index": 0,
+            "width": 640,
+            "height": 480
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 2,
+    "time": "2025-12-02T18:28:21.000Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "root_1",
+        "tool": {
+          "name": "run_code",
+          "subject": {
+            "text": "Fix the greeting"
+          },
+          "kind": "other",
+          "args": {
+            "code": "await edit({file_path: 'src/hi.ts'})"
+          }
+        }
+      }
+    ],
+    "meta": {
+      "context_tokens": 1000
+    }
+  },
+  {
+    "line": 3
+  },
+  {
+    "line": 4,
+    "time": "2025-12-02T18:28:21.020Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "root_1:ptc:0",
+        "tool": {
+          "name": "edit",
+          "subject": {
+            "path": "/work/demo/src/hi.ts"
+          },
+          "kind": "edit",
+          "edits": [
+            {
+              "old": "Hello",
+              "new": "Hi"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "line": 5,
+    "time": "2025-12-02T18:28:21.100Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "root_1:ptc:0",
+        "output": "The file /work/demo/src/hi.ts has been updated successfully."
+      }
+    ]
+  },
+  {
+    "line": 6,
+    "time": "2025-12-02T18:28:21.200Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "root_1:ptc:1",
+        "tool": {
+          "name": "write",
+          "subject": {
+            "path": "/work/demo/NOTES.md"
+          },
+          "kind": "write",
+          "content": "# Notes\n"
+        }
+      }
+    ]
+  },
+  {
+    "line": 7,
+    "time": "2025-12-02T18:28:21.300Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "root_1:ptc:1",
+        "output": "Created /work/demo/NOTES.md",
+        "hunks": []
+      }
+    ]
+  },
+  {
+    "line": 8,
+    "time": "2025-12-02T18:28:21.400Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "root_1:ptc:2",
+        "tool": {
+          "name": "read_image",
+          "subject": {
+            "path": "/work/demo/shot.png"
+          },
+          "kind": "read"
+        }
+      }
+    ]
+  },
+  {
+    "line": 9,
+    "time": "2025-12-02T18:28:21.500Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "root_1:ptc:2",
+        "output": "shot.png",
+        "pictures": [
+          {
+            "index": 0,
+            "width": 320,
+            "height": 200
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "line": 10,
+    "time": "2025-12-02T18:28:21.600Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "root_1:ptc:3",
+        "tool": {
+          "name": "github · create_issue",
+          "kind": "other",
+          "args": {
+            "title": "Greeting"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "line": 11,
+    "time": "2025-12-02T18:28:21.700Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "root_1:ptc:3",
+        "output": "the user rejected tool \"mcp__github__create_issue\"",
+        "error": true
+      }
+    ]
+  },
+  {
+    "line": 12,
+    "time": "2025-12-02T18:28:21.800Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "root_1",
+        "output": "done"
+      }
+    ]
+  },
+  {
+    "line": 13
+  }
+]

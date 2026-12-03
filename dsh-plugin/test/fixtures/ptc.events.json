@@ -1,0 +1,99 @@
+{
+  "cwd": "/work/demo",
+  "events": [
+    { "type": "turn/start", "seq": 0, "time": 1764700100000, "data": { "turn": 1 } },
+    {
+      "type": "user/message", "seq": 1, "time": 1764700100010, "surfaceOp": "append",
+      "data": {
+        "id": "m1", "role": "user",
+        "content": [
+          { "type": "text", "text": "Fix the greeting, as in this screenshot" },
+          { "type": "image", "attachment": { "attachmentId": "sha256:aa", "mediaType": "image/png", "bytes": 2048, "width": 640, "height": 480 } }
+        ],
+        "source": { "kind": "user", "rpcId": "r1" }
+      }
+    },
+    {
+      "type": "assistant/message", "seq": 2, "time": 1764700101000, "surfaceOp": "append",
+      "data": {
+        "turn": 1, "step": 1, "stream": [],
+        "message": {
+          "id": "m2", "role": "assistant",
+          "content": [
+            { "type": "tool-call", "id": "root_1", "name": "run_code", "arguments": "{\"code\":\"await edit({file_path: 'src/hi.ts'})\",\"description\":\"Fix the greeting\",\"justification\":\"needs a write\"}" }
+          ],
+          "source": { "kind": "model", "provider": "deepseek-official", "model": "deepseek-v4-pro" }
+        },
+        "usage": { "inputTokens": 900, "outputTokens": 80, "cacheReadTokens": 0, "cacheWriteTokens": 100 }
+      }
+    },
+    { "type": "tool/call", "seq": 3, "time": 1764700101010, "data": { "turn": 1, "step": 1, "callId": "root_1", "name": "run_code", "arguments": "{}" } },
+    {
+      "type": "tool/ptc-dispatch-start", "seq": 4, "time": 1764700101020,
+      "data": { "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:0", "name": "edit", "arguments": { "file_path": "/work/demo/src/hi.ts", "old_string": "Hello", "new_string": "Hi" } }
+    },
+    {
+      "type": "tool/ptc-dispatch", "seq": 5, "time": 1764700101100,
+      "data": {
+        "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:0", "name": "edit",
+        "arguments": { "file_path": "/work/demo/src/hi.ts", "old_string": "Hello", "new_string": "Hi" },
+        "isError": false,
+        "content": [{ "type": "text", "text": "The file /work/demo/src/hi.ts has been updated successfully." }],
+        "meta": { "path": "/work/demo/src/hi.ts", "diffs": [{ "path": "/work/demo/src/hi.ts", "oldText": "Hello", "newText": "Hi" }] }
+      }
+    },
+    {
+      "type": "tool/ptc-dispatch-start", "seq": 6, "time": 1764700101200,
+      "data": { "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:1", "name": "write", "arguments": { "file_path": "/work/demo/NOTES.md", "content": "# Notes\n" } }
+    },
+    {
+      "type": "tool/ptc-dispatch", "seq": 7, "time": 1764700101300,
+      "data": {
+        "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:1", "name": "write",
+        "arguments": { "file_path": "/work/demo/NOTES.md", "content": "# Notes\n" },
+        "isError": false,
+        "content": [{ "type": "text", "text": "Created /work/demo/NOTES.md" }],
+        "meta": { "operation": "create", "path": "/work/demo/NOTES.md", "diffs": [] }
+      }
+    },
+    {
+      "type": "tool/ptc-dispatch-start", "seq": 8, "time": 1764700101400,
+      "data": { "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:2", "name": "read_image", "arguments": { "file_path": "/work/demo/shot.png" } }
+    },
+    {
+      "type": "tool/ptc-dispatch", "seq": 9, "time": 1764700101500,
+      "data": {
+        "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:2", "name": "read_image",
+        "arguments": { "file_path": "/work/demo/shot.png" },
+        "isError": false,
+        "content": [
+          { "type": "text", "text": "shot.png" },
+          { "type": "image", "attachment": { "attachmentId": "sha256:bb", "mediaType": "image/png", "bytes": 1024, "width": 320, "height": 200 } }
+        ],
+        "meta": { "path": "/work/demo/shot.png" }
+      }
+    },
+    {
+      "type": "tool/ptc-dispatch-start", "seq": 10, "time": 1764700101600,
+      "data": { "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:3", "name": "mcp__github__create_issue", "arguments": { "title": "Greeting" } }
+    },
+    {
+      "type": "tool/ptc-dispatch", "seq": 11, "time": 1764700101700,
+      "data": {
+        "rootCallId": "root_1", "parentCallId": "root_1", "subCallId": "root_1:ptc:3", "name": "mcp__github__create_issue",
+        "arguments": { "title": "Greeting" },
+        "isError": true,
+        "content": [{ "type": "text", "text": "the user rejected tool \"mcp__github__create_issue\"" }],
+        "error": { "name": "ToolError", "code": "APPROVAL_REJECTED" }
+      }
+    },
+    {
+      "type": "tool/result", "seq": 12, "time": 1764700101800, "surfaceOp": "append",
+      "data": {
+        "turn": 1, "step": 1,
+        "message": { "id": "m3", "role": "tool", "content": [{ "type": "text", "text": "done" }], "source": { "kind": "tool", "callId": "root_1" }, "toolCallId": "root_1" }
+      }
+    },
+    { "type": "turn/end", "seq": 13, "time": 1764700102000, "data": { "turn": 1, "reason": { "kind": "completed" } } }
+  ]
+}

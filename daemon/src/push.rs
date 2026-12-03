@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use aeon_apns::{Apns, Key, Push};
 use aeon_proto::push::{Failure, Notify, SIGNATURE_HEADER};
+use aeon_proto::timeline::{Subject, ToolKind};
 use aeon_proto::{PushRelay, PushTarget};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::SecretKey;
@@ -302,12 +303,11 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                     Err(RecvError::Closed) => return,
                 };
                 match &*event {
-                    DesktopEvent::Permission { session, ask, beside } => {
-                        // A phone with the session open shows it already; one beside the Mac's
-                        // dialog is the Mac's person's to answer, and a phone's only if it comes.
-                        if !beside && !daemon.desktop.watched(session) {
+                    DesktopEvent::Permission { session, ask, calls } => {
+                        // A phone with the session open shows it already.
+                        if *calls && !daemon.desktop.watched(session) {
                             let body = waiting_text(ask);
-                            alert(&daemon, &pusher, &host, session.clone(), Kind::Decision, move |_| Some(body));
+                            alert(&daemon, &pusher, &host, session.clone(), Kind::Decision, async move { Some(body) });
                         }
                     }
                     DesktopEvent::State { session, presence } => {
@@ -333,7 +333,7 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                     Ok(RunNews::Asks { session, ask }) => {
                         if !daemon.desktop.watched(&session) {
                             let body = waiting_text(&ask);
-                            alert(&daemon, &pusher, &host, session, Kind::Decision, move |_| Some(body));
+                            alert(&daemon, &pusher, &host, session, Kind::Decision, async move { Some(body) });
                         }
                     }
                     // What waits changed: the decisions' own frames tell clients.
@@ -351,32 +351,42 @@ fn finished(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: &st
     if daemon.desktop.watched(session) || wanting(daemon.store.push_targets(), Kind::Finished).is_empty() {
         return;
     }
-    let daemon_for_file = daemon.clone();
-    alert(daemon, pusher, host, session.to_string(), Kind::Finished, move |session| {
-        std::thread::sleep(SETTLE);
-        let path = sessions::find_session_file(&daemon_for_file.projects_dir, session).ok()?;
-        finished_text(&ending::last_turn(&path)?)
+    let (daemon_for_turn, id) = (daemon.clone(), session.to_string());
+    alert(daemon, pusher, host, session.to_string(), Kind::Finished, async move {
+        tokio::time::sleep(SETTLE).await;
+        let ending = if daemon_for_turn.hosted.knows(&id) {
+            // A host's last records: a page is a turn's end and more.
+            let page = daemon_for_turn.hosted.history(&id, u64::MAX, 40).await.ok()?;
+            ending::of_records(page.records.into_iter())
+        } else {
+            let projects = daemon_for_turn.projects_dir.clone();
+            let read = move || ending::last_turn(&sessions::find_session_file(&projects, &id).ok()?);
+            tokio::task::spawn_blocking(read).await.ok().flatten()
+        };
+        finished_text(&ending?)
     });
 }
 
-/// Sends a push about the session, titled by its name, with the words `body` finds (off the
-/// runtime: it may read the transcript); none when it finds none.
+/// Sends a push about the session, titled by its name, with the words `body` finds; none when it
+/// finds none.
 fn alert<F>(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: String, kind: Kind, body: F)
 where
-    F: FnOnce(&str) -> Option<Words> + Send + 'static,
+    F: Future<Output = Option<Words>> + Send + 'static,
 {
     let (daemon, pusher, host) = (daemon.clone(), pusher.clone(), host.to_string());
     tokio::spawn(async move {
-        let found = {
-            let daemon = daemon.clone();
-            let session = session.clone();
-            tokio::task::spawn_blocking(move || {
-                body(&session).map(|body| (body, session_title(&daemon.projects_dir, &daemon.index, &session)))
-            })
-            .await
+        let Some(body) = body.await else { return };
+        let title = match daemon.hosted.agent_of(&session) {
+            Some(agent) => {
+                daemon.hosted.title(&session).map(|t| one_line(&t, 80)).unwrap_or_else(|| daemon.hosted.name(&agent))
+            }
+            None => {
+                let (daemon, session) = (daemon.clone(), session.clone());
+                let read = move || session_title(&daemon.projects_dir, &daemon.index, &session);
+                tokio::task::spawn_blocking(read).await.ok().flatten().unwrap_or_else(|| "Claude".into())
+            }
         };
-        let Ok(Some((body, title))) = found else { return };
-        let alert = Alert { title: title.unwrap_or_else(|| "Claude".into()), body, session, kind };
+        let alert = Alert { title, body, session, kind };
         pusher.send(&daemon, &host, &alert).await;
     });
 }
@@ -430,25 +440,29 @@ pub(crate) fn session_title(projects: &Path, index: &crate::index::Index, sessio
 
 /// What the session waits for, in the phone's words: the question, the command, the file.
 fn waiting_text(ask: &PermissionAsk) -> Words {
-    let input = &ask.input;
-    let text = |key: &str| input.get(key).and_then(Value::as_str).map(|s| one_line(s, MAX_BODY_CHARS));
-    let file = || {
-        input.get("file_path").or_else(|| input.get("notebook_path")).and_then(Value::as_str).map(|p| {
-            Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string())
-        })
-    };
-    let said = match ask.tool_name.as_str() {
-        "AskUserQuestion" => input.pointer("/questions/0/question").and_then(Value::as_str).map(|q| {
-            let q = one_line(q, MAX_BODY_CHARS);
-            Words::with(Phrase::Asks, &q)
-        }),
-        "ExitPlanMode" => Some(Words::new(Phrase::PlanWaits)),
-        "Bash" => text("command").map(|c| Words::with(Phrase::AllowCommand, &c)),
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => file().map(|f| Words::with(Phrase::AllowEdit, &f)),
-        "WebFetch" => text("url").map(|u| Words::with(Phrase::AllowOpening, &u)),
+    let tool = &ask.tool;
+    let file = || match &tool.subject {
+        Some(Subject::Path(path)) => {
+            Some(Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone()))
+        }
         _ => None,
     };
-    let said = said.unwrap_or_else(|| Words::with(Phrase::AllowTool, &tool_name(&ask.tool_name)));
+    let said = match &tool.kind {
+        ToolKind::Question { questions } => {
+            questions.first().map(|q| Words::with(Phrase::Asks, &one_line(&q.question, MAX_BODY_CHARS)))
+        }
+        ToolKind::Plan { .. } => Some(Words::new(Phrase::PlanWaits)),
+        ToolKind::Command { command, .. } if !command.trim().is_empty() => {
+            Some(Words::with(Phrase::AllowCommand, &one_line(command, MAX_BODY_CHARS)))
+        }
+        ToolKind::Edit { .. } | ToolKind::Write { .. } => file().map(|f| Words::with(Phrase::AllowEdit, &f)),
+        ToolKind::Fetch => match &tool.subject {
+            Some(Subject::Text(url)) => Some(Words::with(Phrase::AllowOpening, &one_line(url, MAX_BODY_CHARS))),
+            _ => None,
+        },
+        _ => None,
+    };
+    let said = said.unwrap_or_else(|| Words::with(Phrase::AllowTool, &tool.name));
     said.map(|s| one_line(s, MAX_BODY_CHARS))
 }
 
@@ -481,14 +495,6 @@ fn cut(text: &str, max: usize) -> String {
         return text.to_string();
     }
     format!("{}…", text.chars().take(max - 1).collect::<String>().trim_end())
-}
-
-/// `mcp__github__create_issue` → `github · create_issue`.
-fn tool_name(tool: &str) -> String {
-    match tool.strip_prefix("mcp__") {
-        Some(rest) => rest.splitn(2, "__").collect::<Vec<_>>().join(" · "),
-        None => tool.to_string(),
-    }
 }
 
 /// The first line, at most `max` characters, with an ellipsis when cut.
@@ -560,8 +566,11 @@ mod tests {
     use super::*;
 
     fn ask(tool: &str, input: Value) -> PermissionAsk {
+        let call = crate::agents::claude::tool(tool, &input);
         PermissionAsk {
             request_id: "r".into(),
+            ask: crate::agents::claude::ask(&call),
+            tool: call,
             tool_name: tool.into(),
             input,
             tool_use_id: None,

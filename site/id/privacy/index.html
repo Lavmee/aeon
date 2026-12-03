@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kebijakan Privasi Aeon</title>
-  <meta name="description" content="Apa yang dilakukan Aeon, aplikasi iPhone untuk sesi Claude Code milik Anda sendiri, terhadap data Anda.">
+  <meta name="description" content="Apa yang dilakukan Aeon, aplikasi iPhone untuk sesi Claude Code dan DeepSeek Harness milik Anda sendiri, terhadap data Anda.">
   <link rel="canonical" href="https://aeon.annexflow.tech/id/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,14 +16,15 @@
   </header>
 
   <h1>Kebijakan Privasi</h1>
-  <p class="secondary">Berlaku sejak 2 Desember 2026. Ini adalah terjemahan: jika berbeda dengan
+  <p class="secondary">Berlaku sejak 3 Desember 2026. Ini adalah terjemahan: jika berbeda dengan
   <a href="/privacy/" hreflang="en">versi bahasa Inggris</a>, yang berlaku adalah versi bahasa
   Inggris.</p>
 
-  <p>Aeon adalah aplikasi iPhone untuk memantau dan mengendalikan sesi Claude Code di Mac atau server
-  Linux milik Anda sendiri. Aeon bekerja bersama Aeon di komputer tersebut: aplikasi bar menu dan
-  layanan <code>aeond</code>. Dalam kebijakan ini, “kami” berarti pengembang Aeon, yang menerbitkan
-  aplikasi ini di App Store dan menjalankan server relai notifikasinya.</p>
+  <p>Aeon adalah aplikasi iPhone untuk memantau dan mengendalikan sesi Claude Code dan DeepSeek
+  Harness di Mac atau server Linux milik Anda sendiri. Aeon bekerja bersama Aeon di komputer
+  tersebut: aplikasi bar menu dan layanan <code>aeond</code>. Dalam kebijakan ini, “kami” berarti
+  pengembang Aeon, yang menerbitkan aplikasi ini di App Store dan menjalankan server relai
+  notifikasinya.</p>
 
   <h2>Ringkasnya</h2>
   <ul>
@@ -38,16 +39,16 @@
 
   <h2>Ponsel dan komputer Anda</h2>
   <p>Anda memasangkan Aeon dengan sebuah komputer dengan memindai kode QR di komputer itu. Semua yang
-  ditampilkan aplikasi berasal dari komputer tersebut: sesi Claude Code, nama dan folder proyek Anda,
-  batas penggunaan Claude. Apa yang Anda kirim (pesan, jawaban atas pertanyaan Claude, foto, dan file)
-  hanya sampai ke komputer itu.</p>
+  ditampilkan aplikasi berasal dari komputer tersebut: sesi Claude Code dan DeepSeek Harness, nama dan
+  folder proyek Anda, batas penggunaan Claude. Apa yang Anda kirim (pesan, jawaban atas pertanyaan
+  dari keduanya, foto, dan file) hanya sampai ke komputer itu.</p>
   <p>Di ponsel, Aeon menyimpan komputer yang telah Anda pasangkan, kunci yang mengenali ponsel di
   komputer-komputer itu, cache sesi yang pernah Anda buka, pengaturan Anda, dan kunci untuk
   notifikasi. Kunci disimpan di Rantai Kunci iOS. Semuanya tetap di ponsel dan terhapus saat Anda
   menghapus aplikasi.</p>
   <p>Di komputer, Aeon menyimpan ponsel yang dipasangkan dengannya (nama dan kunci publiknya), kuncinya
-  sendiri, indeks sesi Claude Code, serta foto dan file yang Anda kirim dari ponsel. Semuanya tetap di
-  komputer Anda.</p>
+  sendiri, indeks sesi Claude Code dan DeepSeek Harness, serta foto dan file yang Anda kirim dari
+  ponsel. Semuanya tetap di komputer Anda.</p>
   <p>Claude Sync (Settings › Claude Sync) menyalin memori, skill, plugin, dan pengaturan Claude Code
   antarkomputer Anda. Prosesnya melalui ponsel Anda, bukan melalui kami.</p>
 
@@ -64,7 +65,7 @@
 
   <h2>Kamera dan foto</h2>
   <p>Aeon menggunakan kamera untuk memindai kode QR pemasangan dan untuk mengambil foto yang Anda kirim
-  ke Claude. Foto dan file yang Anda pilih hanya sampai ke komputer Anda. Aeon hanya melihat foto yang
+  dalam sesi. Foto dan file yang Anda pilih hanya sampai ke komputer Anda. Aeon hanya melihat foto yang
   Anda pilih, bukan isi perpustakaan foto Anda yang lain.</p>
 
   <h2>Claude dan Anthropic</h2>
@@ -73,6 +74,14 @@
   ke Claude melaluinya, sama seperti jika Anda mengetiknya langsung di komputer:
   <a href="https://www.anthropic.com/legal/privacy">kebijakan privasi</a> Anthropic berlaku untuk
   pesan-pesan tersebut. Aeon tidak berafiliasi dengan Anthropic.</p>
+
+  <h2>DeepSeek Harness dan DeepSeek</h2>
+  <p>Untuk DeepSeek Harness, Aeon menambahkan sebuah plugin ke aplikasi DeepSeek Harness di komputer
+  Anda, dan plugin itu meneruskan sesi aplikasi tersebut ke Aeon di sana. Aeon tidak berkomunikasi
+  dengan DeepSeek dan tidak pernah melihat data masuk DeepSeek Anda maupun kunci API Anda. Pesan Anda
+  sampai ke model melalui DeepSeek Harness, sama seperti jika Anda mengetiknya langsung di komputer,
+  dan kebijakan privasi penyedia model (DeepSeek, untuk modelnya sendiri) berlaku untuk pesan-pesan
+  tersebut. Aeon tidak berafiliasi dengan DeepSeek.</p>
 
   <h2>Pembaruan</h2>
   <p>Aeon di komputer Anda memperbarui dirinya sendiri. Setiap enam jam, Aeon bertanya kepada GitHub,
@@ -115,6 +124,8 @@
     <li>n0: server relai dan DNS untuk koneksi antarperangkat Anda.</li>
     <li>GitHub: rilis Aeon, tempat komputer Anda memeriksa dan mengunduh pembaruan.</li>
     <li>Anthropic: melalui Claude Code di komputer Anda, bukan melalui Aeon.</li>
+    <li>Penyedia model yang digunakan DeepSeek Harness (DeepSeek, untuk modelnya sendiri): melalui
+    DeepSeek Harness di komputer Anda, bukan melalui Aeon.</li>
   </ul>
   <p>Aeon tidak berisi kode analitik, iklan, atau pelacakan pihak ketiga.</p>
 

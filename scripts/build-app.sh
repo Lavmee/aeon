@@ -46,6 +46,12 @@ echo "→ menu bar app (Swift, release)"
 swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"} --package-path "$ROOT/mac"
 BIN_DIR="$(swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"} --package-path "$ROOT/mac" --show-bin-path)"
 
+echo "→ DeepSeek Harness plugin (TypeScript)"
+# DSH loads plugins as JavaScript. Built afresh, so that no module of a removed source goes along.
+command -v tsc >/dev/null || { echo "tsc not found: npm install --global typescript" >&2; exit 1; }
+rm -rf "$ROOT/dsh-plugin/lib"
+tsc -p "$ROOT/dsh-plugin"
+
 echo "→ assembling bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -57,6 +63,10 @@ cp "$ROOT/mac/Resources/"*.png "$APP/Contents/Resources/"
 # Its texts are English; their translations are in the <language>.lproj folders, where SwiftUI and
 # String(localized:) look.
 cp -R "$ROOT/mac/Resources/"*.lproj "$APP/Contents/Resources/"
+# The plugin the menu adds to DeepSeek Harness (HarnessPlugin.swift): what its package publishes.
+mkdir -p "$APP/Contents/Resources/dsh-plugin"
+cp -R "$ROOT/dsh-plugin/package.json" "$ROOT/dsh-plugin/cordis.patch.yml" "$ROOT/dsh-plugin/lib" \
+  "$APP/Contents/Resources/dsh-plugin/"
 
 # The app's version is the daemon's: a release is tagged with it.
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/daemon/Cargo.toml" | head -1)"

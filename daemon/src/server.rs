@@ -6,8 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use aeon_proto::host::QueueAction;
 use aeon_proto::{
-    DesktopPresence, FrameReader, ImageSource, Request, Response, SessionInfo, SubscribeInput, write_frame,
+    DesktopAction, DesktopPresence, FrameReader, ImageSource, MessageHit, Request, Response, SessionInfo,
+    SubscribeInput, write_frame,
 };
 use anyhow::{Context, Result, bail};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -15,10 +17,11 @@ use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agents::{self, claude};
+use crate::agents;
+use crate::agents::hosted::FollowEvent;
 use crate::changes::Changes;
 use crate::commands::Commands;
-use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
+use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk, WatchGuard};
 use crate::images;
 use crate::index::Index;
 use crate::limits::Limits;
@@ -51,6 +54,8 @@ pub struct Daemon {
     pub next_conn_id: AtomicU64,
     /// Sessions open in Claude Code on this Mac, reached through the mod.
     pub desktop: Arc<Desktop>,
+    /// Sessions of agents served by a host of their own (DeepSeek Harness), through its plugin.
+    pub hosted: Arc<crate::agents::hosted::Hosted>,
     /// What is known of each transcript, so that none is read twice.
     pub index: Arc<Index>,
     /// Transcripts written, runs started or ended.
@@ -201,6 +206,10 @@ async fn dispatch(
         Request::WatchSessions { limit, decisions } => {
             watch_sessions(daemon, limit, decisions == Some(true), reader, send).await
         }
+        Request::Subscribe { session_id, from_line, tail, watch, timeline } if daemon.hosted.knows(&session_id) => {
+            needs_timeline(daemon, &session_id, timeline)?;
+            subscribe_hosted(daemon, &session_id, from_line, tail, watch.unwrap_or(true), reader, send).await
+        }
         Request::Subscribe { session_id, from_line, tail, watch, timeline } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
@@ -218,6 +227,14 @@ async fn dispatch(
             let watch = watch.unwrap_or(true);
             let form = form(timeline);
             subscribe(daemon, &session_id, &path, offset, line, form, watch, reader, send).await
+        }
+        Request::History { session_id, before_line, limit, timeline } if daemon.hosted.knows(&session_id) => {
+            needs_timeline(daemon, &session_id, timeline)?;
+            let page = daemon.hosted.history(&session_id, before_line, limit.clamp(1, 2000)).await?;
+            for record in page.records {
+                write_frame(send, &Response::Record(record)).await?;
+            }
+            write_frame(send, &Response::HistoryEnd { from_line: page.from_line }).await
         }
         Request::History { session_id, before_line, limit, timeline } => {
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
@@ -244,9 +261,19 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), path = %path.display(), "file uploaded");
             write_frame(send, &Response::Uploaded { path: path.display().to_string() }).await
         }
+        Request::Desktop { session_id, action }
+            if daemon.hosted.knows(&session_id) && !matches!(action, DesktopAction::Decide { .. }) =>
+        {
+            daemon.hosted.act(&session_id, action).await?;
+            write_frame(send, &Response::Done).await
+        }
         Request::Desktop { session_id, action } => {
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
+        }
+        Request::Pin { session_id, .. } if daemon.hosted.knows(&session_id) => {
+            let agent = daemon.hosted.agent_of(&session_id).unwrap_or_default();
+            bail!("Pin this session in {} on the Mac", daemon.hosted.name(&agent))
         }
         Request::Pin { session_id, pinned } => {
             let sidebar = daemon.sidebar.clone();
@@ -258,19 +285,43 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), session = %session_id, pinned, "sidebar pin set");
             write_frame(send, &Response::Done).await
         }
-        Request::ListAgents => write_frame(send, &Response::Agents { agents: agents::list() }).await,
+        Request::ListAgents => {
+            let mut agents = agents::list();
+            agents.extend(daemon.hosted.agents());
+            write_frame(send, &Response::Agents { agents }).await
+        }
         Request::ListCommands { cwd, agent } => {
-            let commands =
-                if agents::is_claude(agent.as_deref()) { daemon.commands.for_phone(&cwd) } else { Vec::new() };
+            let commands = match agent.as_deref() {
+                agent if agents::is_claude(agent) => daemon.commands.for_phone(&cwd),
+                Some(agent) => daemon.hosted.commands(agent, &cwd).unwrap_or_default(),
+                None => Vec::new(),
+            };
             write_frame(send, &Response::Commands { commands }).await
         }
         Request::ListModels { agent } => {
-            let models = if agents::is_claude(agent.as_deref()) {
-                daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await
-            } else {
-                Vec::new()
+            let models = match agent.as_deref() {
+                agent if agents::is_claude(agent) => {
+                    daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await
+                }
+                Some(agent) => daemon.hosted.models(agent).unwrap_or_default(),
+                None => Vec::new(),
             };
             write_frame(send, &Response::Models { models }).await
+        }
+        Request::WithdrawMessage { session_id, id } if daemon.hosted.knows(&session_id) => {
+            daemon.hosted.queue(&session_id, &id, QueueAction::Remove).await?;
+            write_frame(send, &Response::Done).await
+        }
+        Request::EditMessage { session_id, id, text } if daemon.hosted.knows(&session_id) => {
+            if text.trim().is_empty() {
+                bail!("empty message");
+            }
+            daemon.hosted.queue(&session_id, &id, QueueAction::Edit { text }).await?;
+            write_frame(send, &Response::Done).await
+        }
+        Request::SendMessageNow { session_id, id } if daemon.hosted.knows(&session_id) => {
+            daemon.hosted.queue(&session_id, &id, QueueAction::Steer).await?;
+            write_frame(send, &Response::Done).await
         }
         Request::WithdrawMessage { session_id, id } => {
             if daemon.desktop.withdraw(&session_id, &id) || daemon.held.withdraw(&session_id, &id) {
@@ -316,6 +367,12 @@ async fn dispatch(
             let plugins = crate::claude_files::install(&daemon.claude_bin, &plugins).await;
             tracing::info!(peer = %peer.fmt_short(), written, plugins = plugins.len(), "claude files written");
             write_frame(send, &Response::ClaudeWritten { written, plugins }).await
+        }
+        Request::Image { source: ImageSource::Line { session_id, line, index } }
+            if daemon.hosted.knows(&session_id) =>
+        {
+            let picture = daemon.hosted.image(&session_id, line, index).await?;
+            write_frame(send, &Response::Image { media_type: picture.media_type, data: picture.data }).await
         }
         Request::Image { source } => {
             let index = daemon.index.clone();
@@ -378,6 +435,13 @@ async fn dispatch(
                 bail!("empty prompt");
             }
             let (session_id, cwd, new_session) = match session_id {
+                Some(id) if daemon.hosted.knows(&id) => {
+                    let agent = daemon.hosted.agent_of(&id).unwrap_or_default();
+                    bail!(
+                        "this session is open in {} on the Mac; send the message there instead",
+                        daemon.hosted.name(&agent)
+                    )
+                }
                 Some(id) => {
                     // A second Claude in a session open at the Mac would fork its history.
                     if daemon.desktop.presence(&id).is_some() {
@@ -430,6 +494,18 @@ async fn dispatch(
             };
             let (outcome, ()) = tokio::join!(claude, run::follow(stream, reader, send));
             outcome
+        }
+        Request::Start { agent, cwd, text, id, mode, model, effort } => {
+            if text.trim().is_empty() {
+                bail!("empty prompt");
+            }
+            if !Path::new(&cwd).is_absolute() || !Path::new(&cwd).is_dir() {
+                bail!("working directory {cwd} does not exist");
+            }
+            let message = id.unwrap_or_else(|| format!("aeon-{}", now_ms()));
+            let session_id = daemon.hosted.create(&agent, cwd, message, text, mode, model, effort).await?;
+            tracing::info!(peer = %peer.fmt_short(), %agent, session = %session_id, "session started");
+            write_frame(send, &Response::Started { session_id }).await
         }
         Request::AttachRun { session_id, events } => {
             let (client, stream) = run::client(events == Some(true));
@@ -522,17 +598,11 @@ async fn subscribe(
     }
     let next_line = tail.as_ref().map_or(first_line, Tail::next_line);
     write_frame(send, &Response::CaughtUp { next_line, first_line: Some(first_line) }).await?;
-    write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
-    if let Some(context) = daemon.desktop.context(session_id) {
-        write_frame(send, &context_frame(context)).await?;
-    }
     let mut base = context_base(daemon, path).await;
     if let Some(base) = base {
         write_frame(send, &base_frame(base)).await?;
     }
-    for ask in daemon.desktop.pending(session_id) {
-        write_frame(send, &permission_request(&ask)).await?;
-    }
+    where_it_stands(daemon, session_id, send).await?;
 
     let mut fallback = tokio::time::interval(FALLBACK);
     fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -542,41 +612,15 @@ async fn subscribe(
             _ = fallback.tick() => true,
             frame = reader.next::<Value>() => {
                 let Ok(Some(frame)) = frame else { return Ok(()) };
-                // What isn't one is a later client's: read and let be.
-                if let Ok(SubscribeInput::Watch { on }) = serde_json::from_value(frame)
-                    && on != watching.is_some()
-                {
-                    match watching.take() {
-                        Some(guard) => guard.stop(),
-                        None => watching = Some(daemon.desktop.watch(session_id)),
-                    }
-                }
+                toggle_watch(daemon, session_id, &mut watching, frame);
                 false
             }
             event = events.recv() => {
                 match event {
-                    Ok(event) if event.session() == session_id => {
-                        let response = match &*event {
-                            DesktopEvent::State { presence, .. } => desktop_state(presence.clone()),
-                            DesktopEvent::Permission { ask, .. } => permission_request(ask),
-                            DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
-                            DesktopEvent::Context { context, .. } => context_frame(context.clone()),
-                            DesktopEvent::Compacted { error, .. } => Response::Compacted { error: error.clone() },
-                            DesktopEvent::Refused { error, .. } => Response::DesktopRefused { error: error.clone() },
-                        };
-                        write_frame(send, &response).await?;
-                    }
+                    Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(&event)).await?,
                     Ok(_) => {}
                     // Too far behind: say where things stand now.
-                    Err(RecvError::Lagged(_)) => {
-                        write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
-                        if let Some(context) = daemon.desktop.context(session_id) {
-                            write_frame(send, &context_frame(context)).await?;
-                        }
-                        for ask in daemon.desktop.pending(session_id) {
-                            write_frame(send, &permission_request(&ask)).await?;
-                        }
-                    }
+                    Err(RecvError::Lagged(_)) => where_it_stands(daemon, session_id, send).await?,
                     Err(RecvError::Closed) => return Ok(()),
                 }
                 false
@@ -596,6 +640,145 @@ async fn subscribe(
             }
         }
     }
+}
+
+/// Follows a session of an agent's host as `subscribe` follows a transcript: the backlog, then
+/// what the session is doing and waits on, then each new record. When the host goes, the session
+/// shows as closed, and it is followed again from where it was once the host is back.
+#[allow(clippy::too_many_arguments)]
+async fn subscribe_hosted(
+    daemon: &Daemon,
+    session_id: &str,
+    from_line: Option<u64>,
+    tail: Option<u64>,
+    watch: bool,
+    reader: &mut FrameReader<RecvStream>,
+    send: &mut SendStream,
+) -> Result<()> {
+    // Listen first, so nothing between the catch-up and the live part is missed.
+    let mut events = daemon.desktop.events();
+    let mut hosts = daemon.hosted.changes();
+    let mut watching = watch.then(|| daemon.desktop.watch(session_id));
+    let mut follow = Some(daemon.hosted.follow(session_id, from_line, tail).await?);
+    let (first_line, mut next_line) = follow.as_ref().map(|f| (f.followed.first_line, f.followed.next_line)).unwrap();
+    // The backlog came before the follow's reply; what came after it is live already.
+    let mut live = Vec::new();
+    while let Some(event) = follow.as_mut().and_then(|f| f.events.try_recv().ok()) {
+        match event {
+            FollowEvent::Records(records) => {
+                for record in records {
+                    if record.line < next_line {
+                        write_frame(send, &Response::Record(record)).await?;
+                    } else {
+                        live.push(FollowEvent::Records(vec![record]));
+                    }
+                }
+            }
+            ended => live.push(ended),
+        }
+    }
+    write_frame(send, &Response::CaughtUp { next_line, first_line: Some(first_line) }).await?;
+    where_it_stands(daemon, session_id, send).await?;
+    let mut live = live.into_iter();
+    loop {
+        let event = match live.next() {
+            Some(event) => Some(event),
+            None => tokio::select! {
+                event = async {
+                    match follow.as_mut() {
+                        Some(f) => f.events.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => Some(event.unwrap_or(FollowEvent::Ended(None))),
+                changed = hosts.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    if follow.is_none() && daemon.hosted.online(session_id) {
+                        match daemon.hosted.follow(session_id, Some(next_line), None).await {
+                            Ok(f) => follow = Some(f),
+                            Err(e) => tracing::debug!(session = %session_id, "not followed again: {e:#}"),
+                        }
+                    }
+                    None
+                }
+                frame = reader.next::<Value>() => {
+                    let Ok(Some(frame)) = frame else { return Ok(()) };
+                    toggle_watch(daemon, session_id, &mut watching, frame);
+                    None
+                }
+                event = events.recv() => {
+                    match event {
+                        Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(&event)).await?,
+                        Ok(_) => {}
+                        Err(RecvError::Lagged(_)) => where_it_stands(daemon, session_id, send).await?,
+                        Err(RecvError::Closed) => return Ok(()),
+                    }
+                    None
+                }
+            },
+        };
+        match event {
+            Some(FollowEvent::Records(records)) => {
+                // A follow taken up again starts where the host's window does: skip what was sent.
+                for record in records {
+                    if record.line < next_line {
+                        continue;
+                    }
+                    next_line = record.line + 1;
+                    write_frame(send, &Response::Record(record)).await?;
+                }
+            }
+            Some(FollowEvent::Ended(None)) => follow = None,
+            Some(FollowEvent::Ended(Some(error))) => bail!("{error}"),
+            None => {}
+        }
+    }
+}
+
+/// A client's say on whether its stream watches the session (`SubscribeInput::Watch`); what
+/// isn't one is a later client's, read and let be.
+fn toggle_watch(daemon: &Daemon, session_id: &str, watching: &mut Option<WatchGuard>, frame: Value) {
+    if let Ok(SubscribeInput::Watch { on }) = serde_json::from_value(frame)
+        && on != watching.is_some()
+    {
+        match watching.take() {
+            Some(guard) => guard.stop(),
+            None => *watching = Some(daemon.desktop.watch(session_id)),
+        }
+    }
+}
+
+/// What a session open on the Mac is doing, how full its context is and what it waits on.
+async fn where_it_stands(daemon: &Daemon, session_id: &str, send: &mut SendStream) -> Result<()> {
+    write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+    if let Some(context) = daemon.desktop.context(session_id) {
+        write_frame(send, &context_frame(context)).await?;
+    }
+    for ask in daemon.desktop.pending(session_id) {
+        write_frame(send, &permission_request(&ask)).await?;
+    }
+    Ok(())
+}
+
+fn desktop_frame(event: &DesktopEvent) -> Response {
+    match event {
+        DesktopEvent::State { presence, .. } => desktop_state(presence.clone()),
+        DesktopEvent::Permission { ask, .. } => permission_request(ask),
+        DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
+        DesktopEvent::Context { context, .. } => context_frame(context.clone()),
+        DesktopEvent::Compacted { error, .. } => Response::Compacted { error: error.clone() },
+        DesktopEvent::Refused { error, .. } => Response::DesktopRefused { error: error.clone() },
+    }
+}
+
+/// A session of another agent comes only as the timeline: a client from before it can't draw it.
+fn needs_timeline(daemon: &Daemon, session_id: &str, timeline: Option<bool>) -> Result<()> {
+    if timeline != Some(true) {
+        let agent = daemon.hosted.agent_of(session_id).unwrap_or_default();
+        bail!("Update Aeon on this device to open {} sessions", daemon.hosted.name(&agent));
+    }
+    Ok(())
 }
 
 /// How a client asked for transcript lines.
@@ -642,6 +825,19 @@ async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>
         Ok((out, candidates.peek().is_some()))
     })
     .await??;
+    // Other agents' sessions go in by when they changed. One that falls past the page comes on a
+    // later one: the page's last session is where the next begins.
+    let mut hosted: Vec<SessionInfo> =
+        daemon.hosted.sessions().into_iter().filter(|s| before_ms.is_none_or(|b| s.updated_at_ms < b)).collect();
+    let more = if hosted.is_empty() {
+        more
+    } else {
+        sessions.append(&mut hosted);
+        sessions.sort_by_key(|s| std::cmp::Reverse(s.updated_at_ms));
+        let cut = sessions.len() > limit;
+        sessions.truncate(limit);
+        more || cut
+    };
     fill_live(daemon, &mut sessions);
     Ok((sessions, more))
 }
@@ -672,8 +868,39 @@ async fn search(
     reader: &mut FrameReader<RecvStream>,
     send: &mut SendStream,
 ) -> Result<()> {
-    let query = crate::search::Query::new(&query)?;
+    let text = query;
+    let query = crate::search::Query::new(&text)?;
     let bounds = crate::search::Bounds::new(limit, session_id.is_some());
+    // Other agents' sessions come first, on the first page only: their hosts search them.
+    let hosted_only = session_id.as_deref().is_some_and(|id| daemon.hosted.knows(id));
+    if hosted_only || before_ms.is_none() {
+        let hits = daemon.hosted.search(&text, session_id.as_deref(), bounds.limit).await;
+        let mut by_session: HashMap<String, Vec<MessageHit>> = HashMap::new();
+        for hit in hits.messages {
+            by_session.entry(hit.session_id.clone()).or_default().push(hit);
+        }
+        let somewhere: std::collections::HashSet<String> = hits.sessions.into_iter().collect();
+        let mut found: Vec<(SessionInfo, Vec<MessageHit>)> = daemon
+            .hosted
+            .sessions()
+            .into_iter()
+            .filter(|info| session_id.as_deref().is_none_or(|id| id == info.id))
+            .filter_map(|info| {
+                let messages = by_session.remove(&info.id).unwrap_or_default();
+                let found = !messages.is_empty() || somewhere.contains(&info.id) || query.names(&info);
+                found.then_some((info, messages))
+            })
+            .collect();
+        found.sort_by_key(|(info, _)| std::cmp::Reverse(info.updated_at_ms));
+        for (info, messages) in found {
+            let mut sessions = vec![info];
+            fill_live(daemon, &mut sessions);
+            write_frame(send, &Response::SearchHits { sessions, messages }).await?;
+        }
+    }
+    if hosted_only {
+        return write_frame(send, &Response::SearchEnd { more: false, before_ms: None }).await;
+    }
     let files = match &session_id {
         Some(id) => {
             let path = sessions::find_session_file(&daemon.projects_dir, id)?;
@@ -728,7 +955,10 @@ async fn search(
 async fn decisions_news(daemon: &Daemon, sent: &mut crate::decisions::Sent) -> Result<Option<Response>> {
     let asks = crate::decisions::waiting(daemon);
     let (projects, index) = (daemon.projects_dir.clone(), daemon.index.clone());
-    let now = tokio::task::spawn_blocking(move || crate::decisions::named(&projects, &index, asks)).await?;
+    let mut now = tokio::task::spawn_blocking(move || crate::decisions::named(&projects, &index, asks)).await?;
+    for decision in now.iter_mut().filter(|d| d.title.is_none()) {
+        decision.title = daemon.hosted.title(&decision.session_id);
+    }
     Ok(sent.news(now))
 }
 
@@ -745,6 +975,7 @@ async fn watch_sessions(
     let mut events = daemon.desktop.events();
     let mut limits = daemon.limits.subscribe();
     let mut runs = daemon.news.subscribe();
+    let mut hosts = daemon.hosted.changes();
     let (sessions, more) = list_page(daemon, limit, None).await?;
     let mut sent: HashMap<String, SessionInfo> = sessions.iter().map(|s| (s.id.clone(), s.clone())).collect();
     write_frame(send, &Response::Sessions { sessions, more }).await?;
@@ -760,6 +991,7 @@ async fn watch_sessions(
     loop {
         tokio::select! {
             changed = changes.changed() => if changed.is_err() { return Ok(()) },
+            changed = hosts.changed() => if changed.is_err() { return Ok(()) },
             changed = limits.changed() => {
                 if changed.is_err() {
                     return Ok(());
@@ -806,6 +1038,7 @@ async fn watch_sessions(
         }
         tokio::time::sleep(SETTLE).await;
         changes.borrow_and_update();
+        hosts.borrow_and_update();
         let (page, _) = list_page(daemon, limit, None).await?;
         let changed: Vec<SessionInfo> = page.iter().filter(|s| sent.get(&s.id) != Some(*s)).cloned().collect();
         // Gone from the page is not gone: only a file that went away is.
@@ -813,7 +1046,9 @@ async fn watch_sessions(
         let removed: Vec<String> = sent
             .keys()
             .filter(|id| {
-                !on_page.contains(id.as_str()) && sessions::find_session_file(&daemon.projects_dir, id).is_err()
+                !on_page.contains(id.as_str())
+                    && !daemon.hosted.knows(id)
+                    && sessions::find_session_file(&daemon.projects_dir, id).is_err()
             })
             .cloned()
             .collect();
@@ -891,15 +1126,14 @@ fn context_frame(context: ContextUsage) -> Response {
 }
 
 fn permission_request(waiting: &PermissionAsk) -> Response {
-    let tool = claude::tool(&waiting.tool_name, &waiting.input);
     Response::PermissionRequest {
         request_id: waiting.request_id.clone(),
         tool_name: waiting.tool_name.clone(),
         input: waiting.input.clone(),
         tool_use_id: waiting.tool_use_id.clone(),
         description: waiting.description.clone(),
-        ask: Some(claude::ask(&tool)),
-        tool: Some(tool),
+        ask: Some(waiting.ask.clone()),
+        tool: Some(waiting.tool.clone()),
         parent_call: waiting.parent_call.clone(),
     }
 }
@@ -950,6 +1184,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::History { .. } => "history",
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
+        Request::Start { .. } => "start",
         Request::RunInput { .. } => "run_input",
         Request::Reply { .. } => "reply",
         Request::Search { .. } => "search",

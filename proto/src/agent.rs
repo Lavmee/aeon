@@ -19,6 +19,10 @@ pub struct AgentInfo {
     /// at the Mac.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub raises_open: bool,
+    /// The mode a new session starts in when it names none, as the agent is set up; none when
+    /// the agent doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_mode: Option<String>,
 }
 
 /// A permission mode of an agent: how much it does without asking.
@@ -91,6 +95,7 @@ mod tests {
                 offered: true,
             }],
             raises_open: false,
+            default_mode: None,
         };
         assert_eq!(
             serde_json::to_value(&agent).unwrap(),

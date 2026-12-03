@@ -40,6 +40,7 @@ Only the header is required.
 | `chat` | `ios/AeonChat/` |
 | `mac` | `mac/`: the menu bar app |
 | `mod` | `plugin/` |
+| `dsh` | `dsh-plugin/`: the plugin for DeepSeek Harness |
 | `l10n` | translations only: the String Catalogs and the `.lproj` folders |
 | `agents` | `.agents/` and AGENTS.md |
 

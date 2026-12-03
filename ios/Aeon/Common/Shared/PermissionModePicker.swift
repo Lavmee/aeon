@@ -37,10 +37,12 @@ extension AgentMode {
     }
 
     /// The mode a run of `agent` starts in for one `picked`: that one, where the agent offers it;
-    /// else the agent's that asks before edits and commands. Without the agent's modes, `picked`.
+    /// else the one the agent starts sessions in, or its that asks before edits and commands.
+    /// Without the agent's modes, `picked`.
     static func starting(from picked: String?, of agent: AgentInfo?) -> String? {
         guard let agent else { return picked }
         if let picked, agent.mode(picked)?.offered == true { return picked }
+        if let first = agent.defaultMode, agent.mode(first)?.offered == true { return first }
         return agent.mode(of: .ask)?.id ?? agent.offeredModes.first?.id
     }
 

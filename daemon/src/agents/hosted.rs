@@ -1,0 +1,1055 @@
+//! Agents whose sessions live in a host process of their own (DeepSeek Harness), served to the
+//! daemon by a plugin running there, over `agents.sock` (`aeon_proto::host`). The plugin is the
+//! agent's adapter and reads the agent's formats; here the daemon keeps what each host said, lists
+//! its sessions beside Claude's, follows them for clients, and passes clients' requests and
+//! replies on.
+//!
+//! To a client a host's session is one open on the Mac: its state is a `DesktopPresence`, its
+//! decisions wait in `Desktop` and go where the person picked (`DecisionRoute`), and it is driven
+//! with `DesktopAction`s. What a host said of itself and its sessions is kept in `hosts/<agent>.json`
+//! in the daemon's home, so the list shows them while the host is down; a client that asks for one
+//! of them then has the daemon start the host, when the host said how.
+
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aeon_proto::agent::AgentInfo;
+use aeon_proto::decision::Reply;
+use aeon_proto::host::{
+    Created, DaemonFrame, Followed, Found, HostDecision, HostFrame, HostRequest, HostSession, Image, Launch, Page,
+    QueueAction, SessionState, VERSION,
+};
+use aeon_proto::timeline::Record;
+use aeon_proto::{DesktopAction, DesktopPresence, FrameReader, ModelOption, SessionInfo, SlashCommand, write_frame};
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::desktop::{AWAY_WAIT, ContextUsage, Desktop, DesktopEvent, PERMISSION_WAIT, PermissionAsk};
+use crate::store::now_ms;
+
+/// How long a host has to say who it is once connected.
+const HELLO_WAIT: Duration = Duration::from_secs(10);
+/// How long a client waits for a host the daemon started.
+const LAUNCH_WAIT: Duration = Duration::from_secs(30);
+/// How long a request waits for the host's answer.
+const ANSWER_WAIT: Duration = Duration::from_secs(30);
+/// A search is a person waiting with the list empty: a host slower than this is left out.
+const SEARCH_WAIT: Duration = Duration::from_secs(5);
+/// A compaction takes a model's request, a minute or two.
+const COMPACT_WAIT: Duration = Duration::from_secs(15 * 60);
+/// How often what the hosts said is written to the daemon's home, when it changed.
+const SAVE_EVERY: Duration = Duration::from_secs(5);
+
+pub struct Hosted {
+    /// Where what each host said is kept: `<home>/hosts`.
+    dir: PathBuf,
+    desktop: Arc<Desktop>,
+    state: Mutex<State>,
+    /// A host's sessions changed: lists phones watch look again.
+    changed: watch::Sender<u64>,
+    /// A host connected: those waiting for one look again.
+    joined: watch::Sender<u64>,
+    next_id: AtomicU64,
+}
+
+#[derive(Default)]
+struct State {
+    agents: HashMap<String, Agent>,
+}
+
+struct Agent {
+    known: Known,
+    link: Option<Link>,
+    /// `known` changed since it was last written.
+    dirty: bool,
+}
+
+/// What a host said that outlives its connection.
+#[derive(Serialize, Deserialize, Clone)]
+struct Known {
+    agent: AgentInfo,
+    version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launch: Option<Launch>,
+    #[serde(default)]
+    sessions: HashMap<String, HostSession>,
+    #[serde(default)]
+    models: Vec<ModelOption>,
+    /// The slash commands sessions in each folder can run.
+    #[serde(default)]
+    commands: HashMap<String, Vec<SlashCommand>>,
+}
+
+/// A host's connection.
+struct Link {
+    id: u64,
+    out: mpsc::UnboundedSender<DaemonFrame>,
+    /// Requests waiting for their reply, by id.
+    replies: HashMap<u64, oneshot::Sender<Result<Option<Value>, String>>>,
+    /// Follows, by id: where their records go.
+    follows: HashMap<u64, mpsc::UnboundedSender<FollowEvent>>,
+}
+
+/// What a follow hears.
+#[derive(Debug)]
+pub enum FollowEvent {
+    Records(Vec<Record>),
+    /// The follow ended: the host went, or can't go on (why).
+    Ended(Option<String>),
+}
+
+/// A session followed through its host, from where its reply said, until dropped.
+pub struct Follow {
+    pub followed: Followed,
+    /// The backlog, then each new record, as the host sends them.
+    pub events: mpsc::UnboundedReceiver<FollowEvent>,
+    _unfollow: Unfollow,
+}
+
+struct Unfollow {
+    hosted: Arc<Hosted>,
+    agent: String,
+    link: u64,
+    follow: u64,
+}
+
+impl Drop for Unfollow {
+    fn drop(&mut self) {
+        let mut state = self.hosted.state.lock().unwrap();
+        if let Some(link) =
+            state.agents.get_mut(&self.agent).and_then(|a| a.link.as_mut()).filter(|l| l.id == self.link)
+            && link.follows.remove(&self.follow).is_some()
+        {
+            let _ = link.out.send(DaemonFrame::Unfollow { follow: self.follow });
+        }
+    }
+}
+
+impl Hosted {
+    /// The hosts' agents as they were last heard of, from `<home>/hosts`.
+    pub fn load(home: &Path, desktop: Arc<Desktop>) -> Self {
+        let dir = home.join("hosts");
+        let mut agents = HashMap::new();
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            match std::fs::read(&path)
+                .map_err(anyhow::Error::from)
+                .and_then(|b| Ok(serde_json::from_slice::<Known>(&b)?))
+            {
+                Ok(known) => {
+                    agents.insert(known.agent.id.clone(), Agent { known, link: None, dirty: false });
+                }
+                Err(e) => tracing::warn!(path = %path.display(), "agent host's sessions not read: {e:#}"),
+            }
+        }
+        Self {
+            dir,
+            desktop,
+            state: Mutex::new(State { agents }),
+            changed: watch::channel(0).0,
+            joined: watch::channel(0).0,
+            next_id: AtomicU64::new(1),
+        }
+    }
+
+    fn next(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    // MARK: What clients read
+
+    /// Changes to the hosts' sessions from now on.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
+    /// The agents of the hosts heard of.
+    pub fn agents(&self) -> Vec<AgentInfo> {
+        let state = self.state.lock().unwrap();
+        let mut agents: Vec<AgentInfo> = state.agents.values().map(|a| a.known.agent.clone()).collect();
+        agents.sort_by(|a, b| a.id.cmp(&b.id));
+        agents
+    }
+
+    /// The agent whose host has this session.
+    pub fn agent_of(&self, session: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        state.agents.iter().find(|(_, a)| a.known.sessions.contains_key(session)).map(|(id, _)| id.clone())
+    }
+
+    /// Whether the session is one of a host's.
+    pub fn knows(&self, session: &str) -> bool {
+        self.agent_of(session).is_some()
+    }
+
+    /// Whether the session's host is connected.
+    pub fn online(&self, session: &str) -> bool {
+        let state = self.state.lock().unwrap();
+        state.agents.values().any(|a| a.link.is_some() && a.known.sessions.contains_key(session))
+    }
+
+    /// What clients call the agent.
+    pub fn name(&self, agent: &str) -> String {
+        let state = self.state.lock().unwrap();
+        state.agents.get(agent).map_or_else(|| agent.to_string(), |a| a.known.agent.name.clone())
+    }
+
+    /// Every session of the hosts, as the list has them; what they are doing comes from `Desktop`.
+    pub fn sessions(&self) -> Vec<SessionInfo> {
+        let state = self.state.lock().unwrap();
+        state.agents.iter().flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s))).collect()
+    }
+
+    /// The session's name, as a push titles it.
+    pub fn title(&self, session: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        let s = state.agents.values().find_map(|a| a.known.sessions.get(session))?;
+        let folder = s.cwd.as_deref().and_then(|c| Path::new(c).file_name()).map(|n| n.to_string_lossy().into_owned());
+        s.title.clone().or_else(|| s.last_prompt.clone()).or(folder)
+    }
+
+    /// The models the agent's host last offered; none for an agent no host has.
+    pub fn models(&self, agent: &str) -> Option<Vec<ModelOption>> {
+        Some(self.state.lock().unwrap().agents.get(agent)?.known.models.clone())
+    }
+
+    /// The slash commands the agent's sessions in `cwd` can run, or, before the host listed that
+    /// folder, those of another: they differ little. None for an agent no host has.
+    pub fn commands(&self, agent: &str, cwd: &str) -> Option<Vec<SlashCommand>> {
+        let state = self.state.lock().unwrap();
+        let commands = &state.agents.get(agent)?.known.commands;
+        Some(commands.get(cwd).or_else(|| commands.values().next()).cloned().unwrap_or_default())
+    }
+
+    // MARK: What clients do
+
+    /// Follows the session through its host, from `from_line`, or from a window of its latest
+    /// records the host picks (about `tail` lines).
+    pub async fn follow(self: &Arc<Self>, session: &str, from_line: Option<u64>, tail: Option<u64>) -> Result<Follow> {
+        let agent = self.agent_of(session).context("no such session")?;
+        self.reach(&agent).await?;
+        let follow = self.next();
+        let (tx, events) = mpsc::unbounded_channel();
+        let link = {
+            let mut state = self.state.lock().unwrap();
+            let link = live(&mut state, &agent)?;
+            link.follows.insert(follow, tx);
+            link.id
+        };
+        let unfollow = Unfollow { hosted: self.clone(), agent: agent.clone(), link, follow };
+        let request = HostRequest::Follow { follow, session: session.to_string(), from_line, tail };
+        let followed: Followed = self.ask(&agent, request, ANSWER_WAIT).await?;
+        Ok(Follow { followed, events, _unfollow: unfollow })
+    }
+
+    /// The session's records before `before_line`, about `limit` of them.
+    pub async fn history(self: &Arc<Self>, session: &str, before_line: u64, limit: u64) -> Result<Page> {
+        let agent = self.agent_of(session).context("no such session")?;
+        self.reach(&agent).await?;
+        let request = HostRequest::History { session: session.to_string(), before_line, limit };
+        self.ask(&agent, request, ANSWER_WAIT).await
+    }
+
+    /// A picture of a record of the session.
+    pub async fn image(self: &Arc<Self>, session: &str, line: u64, index: u32) -> Result<Image> {
+        let agent = self.agent_of(session).context("no such session")?;
+        self.reach(&agent).await?;
+        self.ask(&agent, HostRequest::Image { session: session.to_string(), line, index }, ANSWER_WAIT).await
+    }
+
+    /// Messages with these words in the sessions of every host on now, or in `session`, and the
+    /// sessions that have them where the host can't say which message; none from a host that
+    /// can't search.
+    pub async fn search(self: &Arc<Self>, query: &str, session: Option<&str>, limit: usize) -> Found {
+        let agents: Vec<String> = match session {
+            Some(session) => self.agent_of(session).into_iter().collect(),
+            None => {
+                let state = self.state.lock().unwrap();
+                state.agents.iter().filter(|(_, a)| a.link.is_some()).map(|(id, _)| id.clone()).collect()
+            }
+        };
+        let mut found = Found { messages: Vec::new(), sessions: Vec::new() };
+        for agent in agents {
+            let request = HostRequest::Search {
+                query: query.to_string(),
+                session: session.map(str::to_string),
+                limit: Some(limit),
+            };
+            match self.ask::<Found>(&agent, request, SEARCH_WAIT).await {
+                Ok(hits) => {
+                    found.messages.extend(hits.messages);
+                    found.sessions.extend(hits.sessions);
+                }
+                Err(e) => tracing::debug!(%agent, "agent host didn't search: {e:#}"),
+            }
+        }
+        found
+    }
+
+    /// Does a client's action to a session of a host's. The mode and the model the host refuses
+    /// come to the session's followers as `Refused`, and a compaction's end as `Compacted`, as a
+    /// mod's do.
+    pub async fn act(self: &Arc<Self>, session: &str, action: DesktopAction) -> Result<()> {
+        let agent = self.agent_of(session).context("no such session")?;
+        self.reach(&agent).await?;
+        let session = session.to_string();
+        let request = match action {
+            DesktopAction::Message { text, id } => {
+                if text.trim().is_empty() {
+                    bail!("empty message");
+                }
+                let message = id.unwrap_or_else(|| format!("aeon-{}", self.next()));
+                HostRequest::Prompt { session, message, text, now: false }
+            }
+            DesktopAction::Interrupt => HostRequest::Cancel { session },
+            DesktopAction::Compact => {
+                let hosted = self.clone();
+                tokio::spawn(async move {
+                    let request = HostRequest::Compact { session: session.clone() };
+                    let error = hosted
+                        .ask::<Option<Value>>(&agent, request, COMPACT_WAIT)
+                        .await
+                        .err()
+                        .map(|e| format!("{e:#}"));
+                    if let Some(error) = &error {
+                        tracing::info!(%session, %error, "host's session not compacted");
+                    }
+                    hosted.desktop.emit(DesktopEvent::Compacted { session, error });
+                });
+                return Ok(());
+            }
+            DesktopAction::SetMode { mode } => HostRequest::SetMode { session, mode },
+            DesktopAction::Override { model, effort, .. } => HostRequest::SetModel { session, model, effort },
+            DesktopAction::Decide { .. } => bail!("a decision is answered where it waits"),
+        };
+        let settings = matches!(request, HostRequest::SetMode { .. } | HostRequest::SetModel { .. });
+        let session = match &request {
+            HostRequest::SetMode { session, .. } | HostRequest::SetModel { session, .. } => session.clone(),
+            _ => String::new(),
+        };
+        match self.ask::<Option<Value>>(&agent, request, ANSWER_WAIT).await {
+            Err(e) if settings => {
+                let error = format!("{e:#}");
+                tracing::info!(%session, %error, "host's session settings not changed");
+                self.desktop.emit(DesktopEvent::Refused { session, error });
+                Ok(())
+            }
+            outcome => outcome.map(drop),
+        }
+    }
+
+    /// Changes a message that waits for its turn in a session of a host's.
+    pub async fn queue(self: &Arc<Self>, session: &str, message: &str, action: QueueAction) -> Result<()> {
+        let agent = self.agent_of(session).context("no such session")?;
+        self.reach(&agent).await?;
+        let request = HostRequest::Queue { session: session.to_string(), message: message.to_string(), action };
+        self.ask::<Option<Value>>(&agent, request, ANSWER_WAIT).await.map(drop)
+    }
+
+    /// Starts a session of the agent in `cwd` with a first message: its id.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create(
+        self: &Arc<Self>,
+        agent: &str,
+        cwd: String,
+        message: String,
+        text: String,
+        mode: Option<String>,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<String> {
+        if !self.state.lock().unwrap().agents.contains_key(agent) {
+            bail!("this Mac has no agent {agent}");
+        }
+        self.reach(agent).await?;
+        let request = HostRequest::Create { cwd, message, text, mode, model, effort };
+        let created: Created = self.ask(agent, request, ANSWER_WAIT).await?;
+        Ok(created.session)
+    }
+
+    // MARK: Talking to a host
+
+    /// Makes sure the agent's host is connected, starting it when it said how.
+    async fn reach(&self, agent: &str) -> Result<()> {
+        let mut joined = self.joined.subscribe();
+        let launch = {
+            let state = self.state.lock().unwrap();
+            let entry = state.agents.get(agent).context("no such agent")?;
+            if entry.link.is_some() {
+                return Ok(());
+            }
+            entry.known.launch.clone()
+        };
+        let name = self.name(agent);
+        match launch {
+            Some(Launch::MacApp { bundle_id }) if cfg!(target_os = "macos") => {
+                tracing::info!(%agent, %bundle_id, "starting the agent's app for its host");
+                let started = tokio::process::Command::new("/usr/bin/open")
+                    .args(["-g", "-j", "-b", &bundle_id])
+                    .status()
+                    .await
+                    .is_ok_and(|s| s.success());
+                if !started {
+                    bail!("{name} couldn't be started on the Mac");
+                }
+            }
+            _ => bail!("{name} isn't running on the Mac"),
+        }
+        let arrived = tokio::time::timeout(LAUNCH_WAIT, async {
+            loop {
+                if self.state.lock().unwrap().agents.get(agent).is_some_and(|a| a.link.is_some()) {
+                    return true;
+                }
+                if joined.changed().await.is_err() {
+                    return false;
+                }
+            }
+        })
+        .await;
+        match arrived {
+            Ok(true) => Ok(()),
+            _ => bail!("{name} didn't start on the Mac"),
+        }
+    }
+
+    /// Sends a request to the agent's host and waits for its reply.
+    async fn ask<T: serde::de::DeserializeOwned>(
+        &self,
+        agent: &str,
+        request: HostRequest,
+        wait: Duration,
+    ) -> Result<T> {
+        let id = self.next();
+        let (tx, rx) = oneshot::channel();
+        let link = {
+            let mut state = self.state.lock().unwrap();
+            let link = live(&mut state, agent)?;
+            link.replies.insert(id, tx);
+            if link.out.send(DaemonFrame::Request { id, request }).is_err() {
+                bail!("{agent} went away");
+            }
+            link.id
+        };
+        let name = self.name(agent);
+        let reply = match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => bail!("{name} on the Mac went away"),
+            Err(_) => {
+                let mut state = self.state.lock().unwrap();
+                if let Some(link) = state.agents.get_mut(agent).and_then(|a| a.link.as_mut()).filter(|l| l.id == link) {
+                    link.replies.remove(&id);
+                }
+                bail!("{name} on the Mac didn't answer")
+            }
+        };
+        let value = reply.map_err(anyhow::Error::msg)?;
+        serde_json::from_value(value.unwrap_or(Value::Null)).with_context(|| format!("{name} answered something else"))
+    }
+
+    /// Writes a frame to the agent's host, if it is still on the connection `link`.
+    fn send(&self, agent: &str, link: u64, frame: DaemonFrame) {
+        let state = self.state.lock().unwrap();
+        if let Some(l) = state.agents.get(agent).and_then(|a| a.link.as_ref()).filter(|l| l.id == link) {
+            let _ = l.out.send(frame);
+        }
+    }
+
+    // MARK: What a host says
+
+    /// Serves one host's connection until it closes.
+    async fn connection(self: Arc<Self>, stream: UnixStream) {
+        let (read, mut write) = stream.into_split();
+        let mut reader = FrameReader::new(read);
+        let hello = tokio::time::timeout(HELLO_WAIT, reader.next::<HostFrame>()).await;
+        let Ok(Ok(Some(HostFrame::Hello { agent, version, plugin, protocol, launch }))) = hello else {
+            tracing::warn!("agent host: no hello");
+            return;
+        };
+        let id = self.next();
+        let agent_id = agent.id.clone();
+        let (out, mut outgoing) = mpsc::unbounded_channel();
+        let _ = out.send(DaemonFrame::Welcome { daemon: env!("CARGO_PKG_VERSION").to_string(), protocol: VERSION });
+        let replaced = {
+            let mut state = self.state.lock().unwrap();
+            let link = Link { id, out, replies: HashMap::new(), follows: HashMap::new() };
+            match state.agents.get_mut(&agent_id) {
+                Some(entry) => {
+                    entry.known.agent = agent;
+                    entry.known.version = version.clone();
+                    entry.known.launch = launch;
+                    entry.dirty = true;
+                    entry.link.replace(link).map(|old| old.id)
+                }
+                None => {
+                    let known = Known {
+                        agent,
+                        version: version.clone(),
+                        launch,
+                        sessions: HashMap::new(),
+                        models: Vec::new(),
+                        commands: HashMap::new(),
+                    };
+                    state.agents.insert(agent_id.clone(), Agent { known, link: Some(link), dirty: true });
+                    None
+                }
+            }
+        };
+        if let Some(old) = replaced {
+            tracing::info!(agent = %agent_id, "agent host connected again: the old connection is dropped");
+            let _ = old;
+        }
+        tracing::info!(agent = %agent_id, %version, %plugin, protocol, "agent host connected");
+        self.joined.send_modify(|n| *n = n.wrapping_add(1));
+        let writing = async {
+            while let Some(frame) = outgoing.recv().await {
+                if let Err(e) = write_frame(&mut write, &frame).await {
+                    tracing::debug!("agent host: {e:#}");
+                    break;
+                }
+            }
+        };
+        let reading = async {
+            loop {
+                match reader.next::<HostFrame>().await {
+                    Ok(Some(frame)) => self.heard(&agent_id, id, frame),
+                    Ok(None) => break,
+                    Err(e) => {
+                        tracing::warn!(agent = %agent_id, "agent host: {e:#}");
+                        break;
+                    }
+                }
+            }
+        };
+        tokio::select! {
+            () = writing => {}
+            () = reading => {}
+        }
+        self.gone(&agent_id, id);
+    }
+
+    /// Takes in one frame of a host's.
+    fn heard(self: &Arc<Self>, agent: &str, link: u64, frame: HostFrame) {
+        match frame {
+            HostFrame::Sessions { sessions, removed, full } => self.sessions_changed(agent, sessions, removed, full),
+            HostFrame::State { session, state } => {
+                let known = {
+                    let mut st = self.state.lock().unwrap();
+                    let Some(entry) = st.agents.get_mut(agent) else { return };
+                    match entry.known.sessions.get_mut(&session) {
+                        Some(s) => {
+                            s.state = state.clone();
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if known {
+                    self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+                    self.changed.send_modify(|n| *n = n.wrapping_add(1));
+                }
+            }
+            HostFrame::Records { follow, records } => {
+                self.to_follow(agent, link, follow, FollowEvent::Records(records))
+            }
+            HostFrame::FollowEnded { follow, error } => {
+                self.to_follow(agent, link, follow, FollowEvent::Ended(error));
+                let mut state = self.state.lock().unwrap();
+                if let Some(l) = state.agents.get_mut(agent).and_then(|a| a.link.as_mut()).filter(|l| l.id == link) {
+                    l.follows.remove(&follow);
+                }
+            }
+            HostFrame::Decision(decision) => self.decision(agent, link, decision),
+            HostFrame::Settled { session, id } => self.desktop.settled(&session, &request_id(agent, &id)),
+            HostFrame::Context { session, tokens, window, parts, compact_at } => {
+                self.desktop.host_context(&session, ContextUsage { tokens, window, parts, compact_at });
+            }
+            HostFrame::Models { models } => {
+                let mut state = self.state.lock().unwrap();
+                if let Some(entry) = state.agents.get_mut(agent) {
+                    entry.known.models = models;
+                    entry.dirty = true;
+                }
+            }
+            HostFrame::Commands { cwd, commands } => {
+                let mut state = self.state.lock().unwrap();
+                if let Some(entry) = state.agents.get_mut(agent) {
+                    entry.known.commands.insert(cwd, commands);
+                    entry.dirty = true;
+                }
+            }
+            HostFrame::Reply { id, error, value } => {
+                let waiting = {
+                    let mut state = self.state.lock().unwrap();
+                    state
+                        .agents
+                        .get_mut(agent)
+                        .and_then(|a| a.link.as_mut())
+                        .filter(|l| l.id == link)
+                        .and_then(|l| l.replies.remove(&id))
+                };
+                if let Some(waiting) = waiting {
+                    let _ = waiting.send(match error {
+                        Some(error) => Err(error),
+                        None => Ok(value),
+                    });
+                }
+            }
+            HostFrame::Hello { .. } => tracing::debug!(%agent, "agent host said hello again"),
+            HostFrame::Unknown => tracing::debug!(%agent, "agent host: a frame of a later protocol"),
+        }
+    }
+
+    /// Takes in the host's sessions, and says what each is doing to `Desktop`.
+    fn sessions_changed(&self, agent: &str, sessions: Vec<HostSession>, removed: Vec<String>, full: bool) {
+        let (open, closed) = {
+            let mut state = self.state.lock().unwrap();
+            let Some(entry) = state.agents.get_mut(agent) else { return };
+            let mut closed = removed;
+            if full {
+                let listed: std::collections::HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+                closed.extend(entry.known.sessions.keys().filter(|id| !listed.contains(id.as_str())).cloned());
+            }
+            for id in &closed {
+                entry.known.sessions.remove(id);
+            }
+            let open: Vec<(String, SessionState)> = sessions.iter().map(|s| (s.id.clone(), s.state.clone())).collect();
+            for session in sessions {
+                entry.known.sessions.insert(session.id.clone(), session);
+            }
+            entry.dirty = true;
+            (open, closed)
+        };
+        for (session, state) in open {
+            self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+        }
+        for session in closed {
+            self.desktop.host_state(&session, None, None);
+        }
+        self.changed.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    fn to_follow(&self, agent: &str, link: u64, follow: u64, event: FollowEvent) {
+        let state = self.state.lock().unwrap();
+        if let Some(tx) = state
+            .agents
+            .get(agent)
+            .and_then(|a| a.link.as_ref())
+            .filter(|l| l.id == link)
+            .and_then(|l| l.follows.get(&follow))
+        {
+            let _ = tx.send(event);
+        }
+    }
+
+    /// Holds a decision of the host's for a phone, and gives the host the reply. One that waits
+    /// for the daemon alone goes to the agent's window when no phone can have it, or none answered
+    /// it in time.
+    fn decision(self: &Arc<Self>, agent: &str, link: u64, decision: HostDecision) {
+        let request_id = request_id(agent, &decision.id);
+        let ask = PermissionAsk {
+            request_id: request_id.clone(),
+            tool_name: decision.tool_name,
+            input: decision.input,
+            tool_use_id: decision.call,
+            description: decision.reason,
+            parent_call: decision.parent_call,
+            asked_at_ms: now_ms(),
+            tool: decision.tool,
+            ask: decision.ask,
+        };
+        let (session, id, beside) = (decision.session, decision.id, decision.beside);
+        let Some(mut answer) = self.desktop.hold(&session, ask, beside) else {
+            self.send(agent, link, DaemonFrame::Decide { session, id, reply: Reply::Pass });
+            return;
+        };
+        let hosted = self.clone();
+        let agent = agent.to_string();
+        tokio::spawn(async move {
+            let reply = if beside {
+                answer.await.ok()
+            } else {
+                // While nobody uses the Mac, its window has nobody to answer it either.
+                let wait = if hosted.desktop.is_away() { AWAY_WAIT } else { PERMISSION_WAIT };
+                match tokio::time::timeout(wait, &mut answer).await {
+                    Ok(reply) => reply.ok(),
+                    Err(_) => {
+                        hosted.desktop.pass(&session, &request_id);
+                        answer.await.ok()
+                    }
+                }
+            };
+            if let Some(reply) = reply {
+                hosted.send(&agent, link, DaemonFrame::Decide { session, id, reply });
+            }
+        });
+    }
+
+    /// A host's connection ended: its sessions close, what waited on it is abandoned.
+    fn gone(&self, agent: &str, link: u64) {
+        let (sessions, follows) = {
+            let mut state = self.state.lock().unwrap();
+            let Some(entry) = state.agents.get_mut(agent) else { return };
+            if entry.link.as_ref().is_none_or(|l| l.id != link) {
+                // Replaced by a newer connection, which has the sessions now.
+                return;
+            }
+            let link = entry.link.take().expect("checked above");
+            let sessions: Vec<String> = entry.known.sessions.keys().cloned().collect();
+            (sessions, link.follows)
+        };
+        tracing::info!(%agent, "agent host disconnected");
+        for (_, follow) in follows {
+            let _ = follow.send(FollowEvent::Ended(None));
+        }
+        for session in sessions {
+            self.desktop.host_state(&session, None, None);
+        }
+        self.save();
+        self.changed.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Writes what changed of what the hosts said.
+    fn save(&self) {
+        let dirty: Vec<(String, Known)> = {
+            let mut state = self.state.lock().unwrap();
+            state
+                .agents
+                .iter_mut()
+                .filter(|(_, a)| a.dirty)
+                .map(|(id, a)| {
+                    a.dirty = false;
+                    (id.clone(), a.known.clone())
+                })
+                .collect()
+        };
+        for (agent, known) in dirty {
+            let path = self.dir.join(format!("{agent}.json"));
+            let written = std::fs::create_dir_all(&self.dir)
+                .and_then(|()| serde_json::to_vec(&known).map_err(std::io::Error::other))
+                .and_then(|bytes| {
+                    let tmp = path.with_extension("json.tmp");
+                    std::fs::write(&tmp, bytes)?;
+                    std::fs::rename(&tmp, &path)
+                });
+            if let Err(e) = written {
+                tracing::warn!(path = %path.display(), "agent host's sessions not kept: {e:#}");
+            }
+        }
+    }
+}
+
+/// Serves hosts on `path` until the daemon stops.
+pub async fn serve(hosted: Arc<Hosted>, path: PathBuf) -> Result<()> {
+    // Only this daemon (it holds the home's lock) uses this path: a file there is stale.
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).with_context(|| format!("binding {}", path.display()))?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    // The socket file is ours, so its owner is this process's user.
+    let uid = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&path).ok().map(|m| m.uid())
+    };
+    let saver = hosted.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(SAVE_EVERY);
+        loop {
+            tick.tick().await;
+            let saver = saver.clone();
+            let _ = tokio::task::spawn_blocking(move || saver.save()).await;
+        }
+    });
+    loop {
+        let (stream, _) = listener.accept().await?;
+        if let (Ok(cred), Some(uid)) = (stream.peer_cred(), uid)
+            && cred.uid() != uid
+        {
+            tracing::warn!(peer_uid = cred.uid(), "agent hosts: refused another user's process");
+            continue;
+        }
+        tokio::spawn(hosted.clone().connection(stream));
+    }
+}
+
+/// The host's link for the agent, or why there is none.
+fn live<'a>(state: &'a mut State, agent: &str) -> Result<&'a mut Link> {
+    let entry = state.agents.get_mut(agent).context("no such agent")?;
+    let name = entry.known.agent.name.clone();
+    entry.link.as_mut().with_context(|| format!("{name} isn't running on the Mac"))
+}
+
+/// What the daemon calls a host's decision: request ids are unique across the daemon, a host's
+/// only within the host.
+fn request_id(agent: &str, id: &str) -> String {
+    format!("{agent}:{id}")
+}
+
+/// A host's session as a client sees it: open on the Mac, in the agent's own window.
+fn presence(state: &SessionState) -> DesktopPresence {
+    DesktopPresence {
+        surface: Some("desktop".into()),
+        busy: state.busy,
+        compacts: true,
+        settings: state.settings.clone(),
+        compacting_since: state.compacting_since_ms,
+        steers: true,
+        waiting_for: state.waiting_for.clone(),
+    }
+}
+
+/// A host's session in the list.
+fn info(agent: &str, s: &HostSession) -> SessionInfo {
+    SessionInfo {
+        id: s.id.clone(),
+        agent: Some(agent.to_string()),
+        project: s.cwd.clone().unwrap_or_default(),
+        cwd: s.cwd.clone(),
+        title: s.title.clone(),
+        last_prompt: s.last_prompt.clone(),
+        git_branch: None,
+        entrypoint: None,
+        updated_at_ms: s.updated_at_ms,
+        size_bytes: 0,
+        running: false,
+        desktop: None,
+        busy_since_ms: None,
+        last_error: s.last_error.clone(),
+        pinned: s.pinned,
+        pinned_under: None,
+        in_sidebar: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aeon_proto::DecisionRoute;
+    use aeon_proto::decision::{Ask, AskKind, Offer};
+    use aeon_proto::timeline::{Item, Tool, ToolKind};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+    use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+
+    /// A plugin as the daemon hears it.
+    struct FakeHost {
+        lines: Lines<BufReader<OwnedReadHalf>>,
+        write: OwnedWriteHalf,
+    }
+
+    impl FakeHost {
+        async fn connect(path: &Path) -> Self {
+            let (read, write) = UnixStream::connect(path).await.unwrap().into_split();
+            Self { lines: BufReader::new(read).lines(), write }
+        }
+
+        async fn say(&mut self, frame: HostFrame) {
+            let mut line = serde_json::to_vec(&frame).unwrap();
+            line.push(b'\n');
+            self.write.write_all(&line).await.unwrap();
+        }
+
+        async fn hear(&mut self) -> DaemonFrame {
+            let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line()).await.unwrap().unwrap();
+            serde_json::from_str(&line.expect("the daemon closed the connection")).unwrap()
+        }
+    }
+
+    fn agent() -> AgentInfo {
+        AgentInfo {
+            id: "dsh".into(),
+            name: "DeepSeek Harness".into(),
+            modes: Vec::new(),
+            raises_open: true,
+            default_mode: None,
+        }
+    }
+
+    fn session(id: &str, busy: bool) -> HostSession {
+        HostSession {
+            id: id.into(),
+            cwd: Some("/work/app".into()),
+            title: Some("Fix the build".into()),
+            updated_at_ms: 1_000,
+            state: SessionState { busy, ..Default::default() },
+            ..Default::default()
+        }
+    }
+
+    /// A daemon serving hosts in a folder of its own, and a host connected to it with one
+    /// session.
+    async fn connected(name: &str, route: DecisionRoute) -> (Arc<Hosted>, Arc<Desktop>, PathBuf, FakeHost) {
+        let home = std::env::temp_dir().join(format!("aeon-hosted-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let desktop = Arc::new(Desktop::new(route));
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone()));
+        let path = home.join(aeon_proto::host::SOCKET);
+        tokio::spawn(serve(hosted.clone(), path.clone()));
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut host = FakeHost::connect(&path).await;
+        let launch = Some(Launch::MacApp { bundle_id: "com.deepseek.dsh".into() });
+        host.say(HostFrame::Hello {
+            agent: agent(),
+            version: "0.2.2".into(),
+            plugin: "0.1.0".into(),
+            protocol: 1,
+            launch,
+        })
+        .await;
+        host.say(HostFrame::Sessions { sessions: vec![session("s1", true)], removed: Vec::new(), full: true }).await;
+        assert!(matches!(host.hear().await, DaemonFrame::Welcome { protocol: 1, .. }));
+        for _ in 0..200 {
+            if hosted.knows("s1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        (hosted, desktop, home, host)
+    }
+
+    #[tokio::test]
+    async fn a_hosts_sessions_are_open_on_the_mac() {
+        let (hosted, desktop, home, _host) = connected("list", DecisionRoute::WhileOpen).await;
+        let listed = hosted.sessions();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].agent.as_deref(), Some("dsh"));
+        assert_eq!(listed[0].project, "/work/app");
+        let presence = desktop.presence("s1").expect("open, as a session in the agent's window");
+        assert!(presence.busy && presence.steers && presence.compacts);
+        assert_eq!(hosted.agents(), vec![agent()]);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_follow_sends_the_backlog_then_what_comes() {
+        let (hosted, _desktop, home, mut host) = connected("follow", DecisionRoute::WhileOpen).await;
+        let following = tokio::spawn({
+            let hosted = hosted.clone();
+            async move { hosted.follow("s1", None, Some(50)).await }
+        });
+        let DaemonFrame::Request { id, request: HostRequest::Follow { follow, session, tail, .. } } = host.hear().await
+        else {
+            panic!("not a follow");
+        };
+        assert_eq!((session.as_str(), tail), ("s1", Some(50)));
+        let said = |line: u64| Record {
+            line,
+            time: None,
+            items: vec![Item::Text { text: format!("line {line}") }],
+            meta: Default::default(),
+        };
+        host.say(HostFrame::Records { follow, records: vec![said(7), said(8)] }).await;
+        let value = serde_json::to_value(Followed { first_line: 7, next_line: 9 }).unwrap();
+        host.say(HostFrame::Reply { id, error: None, value: Some(value) }).await;
+        let mut followed = following.await.unwrap().unwrap();
+        assert_eq!(followed.followed, Followed { first_line: 7, next_line: 9 });
+        let Some(FollowEvent::Records(backlog)) = followed.events.recv().await else { panic!("no backlog") };
+        assert_eq!(backlog.iter().map(|r| r.line).collect::<Vec<_>>(), [7, 8]);
+        host.say(HostFrame::Records { follow, records: vec![said(9)] }).await;
+        let Some(FollowEvent::Records(live)) = followed.events.recv().await else { panic!("nothing live") };
+        assert_eq!(live[0].line, 9);
+        drop(followed);
+        assert_eq!(host.hear().await, DaemonFrame::Unfollow { follow });
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    fn decision(id: &str, beside: bool) -> HostDecision {
+        HostDecision {
+            session: "s1".into(),
+            id: id.into(),
+            call: Some("call-1".into()),
+            parent_call: None,
+            tool_name: "bash".into(),
+            input: serde_json::json!({"command": "rm -rf build"}),
+            tool: Tool {
+                name: "bash".into(),
+                subject: None,
+                kind: ToolKind::Command { command: "rm -rf build".into(), description: None, background: false },
+                args: Default::default(),
+            },
+            ask: Ask { kind: AskKind::Permission, offers: vec![Offer::Allow, Offer::Deny { note: false }] },
+            reason: Some("escalate sandbox".into()),
+            beside,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_phones_reply_goes_back_to_the_host() {
+        let (_hosted, desktop, home, mut host) = connected("reply", DecisionRoute::WhileOpen).await;
+        let _watching = desktop.watch("s1");
+        host.say(HostFrame::Decision(decision("7", false))).await;
+        let mut waiting = Vec::new();
+        for _ in 0..200 {
+            waiting = desktop.pending("s1");
+            if !waiting.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(waiting[0].request_id, "dsh:7", "a host's ids are its own: the daemon names them by agent");
+        assert!(
+            desktop.reply("s1", "dsh:7", Reply::Deny { message: Some("no".into()) }).is_err(),
+            "the agent reads no note on a denial"
+        );
+        desktop.reply("s1", "dsh:7", Reply::Allow).unwrap();
+        assert_eq!(
+            host.hear().await,
+            DaemonFrame::Decide { session: "s1".into(), id: "7".into(), reply: Reply::Allow }
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_decision_no_phone_can_have_goes_to_the_agents_window() {
+        let (_hosted, desktop, home, mut host) = connected("pass", DecisionRoute::WhileOpen).await;
+        host.say(HostFrame::Decision(decision("8", false))).await;
+        assert_eq!(host.hear().await, DaemonFrame::Decide { session: "s1".into(), id: "8".into(), reply: Reply::Pass });
+        // Beside the window it waits for a phone all the same, and goes when the window answers.
+        host.say(HostFrame::Decision(decision("9", true))).await;
+        for _ in 0..200 {
+            if !desktop.pending("s1").is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(desktop.pending("s1").len(), 1);
+        host.say(HostFrame::Settled { session: "s1".into(), id: "9".into() }).await;
+        for _ in 0..200 {
+            if desktop.pending("s1").is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(desktop.pending("s1").is_empty());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_host_gone_closes_its_sessions_and_keeps_them_listed() {
+        let (hosted, desktop, home, host) = connected("gone", DecisionRoute::WhileOpen).await;
+        let _watching = desktop.watch("s1");
+        drop(host);
+        for _ in 0..200 {
+            if desktop.presence("s1").is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(desktop.presence("s1").is_none(), "closed with its host");
+        assert!(!hosted.online("s1"));
+        let again = Hosted::load(&home, Arc::new(Desktop::new(DecisionRoute::WhileOpen)));
+        assert_eq!(again.sessions().len(), 1, "listed while the host is down, as it last said");
+        assert_eq!(again.agents(), vec![agent()]);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+}

@@ -177,6 +177,8 @@ async fn main() -> Result<()> {
                 .inspect_err(|e| tracing::warn!("push notifications off: {e:#}"))
                 .ok();
             let route = store.decision_route();
+            let desktop = Arc::new(desktop::Desktop::new(route));
+            let hosted = Arc::new(agents::hosted::Hosted::load(store.home(), desktop.clone()));
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
@@ -186,7 +188,8 @@ async fn main() -> Result<()> {
                 running: Mutex::new(Default::default()),
                 connections: Mutex::new(Default::default()),
                 next_conn_id: Default::default(),
-                desktop: Arc::new(desktop::Desktop::new(route)),
+                desktop,
+                hosted,
                 index: Default::default(),
                 limits: Default::default(),
                 changes: changes::Changes::start(&projects_dir_for_changes, sidebar.watched()),
@@ -224,6 +227,17 @@ async fn main() -> Result<()> {
                     }
                 }
             });
+            let agents_socket = daemon.store.home().join(aeon_proto::host::SOCKET);
+            tokio::spawn({
+                let hosted = daemon.hosted.clone();
+                let path = agents_socket.clone();
+                async move {
+                    // Without it, other agents' sessions just aren't listed; Claude's still are.
+                    if let Err(e) = agents::hosted::serve(hosted, path).await {
+                        tracing::error!("agent hosts' socket stopped: {e:#}");
+                    }
+                }
+            });
             let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             let stdin_closed = async {
                 if exit_with_stdin {
@@ -243,6 +257,7 @@ async fn main() -> Result<()> {
             }
             status::clear(&daemon);
             let _ = std::fs::remove_file(&bridge);
+            let _ = std::fs::remove_file(&agents_socket);
             // A graceful close waits for peers to acknowledge; a phone that
             // vanished never does. Don't let that keep the daemon alive.
             if tokio::time::timeout(Duration::from_secs(3), endpoint.close()).await.is_err() {

@@ -30,6 +30,12 @@
 "Claude sessions reached: %lld" = "Sesi Claude terjangkau: %lld";
 "Choose File…" = "Pilih File…";
 "Find Automatically" = "Cari Otomatis";
+"Add Aeon to DeepSeek Harness" = "Tambahkan Aeon ke DeepSeek Harness";
+"Update Aeon in DeepSeek Harness" = "Perbarui Aeon di DeepSeek Harness";
+"Adding Aeon to DeepSeek Harness…" = "Menambahkan Aeon ke DeepSeek Harness…";
+"Open DeepSeek Harness once to add Aeon to it" = "Buka DeepSeek Harness sekali untuk menambahkan Aeon";
+"Quit DeepSeek Harness first: it takes plugins only while closed" = "Tutup DeepSeek Harness dulu: plugin hanya bisa ditambahkan saat aplikasi tertutup";
+"DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness tidak menerima plugin: %@";
 "Open at Login" = "Buka saat Masuk";
 "Open Log" = "Buka Log";
 "Start Daemon" = "Mulai Daemon";

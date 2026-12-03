@@ -1,7 +1,7 @@
 # aeon
 
-A daemon for the Mac through which a phone watches and drives Claude Code sessions over
-[iroh](https://iroh.computer): direct QUIC with NAT traversal, a relay as the fallback, mDNS on the
+A daemon for the Mac through which a phone watches and drives Claude Code and DeepSeek Harness
+sessions over [iroh](https://iroh.computer): direct QUIC with NAT traversal, a relay as the fallback, mDNS on the
 local network. Pairing is by public key, with no open ports. The iPhone app and the Mac menu bar
 app are both called Aeon. The daemon runs on a Linux server too (Debian, Ubuntu): see "Linux
 server".
@@ -9,19 +9,22 @@ server".
 Aeon is free and open source (MIT or Apache-2.0, at your choice; see "License"). It is an
 unofficial project, not affiliated with or endorsed by Anthropic; Claude and Claude Code are
 trademarks of Anthropic. Aeon only runs the Claude Code you installed and signed in to yourself,
-and never touches your sign-in data (see "How Aeon treats Claude").
+and never touches your sign-in data (see "How Aeon treats Claude"). Nor is it affiliated with
+DeepSeek, whose DeepSeek Harness it reaches through a plugin (see "DeepSeek Harness").
 
 ```
 proto/   protocol types and NDJSON framing (goes into the iOS client through uniffi)
 daemon/  aeond, the server on the Mac
 mac/     Aeon, the menu bar app (SwiftUI); it runs aeond
 plugin/  the aeon mod for Claude Code: ties the sessions open on the Mac to the daemon
+dsh-plugin/  aeon-dsh, the plugin for DeepSeek Harness: serves its sessions to the daemon
 cli/     aeon, a terminal client in place of the phone, for testing
 apns/    signing and sending pushes to APNs, shared by the daemon and the push relay
 push-relay/  aeon-push, the push relay for the App Store app
 scripts/install.sh     — installs or updates aeond from a release (see "Installing")
 scripts/build-app.sh   — builds dist/Aeon.app
 scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
+scripts/install-dsh-plugin.sh — adds the DeepSeek Harness plugin of a clone to DeepSeek Harness
 scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
 ```
 
@@ -115,6 +118,33 @@ The mod talks to the daemon over HTTP on the Unix socket
 uid). Without the daemon every call fails quietly, and the session behaves as without the mod.
 The mod leaves alone the runs the daemon starts itself (`AEON_DAEMON_RUN=1`) and headless
 `claude -p` with no interface.
+
+## DeepSeek Harness (the `aeon-dsh` plugin)
+
+With DeepSeek Harness (DSH) on the Mac, the phone works in its sessions too. The list shows them
+beside Claude's, marked "DeepSeek Harness", and a new session starts in either agent: the picker
+over the folders. The `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) runs inside DSH's host
+process and serves its sessions to the daemon over the socket `agents.sock`, next to
+`bridge.sock`:
+
+- messages, Stop, queued messages and "Send Now", compaction, the permission preset, the model and
+  its effort: all through DSH's own controls, as its window has them;
+- DSH's approvals and questions go to the phone and to DSH's window at once: the first answer
+  counts, and the other one's card closes;
+- with DSH closed, its sessions stay in the list, and opening one opens DSH's app in the
+  background.
+
+Installing: open DSH once (it makes its profile then), quit it, and choose "Add Aeon to DeepSeek
+Harness" in the Aeon menu; after an update of Aeon brings a newer plugin, the menu says "Update
+Aeon in DeepSeek Harness". DSH takes plugins only while it is closed, through its own CLI. From a
+clone, with DSH closed and `tsc` installed:
+
+```bash
+scripts/install-dsh-plugin.sh
+```
+
+The plugin reads neither DSH's sign-in nor its keys and talks only to the daemon on the Mac; DSH
+talks to the model's provider as it does without Aeon.
 
 ## The iPhone and Mac apps
 
@@ -278,7 +308,11 @@ inside the `.app` and runs as its child process:
 - picking `claude` by hand, "Open at Login" (SMAppService), the log in
   `~/Library/Logs/aeond.log`;
 - Updates: the version, "Check for Updates", "Update Automatically", and "Update to …" over the
-  menu when a release is out (see "Updates").
+  menu when a release is out (see "Updates");
+- with DeepSeek Harness on the Mac, "Add Aeon to DeepSeek Harness" (see "DeepSeek Harness").
+
+`build-app.sh` builds the DSH plugin the app carries with `tsc` (`npm install --global
+typescript`).
 
 The app takes `PATH` from a login shell (`$SHELL -ilc`), so that the daemon and Claude's tools
 see what they see in a terminal. The daemon holds a pipe on its stdin and exits with the app, even
@@ -496,7 +530,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   list.
 - While a session is open on the phone, the Mac shows no permission dialog until the phone answers
   or closes the session (then the question goes back to the Mac).
-- Claude Code's mod API is in early access and may change between versions.
+- Claude Code's mod API is in early access and may change between versions. So may DeepSeek
+  Harness's plugin API: the plugin's `engines.dsh` names the DSH versions it takes.
+- DeepSeek Harness's plan mode isn't one of its permission presets, and the phone doesn't show it.
 - A run started from the phone outlives its stream: if the connection drops mid-turn (the app went
   to the background), Claude goes on, its questions wait for the phone up to an hour, and the
   phone, back, takes the run over (`attach_run`): the questions, Stop and the live line come back.
@@ -540,7 +576,8 @@ without a person) are not taken into the project, even if they work. Forks answe
   neither tokens nor words (see "Push relay"). It is the project's only server, and only the App
   Store app needs it.
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
-  Aeon adds nothing to them.
+  Aeon adds nothing to them. DeepSeek Harness sends its requests to its model's provider in the
+  same way.
 - The daemon asks GitHub for its latest release every six hours and downloads it from there
   (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
   `aeond update --mode off` stops it.

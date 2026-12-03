@@ -56,6 +56,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aeon_proto::decision::{Ask, Reply};
+use aeon_proto::timeline::Tool;
 use aeon_proto::{ContextParts, DecisionRoute, DesktopDecision, DesktopPresence, DesktopSettings};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
@@ -79,9 +81,9 @@ const PRESENCE_TTL: Duration = Duration::from_secs(5);
 /// The longest a poll is held.
 const MAX_WAIT: Duration = Duration::from_secs(30);
 /// The longest a permission waits for a phone before the Mac shows its own dialog.
-const PERMISSION_WAIT: Duration = Duration::from_secs(180);
+pub(crate) const PERMISSION_WAIT: Duration = Duration::from_secs(180);
 /// While nobody uses the Mac, the longest it waits for a phone, if the mod waits that long.
-const AWAY_WAIT: Duration = Duration::from_secs(60 * 60);
+pub(crate) const AWAY_WAIT: Duration = Duration::from_secs(60 * 60);
 /// How long a session's decisions still go to phones after the last one left it without saying
 /// so: an app that went to the background for a moment, or a connection that dropped, comes back
 /// to what it was asked rather than finding it gone to the Mac.
@@ -206,6 +208,8 @@ struct Presence {
     held: u32,
     /// When its current turn started, in ms since the epoch.
     busy_since: Option<u64>,
+    /// Driven by an agent's host, which says when it closes: it has no polls to lapse.
+    hosted: bool,
     /// Its mod compacts for a phone: it says so in its polls, or it measured the context (a mod
     /// that does came with compacting).
     compacts: bool,
@@ -272,7 +276,33 @@ struct Pending {
     /// Held beside the session's own dialog: it stays for a phone that comes, and only the end of
     /// the turn, or the dialog's answer, takes it back.
     beside: bool,
-    reply: oneshot::Sender<Answer>,
+    reply: Responder,
+}
+
+/// Who waits for a decision's answer, and in whose terms.
+enum Responder {
+    /// The mod of a session open in Claude Code: Claude Code's answer.
+    Mod(oneshot::Sender<Answer>),
+    /// The plugin of an agent's host: the person's reply, `Pass` to leave it to the agent's window.
+    Host(oneshot::Sender<Reply>),
+}
+
+impl Responder {
+    /// Leaves the decision to the agent's own window, which no phone can answer now.
+    fn pass(self) {
+        let _ = match self {
+            Self::Mod(reply) => reply.send(Answer::ask()).map_err(drop),
+            Self::Host(reply) => reply.send(Reply::Pass).map_err(drop),
+        };
+    }
+
+    /// The decision is over without a reply (its turn ended, it was answered at the window): a
+    /// mod that still asks hears it is the Mac's, a host already knows.
+    fn drop_out(self) {
+        if let Self::Mod(reply) = self {
+            let _ = reply.send(Answer::ask());
+        }
+    }
 }
 
 /// A held permission between two requests of its mod: the answer it waits on, how long it may
@@ -296,6 +326,10 @@ pub struct PermissionAsk {
     pub parent_call: Option<String>,
     /// When Claude asked, in ms since the epoch.
     pub asked_at_ms: u64,
+    /// The call, as the timeline tells of it.
+    pub tool: Tool,
+    /// What the decision is, and the replies its agent takes.
+    pub ask: Ask,
 }
 
 #[derive(Debug)]
@@ -338,9 +372,9 @@ pub enum DesktopEvent {
     Permission {
         session: String,
         ask: PermissionAsk,
-        /// Held beside the session's own dialog, which the person at the Mac sees: nobody is
-        /// called for it.
-        beside: bool,
+        /// A phone that doesn't have the session open is called for it with a push. One held
+        /// beside Claude's own dialog is the Mac's person's to answer, and calls nobody.
+        calls: bool,
     },
     Resolved {
         session: String,
@@ -393,7 +427,7 @@ impl Desktop {
         self.events.subscribe()
     }
 
-    fn emit(&self, event: DesktopEvent) {
+    pub(crate) fn emit(&self, event: DesktopEvent) {
         // Nobody listening is fine.
         let _ = self.events.send(Arc::new(event));
     }
@@ -435,14 +469,26 @@ impl Desktop {
         self.state.lock().unwrap().pending.get(request_id).is_some_and(|p| p.session == session)
     }
 
-    /// Answers a permission with a client's reply, put in Claude Code's terms.
-    pub fn reply(&self, session: &str, request_id: &str, reply: aeon_proto::decision::Reply) -> Result<()> {
-        let ask = match self.state.lock().unwrap().pending.get(request_id) {
-            Some(pending) if pending.session == session => pending.ask.clone(),
+    /// Answers a decision with a client's reply: in Claude Code's terms for a mod, as it is for a
+    /// host, whose plugin puts it in its agent's.
+    pub fn reply(&self, session: &str, request_id: &str, reply: Reply) -> Result<()> {
+        let (ask, hosted) = match self.state.lock().unwrap().pending.get(request_id) {
+            Some(pending) if pending.session == session => {
+                (pending.ask.clone(), matches!(pending.reply, Responder::Host(_)))
+            }
             _ => bail!("this permission request is no longer waiting"),
         };
-        let tool = crate::agents::claude::tool(&ask.tool_name, &ask.input);
-        let verdict = crate::agents::claude::verdict(reply, &tool, &ask.input).map_err(anyhow::Error::msg)?;
+        if hosted {
+            if !ask.ask.takes(&reply) {
+                bail!("this decision doesn't take that answer");
+            }
+            let pending = self.take_pending(session, request_id)?;
+            if let Responder::Host(sender) = pending.reply {
+                let _ = sender.send(reply);
+            }
+            return Ok(());
+        }
+        let verdict = crate::agents::claude::verdict(reply, &ask.tool, &ask.input).map_err(anyhow::Error::msg)?;
         self.act(
             session,
             aeon_proto::DesktopAction::Decide {
@@ -461,16 +507,41 @@ impl Desktop {
         let mut state = self.state.lock().unwrap();
         if let DesktopAction::Decide { request_id, decision, message, updated_input, updated_permissions } = action {
             // Checked before it is taken: a decision named for another session leaves it waiting.
-            if !state.pending.get(&request_id).is_some_and(|p| p.session == session) {
+            let Some(pending) = state.pending.get(&request_id).filter(|p| p.session == session) else {
                 bail!("this permission request is no longer waiting");
+            };
+            // A client of before answers in Claude Code's terms: a host's agent takes them as far
+            // as they go without Claude's input.
+            let reply = match &pending.reply {
+                Responder::Mod(_) => None,
+                Responder::Host(_) if updated_input.is_some() || updated_permissions.is_some() => {
+                    bail!("Update Aeon on this device to answer this")
+                }
+                Responder::Host(_) => Some(match decision {
+                    DesktopDecision::Allow => Reply::Allow,
+                    DesktopDecision::Deny => Reply::Deny { message: message.clone() },
+                    DesktopDecision::Ask => Reply::Pass,
+                }),
+            };
+            if let Some(reply) = &reply
+                && !pending.ask.ask.takes(reply)
+            {
+                bail!("this decision doesn't take that answer");
             }
-            let pending = state.pending.remove(&request_id).expect("checked above");
             drop(state);
-            let _ = pending.reply.send(Answer { decision, message, updated_input, updated_permissions });
-            self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
+            let pending = self.take_pending(session, &request_id)?;
+            match (pending.reply, reply) {
+                (Responder::Mod(sender), _) => {
+                    let _ = sender.send(Answer { decision, message, updated_input, updated_permissions });
+                }
+                (Responder::Host(sender), Some(reply)) => {
+                    let _ = sender.send(reply);
+                }
+                (Responder::Host(_), None) => unreachable!("a host's decision is answered with a reply"),
+            }
             return Ok(());
         }
-        let Some(presence) = state.sessions.get(session) else {
+        let Some(presence) = state.sessions.get(session).filter(|p| !p.hosted) else {
             bail!("this session is not open in Claude on the Mac");
         };
         if matches!(action, DesktopAction::Compact) && presence.busy {
@@ -725,7 +796,7 @@ impl Desktop {
             let gone: Vec<String> = state
                 .sessions
                 .iter()
-                .filter(|(_, p)| p.held == 0 && p.seen.elapsed() > PRESENCE_TTL)
+                .filter(|(_, p)| !p.hosted && p.held == 0 && p.seen.elapsed() > PRESENCE_TTL)
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in &gone {
@@ -744,21 +815,34 @@ impl Desktop {
     /// Hands the session's permissions held for a phone alone back to the Mac, which no phone can
     /// answer now; those held beside the Mac's dialog stay for a phone that comes.
     fn release_pending(&self, session: &str) {
-        self.answer_pending(session, |p| !p.beside);
+        self.answer_pending(session, |p| !p.beside, Responder::pass);
     }
 
     /// Hands back every permission of the session still held: its turn or the session ended.
     fn abandon_pending(&self, session: &str) {
-        self.answer_pending(session, |_| true);
+        self.answer_pending(session, |_| true, Responder::drop_out);
     }
 
     /// Withdraws what was held beside the Mac's dialog for this call: the dialog was answered.
     fn settle(&self, session: &str, tool_use_id: &str) {
-        self.answer_pending(session, |p| p.ask.tool_use_id.as_deref() == Some(tool_use_id));
+        self.answer_pending(session, |p| p.ask.tool_use_id.as_deref() == Some(tool_use_id), Responder::drop_out);
     }
 
-    /// Answers `ask` to the session's held permissions that `which` picks.
-    fn answer_pending(&self, session: &str, which: impl Fn(&Pending) -> bool) {
+    /// Takes a held decision out, telling the clients that it no longer waits.
+    fn take_pending(&self, session: &str, request_id: &str) -> Result<Pending> {
+        let pending = {
+            let mut state = self.state.lock().unwrap();
+            if !state.pending.get(request_id).is_some_and(|p| p.session == session) {
+                bail!("this permission request is no longer waiting");
+            }
+            state.pending.remove(request_id).expect("checked above")
+        };
+        self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id: request_id.to_string() });
+        Ok(pending)
+    }
+
+    /// Ends the session's held permissions that `which` picks, each told with `tell`.
+    fn answer_pending(&self, session: &str, which: impl Fn(&Pending) -> bool, tell: fn(Responder)) {
         let released: Vec<(String, Pending)> = {
             let mut state = self.state.lock().unwrap();
             let ids: Vec<String> = state
@@ -770,7 +854,7 @@ impl Desktop {
             ids.into_iter().filter_map(|id| state.pending.remove(&id).map(|p| (id, p))).collect()
         };
         for (request_id, pending) in released {
-            let _ = pending.reply.send(Answer::ask());
+            tell(pending.reply);
             self.emit(DesktopEvent::Resolved { session: session.to_string(), request_id });
         }
     }
@@ -817,6 +901,7 @@ impl Desktop {
                             seen: Instant::now(),
                             held: 1,
                             busy_since: poll.busy.then(now_ms),
+                            hosted: false,
                             compacts,
                             settings: None,
                             pins: poll.pins,
@@ -1009,8 +1094,11 @@ impl Desktop {
                 PERMISSION_WAIT
             };
             state.next_id += 1;
+            let tool = crate::agents::claude::tool(&body.tool_name, &body.input);
             let ask = PermissionAsk {
                 request_id: format!("desktop-{}", state.next_id),
+                ask: crate::agents::claude::ask(&tool),
+                tool,
                 tool_name: body.tool_name,
                 input: body.input,
                 tool_use_id: body.tool_use_id,
@@ -1020,7 +1108,12 @@ impl Desktop {
             };
             state.pending.insert(
                 ask.request_id.clone(),
-                Pending { session: body.session.clone(), ask: ask.clone(), beside: body.beside, reply: tx },
+                Pending {
+                    session: body.session.clone(),
+                    ask: ask.clone(),
+                    beside: body.beside,
+                    reply: Responder::Mod(tx),
+                },
             );
             (ask, wait)
         };
@@ -1031,7 +1124,7 @@ impl Desktop {
             armed: true,
         };
         tracing::info!(session = %body.session, tool = %ask.tool_name, wait_s = wait.as_secs(), beside = body.beside, "desktop permission held for a phone");
-        self.emit(DesktopEvent::Permission { session: body.session, ask, beside: body.beside });
+        self.emit(DesktopEvent::Permission { session: body.session, ask, calls: !body.beside });
         Some((rx, guard, wait))
     }
 
@@ -1062,6 +1155,104 @@ impl Desktop {
             armed: true,
         };
         Some((parked.answer, guard, parked.deadline))
+    }
+
+    // MARK: Sessions of an agent's host
+
+    /// Says what a session of an agent's host is doing, or that it closed (none). The host drives
+    /// it, so it stays open until the host says otherwise; clients following it hear the change.
+    pub fn host_state(&self, session: &str, presence: Option<DesktopPresence>, busy_since: Option<u64>) {
+        let changed = {
+            let mut state = self.state.lock().unwrap();
+            match presence {
+                None => match state.sessions.get(session) {
+                    Some(p) if p.hosted => {
+                        state.sessions.remove(session);
+                        Some(None)
+                    }
+                    _ => None,
+                },
+                Some(presence) => {
+                    let known = state.sessions.get(session).filter(|p| p.hosted);
+                    let changed = known.is_none_or(|p| p.public() != presence);
+                    let busy_since =
+                        presence.busy.then(|| busy_since.or(known.and_then(|p| p.busy_since)).unwrap_or_else(now_ms));
+                    state.sessions.insert(
+                        session.to_string(),
+                        Presence {
+                            surface: presence.surface.clone(),
+                            busy: presence.busy,
+                            seen: Instant::now(),
+                            held: 0,
+                            busy_since,
+                            hosted: true,
+                            compacts: presence.compacts,
+                            settings: presence.settings.clone(),
+                            pins: false,
+                            compacting_since: presence.compacting_since,
+                            steers: presence.steers,
+                            waiting_for: presence.waiting_for.clone(),
+                        },
+                    );
+                    changed.then_some(Some(presence))
+                }
+            }
+        };
+        let Some(presence) = changed else { return };
+        if presence.is_none() {
+            self.abandon_pending(session);
+        }
+        self.emit(DesktopEvent::State { session: session.to_string(), presence });
+    }
+
+    /// Holds a host's decision for a phone. None when it waits for the daemon alone and no phone
+    /// can have it now: the agent's window takes it. The receiver hears the reply, or `Pass` once
+    /// no phone can answer it; dropped, the decision ended otherwise.
+    pub fn hold(&self, session: &str, ask: PermissionAsk, beside: bool) -> Option<oneshot::Receiver<Reply>> {
+        let (tx, rx) = oneshot::channel();
+        let calls = {
+            let mut state = self.state.lock().unwrap();
+            if !beside && !state.reachable(session) {
+                return None;
+            }
+            // Beside the agent's window, its person may answer: phones are called only by the
+            // route, or while nobody is at the Mac.
+            let calls = !beside || state.away || (state.route == DecisionRoute::Phone && state.pushes);
+            let pending =
+                Pending { session: session.to_string(), ask: ask.clone(), beside, reply: Responder::Host(tx) };
+            state.pending.insert(ask.request_id.clone(), pending);
+            calls
+        };
+        tracing::info!(session, tool = %ask.tool_name, beside, "host's decision held for a phone");
+        self.emit(DesktopEvent::Permission { session: session.to_string(), ask, calls });
+        Some(rx)
+    }
+
+    /// Keeps how full a session of a host's is, and tells the clients following it when it changed.
+    pub fn host_context(&self, session: &str, context: ContextUsage) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.contexts.get(session) == Some(&context) {
+                return;
+            }
+            state.contexts.insert(session.to_string(), context.clone());
+        }
+        self.emit(DesktopEvent::Context { session: session.to_string(), context });
+    }
+
+    /// Leaves a host's decision to the agent's window: no phone answered it in time.
+    pub fn pass(&self, session: &str, request_id: &str) {
+        if let Ok(pending) = self.take_pending(session, request_id) {
+            pending.reply.pass();
+        }
+    }
+
+    /// A host's decision ended without a phone's reply: answered at the agent's window, withdrawn,
+    /// or its turn ended.
+    pub fn settled(&self, session: &str, request_id: &str) {
+        if let Ok(pending) = self.take_pending(session, request_id) {
+            pending.reply.drop_out();
+        }
     }
 }
 
@@ -1707,8 +1898,8 @@ mod tests {
         // No phone has the session open: held all the same, for one that comes, calling nobody.
         let waiting = ask("q1");
         let request_id = loop {
-            if let DesktopEvent::Permission { ask, beside, .. } = &*events.recv().await.unwrap() {
-                assert!(beside);
+            if let DesktopEvent::Permission { ask, calls, .. } = &*events.recv().await.unwrap() {
+                assert!(!calls, "the Mac's person has it");
                 break ask.request_id.clone();
             }
         };

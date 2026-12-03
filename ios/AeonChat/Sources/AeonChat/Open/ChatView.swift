@@ -42,9 +42,7 @@ public struct ChatView<Composer: View>: View {
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            composer
-        }
+        // Over the history, above the composer: with the keyboard up it stays clear of the field.
         .overlay {
             if messages.isEmpty, let empty {
                 switch empty {
@@ -64,6 +62,9 @@ public struct ChatView<Composer: View>: View {
                     content()
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composer
         }
     }
 

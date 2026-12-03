@@ -233,10 +233,12 @@ final class SessionModel {
     /// How many earlier lines the top row brings at a time.
     private static let pageLines: UInt64 = 500
 
-    init(hostId: String, sessionId: String, host: RemoteHost) {
+    /// `agent` the session's, where the session list hasn't told it yet: one just started.
+    init(hostId: String, sessionId: String, host: RemoteHost, agent: String? = nil) {
         self.hostId = hostId
         self.sessionId = sessionId
         self.host = host
+        self.agent = agent
         let (lines, keeping) = AsyncStream<[TranscriptLine]>.makeStream()
         self.keeping = keeping
         let store = store

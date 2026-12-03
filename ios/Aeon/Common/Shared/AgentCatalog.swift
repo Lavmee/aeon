@@ -29,6 +29,18 @@ final class AgentCatalog {
         return agents.first { $0.id == id }
     }
 
+    /// The Mac's agents, its first first; none until the Mac has told.
+    func agents(hostId: String?) -> [AgentInfo] {
+        hostId.flatMap { lists[$0] } ?? []
+    }
+
+    /// The name of a session's agent where it isn't the Mac's first, whose sessions name none and
+    /// carry no mark of it.
+    func tag(_ id: String?, hostId: String?) -> String? {
+        guard let id, id != agent(nil, hostId: hostId)?.id else { return nil }
+        return name(id, hostId: hostId)
+    }
+
     /// What the texts call the Mac's agent of this id: its own name once the Mac has listed its
     /// agents; until then the id, or for none the name of the first.
     func name(_ id: String?, hostId: String?) -> String {

@@ -1,13 +1,13 @@
 //! How the agent's last turn in a session ended, for the push that says it is done: with a
 //! next-step box (the desktop app's `wrap_up`), with the agent's last words, or with the error that
-//! stopped it. Read from the timeline's records of the end of the transcript, back to the message
-//! that started the turn.
+//! stopped it. Read from the timeline's records of the session's end, back to the message that
+//! started the turn: of the end of a transcript, or the records a host gives.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use aeon_proto::timeline::{Item, Notice, ToolKind};
+use aeon_proto::timeline::{Item, Notice, Record, ToolKind};
 
 use crate::agents::claude;
 
@@ -48,11 +48,17 @@ fn tail(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 fn ending(bytes: &[u8]) -> Option<Ending> {
+    of_records(bytes.split(|b| *b == b'\n').filter(|line| !line.is_empty()).map(|line| claude::record(0, line)))
+}
+
+/// How the last turn of these records, the session's last ones in order, ended; `None` when the
+/// agent said nothing in it.
+pub fn of_records(records: impl DoubleEndedIterator<Item = Record>) -> Option<Ending> {
     let mut said: Option<String> = None;
     let mut spoke = false;
-    for line in bytes.split(|b| *b == b'\n').rev().filter(|line| !line.is_empty()) {
+    for record in records.rev() {
         // The last of a record's items counts first.
-        for item in claude::record(0, line).items.into_iter().rev() {
+        for item in record.items.into_iter().rev() {
             match item {
                 Item::TurnError { kind, text } if !spoke => return Some(Ending::Failed { kind, text }),
                 Item::Notice { notice: Notice::Interrupted } if !spoke => return Some(Ending::Interrupted),

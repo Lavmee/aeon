@@ -64,8 +64,9 @@ enum Command {
     Decide {
         session_id: String,
         request_id: String,
-        /// `allow`, `all-edits`, `deny[:why]`, `approve[:mode]`, `revise[:what]` or `pass`, as the
-        /// decision's offers say; `pass` leaves it to the window on the Mac.
+        /// `allow`, `all-edits`, `deny[:why]`, `answers:<json>`, `approve[:mode]`, `revise[:what]` or
+        /// `pass`, as the decision's offers say; `answers` takes a JSON list of `{question, picked,
+        /// text}`, and `pass` leaves it to the window on the Mac.
         answer: String,
     },
     /// Print a session's transcript and follow it.
@@ -195,6 +196,19 @@ enum Command {
         /// Print the run's events, as the apps take them, rather than Claude's own messages.
         #[arg(long)]
         events: bool,
+    },
+    /// Start a session of an agent with a host of its own (`aeon agents`) in a folder, as the
+    /// phone's new session does, and print its id: `tail` follows it, `say` writes to it.
+    Start {
+        agent: String,
+        cwd: String,
+        text: String,
+        #[arg(long)]
+        mode: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
     },
     /// Take over the daemon's run in a session, as a phone does when its app is back in front:
     /// what Claude still asks, then the run as `run` prints it. The stream the run had ends.
@@ -422,7 +436,9 @@ async fn main() -> Result<()> {
                         for mode in agent.modes {
                             let rank = mode.rank.map_or("-".to_string(), |r| r.to_string());
                             let offered = if mode.offered { "" } else { "  (not offered)" };
-                            println!("  {rank} {}  {} [{:?}]{offered}", mode.id, mode.title, mode.kind);
+                            let first =
+                                if agent.default_mode.as_ref() == Some(&mode.id) { "  (new sessions)" } else { "" };
+                            println!("  {rank} {}  {} [{:?}]{offered}{first}", mode.id, mode.title, mode.kind);
                         }
                     }
                 }
@@ -568,10 +584,16 @@ async fn main() -> Result<()> {
                 ("allow", "") => Reply::Allow,
                 ("all-edits", "") => Reply::AllowAlways { scope: "edits".into() },
                 ("deny", note) => Reply::Deny { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
+                ("answers", json) => Reply::Answers {
+                    answers: serde_json::from_str(json)
+                        .context("answers are a JSON list of {\"question\", \"picked\": [...], \"text\"}")?,
+                },
                 ("approve", mode) => Reply::Approve { mode: Some(mode).filter(|m| !m.is_empty()).map(str::to_string) },
                 ("revise", note) => Reply::Revise { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
                 ("pass", "") => Reply::Pass,
-                _ => bail!("answer allow, all-edits, deny[:why], approve[:mode], revise[:what] or pass, not {answer}"),
+                _ => bail!(
+                    "answer allow, all-edits, deny[:why], answers:<json>, approve[:mode], revise[:what] or pass, not {answer}"
+                ),
             };
             let conn = connect(&endpoint, &home).await?;
             let (mut send, mut recv) = request(&conn, &Request::Reply { session_id, request_id, reply }).await?;
@@ -622,6 +644,17 @@ async fn main() -> Result<()> {
             };
             let (send, recv) = request(&conn, &req).await?;
             print_run(send, recv, auto.as_deref()).await?;
+        }
+        Command::Start { agent, cwd, text, mode, model, effort } => {
+            let conn = connect(&endpoint, &home).await?;
+            let start = Request::Start { agent, cwd, text, id: None, mode, model, effort };
+            let (mut send, mut recv) = request(&conn, &start).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Started { session_id }) => println!("{session_id}"),
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
         }
         Command::Attach { session_id, auto, events } => {
             let conn = connect(&endpoint, &home).await?;
