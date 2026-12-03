@@ -269,31 +269,53 @@ private struct ContextSection: View {
                     .padding(.leading, 23)
             }
         } else if let used = fill.usedText {
-            HStack(spacing: 8) {
-                Text(used)
-                    .font(.footnote)
-                    .foregroundStyle(.inkSecondary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let compacts = fill.compactsText {
-                    Text(compacts)
-                        .font(.footnote)
-                        .foregroundStyle(.inkSecondary)
-                        .monospacedDigit()
+            let compacts = fill.compactsText
+            // One line while both fit; else where Claude compacts goes under how full it is, whole:
+            // cut short, it says nothing.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    footnote(used)
+                        .contentTransition(.numericText())
                         .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let compacts {
+                        footnote(compacts)
+                            .lineLimit(1)
+                    }
+                    chevron(canOpen: canOpen, isOpen: isOpen)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.inkFaint)
-                    .rotationEffect(.degrees(isOpen ? 180 : 0))
-                    .opacity(canOpen ? 1 : 0)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        footnote(used)
+                            .contentTransition(.numericText())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        chevron(canOpen: canOpen, isOpen: isOpen)
+                    }
+                    if let compacts {
+                        footnote(compacts)
+                    }
+                }
             }
         } else {
             Text("Shows up once \(model.agentName) answers")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
         }
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.inkSecondary)
+            .monospacedDigit()
+    }
+
+    private func chevron(canOpen: Bool, isOpen: Bool) -> some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.inkFaint)
+            .rotationEffect(.degrees(isOpen ? 180 : 0))
+            .opacity(canOpen ? 1 : 0)
     }
 
     /// Where the button would be, for a session whose mod is older than compacting from a phone:
