@@ -33,6 +33,7 @@ pub fn info() -> AgentInfo {
             mode("dontAsk", ModeKind::DontAsk, "Don't Ask", None, false),
         ],
         raises_open: false,
+        workspaces: false,
         // Claude Code's own, `permissions.defaultMode` in its settings, isn't read here.
         default_mode: None,
     }

@@ -37,6 +37,7 @@
         }
       ],
       "raises_open": true,
+      "workspaces": true,
       "default_mode": "workspace-write"
     },
     "version": "0.2.2-rc.5",

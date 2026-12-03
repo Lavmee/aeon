@@ -69,7 +69,8 @@ export function agentInfo(presets: PermissionPresets): AgentInfo {
       offered: true,
     }),
   )
-  return { id: AGENT, name: NAME, short: SHORT, modes, raises_open: true, default_mode: catalog.defaultPreset }
+  // DSH's sessions run in its registered workspaces, which its window calls so.
+  return { id: AGENT, name: NAME, short: SHORT, modes, raises_open: true, workspaces: true, default_mode: catalog.defaultPreset }
 }
 
 /** A model as the apps' menus take it: its provider and its id. */

@@ -349,18 +349,18 @@ struct ProtocolTests {
         #expect(try JSONSerialization.jsonObject(with: request) as? [String: String] == ["type": "list_agents"])
         // As `an_agent_leaves_out_what_it_doesnt_say` in proto writes it, and a mode of a kind this
         // app doesn't know.
-        let frame = #"{"type":"agents","agents":[{"id":"claude","name":"Claude","product":"Claude Code","short":"CC","modes":[{"id":"default","kind":"ask","title":"Ask","rank":1,"offered":true},{"id":"plan","kind":"plan","title":"Plan","rank":0,"offered":true},{"id":"dontAsk","kind":"dont_ask","title":"Don't Ask"},{"id":"yolo","kind":"full_trust","title":"YOLO","rank":9}]},{"id":"dsh","name":"DeepSeek Harness","modes":[{"id":"read-only","kind":"other","title":"Read Only","rank":0,"offered":true},{"id":"workspace-write","kind":"other","title":"Workspace Write","rank":1,"offered":true}],"raises_open":true,"default_mode":"workspace-write"}]}"#
+        let frame = #"{"type":"agents","agents":[{"id":"claude","name":"Claude","product":"Claude Code","short":"CC","modes":[{"id":"default","kind":"ask","title":"Ask","rank":1,"offered":true},{"id":"plan","kind":"plan","title":"Plan","rank":0,"offered":true},{"id":"dontAsk","kind":"dont_ask","title":"Don't Ask"},{"id":"yolo","kind":"full_trust","title":"YOLO","rank":9}]},{"id":"dsh","name":"DeepSeek Harness","modes":[{"id":"read-only","kind":"other","title":"Read Only","rank":0,"offered":true},{"id":"workspace-write","kind":"other","title":"Workspace Write","rank":1,"offered":true}],"raises_open":true,"workspaces":true,"default_mode":"workspace-write"}]}"#
         guard case .agents(let agents) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
             Issue.record("agents"); return
         }
         let claude = try #require(agents.first)
-        #expect(claude.id == "claude" && claude.name == "Claude" && !claude.raisesOpen && claude.defaultMode == nil)
+        #expect(claude.id == "claude" && claude.name == "Claude" && !claude.raisesOpen && !claude.workspaces && claude.defaultMode == nil)
         // Tags name the product, and the drawer's chip its letters; an agent that names neither
         // goes by its own name and its initials.
         #expect(claude.productName == "Claude Code" && claude.shortName == "CC")
         #expect(agents.last?.productName == "DeepSeek Harness" && agents.last?.shortName == "DH")
         // The mode an agent's settings start sessions in, as the plugin for DSH says it.
-        #expect(agents.last?.defaultMode == "workspace-write" && agents.last?.raisesOpen == true)
+        #expect(agents.last?.defaultMode == "workspace-write" && agents.last?.raisesOpen == true && agents.last?.workspaces == true)
         #expect(claude.offeredModes.map(\.id) == ["default", "plan"])
         #expect(claude.mode("yolo")?.kind == .other && claude.mode("yolo")?.title == "YOLO")
         #expect(claude.mode(of: .ask)?.id == "default")

@@ -137,6 +137,7 @@ export interface AgentInfo {
   short?: string
   modes: AgentMode[]
   raises_open?: boolean
+  workspaces?: boolean
   default_mode?: string
 }
 

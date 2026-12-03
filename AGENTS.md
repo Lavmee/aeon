@@ -386,6 +386,8 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   Claude Code's modes (`AgentInfo.name(of:)` in `PermissionModePicker.swift`). DSH changes a preset by running the `/permission` command, so the change shows in
   the session's history, as in DSH. A preset can be raised from the phone (`raises_open`). DSH's
   plan mode isn't a preset, and the phone doesn't show it.
+- DSH's sessions run in its workspaces, which it keeps a registry of: the plugin says so with
+  `workspaces` in `AgentInfo`, and the apps call a DSH session's folder its workspace.
 - Models are DSH's catalog: `provider/model` values, and an entry for the default that names the
   model it stands for (`resolved_model`), as Claude's `default` does. DSH's efforts go from `off`
   and `minimal` up to Claude Code's `max`; `Effort` in `RunChoice.swift` ranks the first two under
