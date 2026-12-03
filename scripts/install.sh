@@ -120,10 +120,12 @@ on_mac() {
   [ -x "$app/Contents/MacOS/AeonMenu" ] || die "$app isn't Aeon's menu bar app"
 
   # The app runs the daemon as its child and takes it along when it quits. Asked to quit, it
-  # doesn't: it is stopped with TERM.
-  menu=$(pgrep -x AeonMenu | head -1 || true)
+  # doesn't: it is stopped with TERM. When the daemon updates itself, this script is its child, and
+  # the Mac's pgrep leaves out its own ancestors unless given -a: without it, neither the app nor
+  # the daemon would be found, and the old app would go on running.
+  menu=$(pgrep -a -x AeonMenu | head -1 || true)
   if [ -n "$menu" ]; then
-    wait_idle "$(pgrep -P "$menu" -x aeond | head -1 || true)"
+    wait_idle "$(pgrep -a -P "$menu" -x aeond | head -1 || true)"
     say "closing Aeon"
     kill -TERM "$menu" 2>/dev/null || true
     i=0
