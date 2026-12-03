@@ -14,6 +14,9 @@ public enum Request: Encodable, Sendable {
     case run(RunRequest)
     /// Takes over the run the Mac has in the session, as the stream it began on.
     case attachRun(sessionId: String)
+    /// Starts a session of an agent with a host of its own in `cwd` with a first message; Claude's
+    /// start with `run`.
+    case start(agent: String, cwd: String, text: String, id: String?, mode: String?, model: String?, effort: String?)
     case desktop(sessionId: String, action: DesktopAction)
     /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it.
     case pin(sessionId: String, pinned: Bool)
@@ -56,7 +59,7 @@ public enum Request: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
         case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
-        case agent
+        case agent, mode
         case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -114,6 +117,15 @@ public enum Request: Encodable, Sendable {
             try container.encode("attach_run", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(true, forKey: .events)
+        case .start(let agent, let cwd, let text, let id, let mode, let model, let effort):
+            try container.encode("start", forKey: .type)
+            try container.encode(agent, forKey: .agent)
+            try container.encode(cwd, forKey: .cwd)
+            try container.encode(text, forKey: .text)
+            try container.encodeIfPresent(id, forKey: .id)
+            try container.encodeIfPresent(mode, forKey: .mode)
+            try container.encodeIfPresent(model, forKey: .model)
+            try container.encodeIfPresent(effort, forKey: .effort)
         case .desktop(let sessionId, let action):
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)

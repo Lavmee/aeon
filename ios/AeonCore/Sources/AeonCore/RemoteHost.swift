@@ -231,6 +231,25 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Starts a session of an agent with a host of its own (one `agents()` gives besides the first)
+    /// in `cwd` with a first message, `id` the app's own for it: the session's id, to follow with
+    /// `subscribe` and drive with `desktop`. Throws `RemoteError.outdated` for a Mac from before
+    /// such agents.
+    public func start(agent: String, cwd: String, text: String, id: String? = nil, mode: String? = nil,
+                      model: String? = nil, effort: String? = nil) async throws -> String {
+        let request = Request.start(agent: agent, cwd: cwd, text: text, id: id, mode: mode, model: model,
+                                    effort: effort)
+        let stream = try await open(request)
+        defer { stream.cancel() }
+        switch try await stream.next() {
+        case .started(let sessionId): return sessionId
+        case .error(let message): throw RemoteError(message)
+        // An older Mac closes the stream on a request it doesn't know.
+        case nil: throw RemoteError.outdated
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
     /// The agents the Mac serves sessions of, with their permission modes: the first is the one a
     /// session without `agent` is of. Throws `RemoteError.outdated` for a Mac from before agents.
     public func agents() async throws -> [AgentInfo] {

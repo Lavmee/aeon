@@ -30,6 +30,12 @@
 "Claude sessions reached: %lld" = "Erişilen Claude oturumları: %lld";
 "Choose File…" = "Dosya Seç…";
 "Find Automatically" = "Otomatik Bul";
+"Add Aeon to DeepSeek Harness" = "Aeon’u DeepSeek Harness’e ekle";
+"Update Aeon in DeepSeek Harness" = "DeepSeek Harness’teki Aeon’u güncelle";
+"Adding Aeon to DeepSeek Harness…" = "Aeon, DeepSeek Harness’e ekleniyor…";
+"Open DeepSeek Harness once to add Aeon to it" = "Aeon’u eklemek için DeepSeek Harness’i bir kez açın";
+"Quit DeepSeek Harness first: it takes plugins only while closed" = "Önce DeepSeek Harness’ten çıkın: eklentileri yalnızca kapalıyken alır";
+"DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness eklentiyi almadı: %@";
 "Open at Login" = "Girişte Aç";
 "Open Log" = "Günlüğü Aç";
 "Start Daemon" = "Hizmeti Başlat";

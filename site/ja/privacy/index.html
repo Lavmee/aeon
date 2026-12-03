@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Aeon プライバシーポリシー</title>
-  <meta name="description" content="ご自身の Claude Code セッションのための iPhone アプリ Aeon が、あなたのデータをどう扱うかについて。">
+  <meta name="description" content="ご自身の Claude Code と DeepSeek Harness のセッションのための iPhone アプリ Aeon が、あなたのデータをどう扱うかについて。">
   <link rel="canonical" href="https://aeon.annexflow.tech/ja/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,9 +16,9 @@
   </header>
 
   <h1>プライバシーポリシー</h1>
-  <p class="secondary">2026年12月2日発効。本ページは翻訳です。<a href="/privacy/" hreflang="en">英語版</a>と内容が異なる場合は、英語版が優先されます。</p>
+  <p class="secondary">2026年12月3日発効。本ページは翻訳です。<a href="/privacy/" hreflang="en">英語版</a>と内容が異なる場合は、英語版が優先されます。</p>
 
-  <p>Aeon は、ご自身の Mac または Linux サーバー上の Claude Code セッションを見守り、操作するための
+  <p>Aeon は、ご自身の Mac または Linux サーバー上の Claude Code と DeepSeek Harness のセッションを見守り、操作するための
   iPhone アプリです。そのコンピュータ上の Aeon（メニューバーアプリと <code>aeond</code> サービス）と連携して動作します。本ポリシーにおける「私たち」とは、App Store でアプリを公開し、プッシュ中継サーバーを運営している Aeon の開発者を指します。</p>
 
   <h2>概要</h2>
@@ -30,10 +30,10 @@
   </ul>
 
   <h2>あなたの電話とコンピュータ</h2>
-  <p>Aeon は、コンピュータに表示される QR コードを読み取ることでそのコンピュータとペアリングします。アプリに表示される内容はすべてそのコンピュータから届くものです。Claude Code のセッション、プロジェクトの名前とフォルダ、Claude の利用上限などがこれにあたります。あなたが送るもの（メッセージ、Claude の質問への回答、写真、ファイル）は、そのコンピュータにだけ届きます。</p>
+  <p>Aeon は、コンピュータに表示される QR コードを読み取ることでそのコンピュータとペアリングします。アプリに表示される内容はすべてそのコンピュータから届くものです。Claude Code と DeepSeek Harness のセッション、プロジェクトの名前とフォルダ、Claude の利用上限などがこれにあたります。あなたが送るもの（メッセージ、質問への回答、写真、ファイル）は、そのコンピュータにだけ届きます。</p>
   <p>電話上で Aeon が保持するのは、ペアリングしたコンピュータ、それらのコンピュータに対して電話を識別する鍵、開いたセッションのキャッシュ、設定、そして通知用の鍵です。鍵は iOS のキーチェーンに保存されます。これらはすべて電話の中にとどまり、アプリを削除すると消去されます。</p>
   <p>コンピュータ上で Aeon が保持するのは、ペアリングされた電話（その名前と公開鍵）、Aeon 自身の鍵、
-  Claude Code のセッションの索引、そして電話から送った写真とファイルです。これらはすべてあなたのコンピュータの中にとどまります。</p>
+  Claude Code と DeepSeek Harness のセッションの索引、そして電話から送った写真とファイルです。これらはすべてあなたのコンピュータの中にとどまります。</p>
   <p>Claude Sync（Settings › Claude Sync）は、Claude Code のメモリ、スキル、プラグイン、設定をあなたのコンピュータ間でコピーします。これは私たちを経由せず、あなたの電話を経由して行われます。</p>
 
   <h2>通信</h2>
@@ -41,12 +41,17 @@
   <p>ポートを開放しなくても電話がコンピュータを見つけられるよう、各デバイスは自身の公開鍵と、利用する中継サーバーのアドレスを n0 の DNS サービスに公開します。インターネット上のあらゆるサーバーと同様に、n0 のサーバーには接続してきたデバイスの IP アドレスが見えます。</p>
 
   <h2>カメラと写真</h2>
-  <p>Aeon がカメラを使うのは、ペアリング用の QR コードを読み取るときと、Claude に送る写真を撮るときです。あなたが選んだ写真とファイルは、あなたのコンピュータにだけ届きます。Aeon に見えるのはあなたが選んだ写真だけで、ライブラリのほかの写真は見えません。</p>
+  <p>Aeon がカメラを使うのは、ペアリング用の QR コードを読み取るときと、セッションで送る写真を撮るときです。あなたが選んだ写真とファイルは、あなたのコンピュータにだけ届きます。Aeon に見えるのはあなたが選んだ写真だけで、ライブラリのほかの写真は見えません。</p>
 
   <h2>Claude と Anthropic</h2>
   <p>Aeon は Anthropic と通信せず、あなたの Claude のサインイン情報を目にすることもありません。Aeon は、あなたがコンピュータにインストールしてサインインした Claude Code を使います。あなたのメッセージはその
   Claude Code を通じて、コンピュータの前で入力した場合と同じように Claude に届き、Anthropic の<a href="https://www.anthropic.com/legal/privacy">プライバシーポリシー</a>が適用されます。Aeon は
   Anthropic とは提携していません。</p>
+
+  <h2>DeepSeek Harness と DeepSeek</h2>
+  <p>DeepSeek Harness については、Aeon があなたのコンピュータ上の DeepSeek Harness アプリにプラグインを追加し、そのプラグインがこのアプリのセッションを同じコンピュータ上の
+  Aeon に渡します。Aeon は DeepSeek と通信せず、あなたの DeepSeek のサインイン情報や API キーを目にすることもありません。あなたのメッセージは、コンピュータの前で入力した場合と同じように
+  DeepSeek Harness を通じてモデルに届き、そのモデルの提供元（DeepSeek 自身のモデルであれば DeepSeek）のプライバシーポリシーが適用されます。Aeon は DeepSeek とは提携していません。</p>
 
   <h2>アップデート</h2>
   <p>コンピュータ上の Aeon は、自身を自動的に最新の状態に保ちます。6 時間ごとに、Aeon のリリースが公開されている GitHub に新しいリリースがあるかを問い合わせ、あればそこからダウンロードしてインストールします。これらのリクエストには、あなたやあなたのセッションに関する情報は含まれません。インターネット上のあらゆるサーバーと同様に、GitHub にはあなたのコンピュータの IP アドレスが見えます。これを止めるには、コンピュータで <code>aeond update --mode off</code> を実行してください。以後は、<code>aeond update</code> を実行したときにだけ確認します。</p>
@@ -70,6 +75,7 @@
     <li>n0:デバイス間の接続に使う中継サーバーと DNS サーバー。</li>
     <li>GitHub:あなたのコンピュータがアップデートを確認し、ダウンロードする Aeon のリリース。</li>
     <li>Anthropic:Aeon を通じてではなく、あなたのコンピュータ上の Claude Code を通じて。</li>
+    <li>DeepSeek Harness が使うモデルの提供元（DeepSeek 自身のモデルであれば DeepSeek）:Aeon を通じてではなく、あなたのコンピュータ上の DeepSeek Harness を通じて。</li>
   </ul>
   <p>Aeon には、第三者のアナリティクス、広告、トラッキングのコードは含まれていません。</p>
 

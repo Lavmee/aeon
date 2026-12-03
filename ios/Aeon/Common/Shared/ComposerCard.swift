@@ -206,6 +206,9 @@ struct RunSettingsButtons: View {
     @Binding var card: CGRect?
     /// Under the modes: when they apply.
     var note = String(localized: "For the next run")
+    /// A model without effort thinks or not by a switch, which an agent with a host of its own
+    /// doesn't have.
+    var switchesThinking = true
     @State private var chip = WindowFrame()
     @Environment(\.composerFrame) private var composer
 
@@ -231,7 +234,7 @@ struct RunSettingsButtons: View {
         } label: {
             ModelChipLabel(title: ModelChoice.shortTitle(choice.model, in: models),
                            rank: choice.level(in: models).flatMap(Effort.rank),
-                           thinks: choice.thinking, isOpen: card != nil)
+                           thinks: switchesThinking && choice.thinking, isOpen: card != nil)
         }
         .buttonStyle(.plain)
         .background(WindowFrameProbe(frame: chip))
@@ -244,7 +247,7 @@ struct RunSettingsButtons: View {
         var parts: [String] = []
         if let level = choice.level(in: models) {
             parts.append(String(localized: "effort: \(Effort.title(level).lowercased())"))
-        } else {
+        } else if switchesThinking {
             parts.append(choice.thinking ? String(localized: "thinking on") : String(localized: "thinking off"))
         }
         if choice.isFast(in: models) { parts.append(String(localized: "fast mode")) }

@@ -1,0 +1,345 @@
+[
+  {
+    "line": 0,
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 1,
+    "time": "2025-12-02T18:30:00.100Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "call_bg",
+        "tool": {
+          "name": "bash",
+          "subject": {
+            "text": "npm test"
+          },
+          "kind": "command",
+          "command": "npm test",
+          "background": true
+        }
+      },
+      {
+        "type": "call",
+        "id": "call_todo",
+        "tool": {
+          "name": "todo_write",
+          "kind": "todo",
+          "items": [
+            {
+              "text": "Run tests",
+              "status": "in_progress"
+            },
+            {
+              "text": "Fix",
+              "status": "pending"
+            },
+            {
+              "text": "Read",
+              "status": "done"
+            }
+          ]
+        }
+      },
+      {
+        "type": "call",
+        "id": "call_ask",
+        "tool": {
+          "name": "ask_user_question",
+          "kind": "question",
+          "questions": [
+            {
+              "question": "Which runner?",
+              "header": "Runner",
+              "options": [
+                {
+                  "label": "node",
+                  "description": "Built in"
+                },
+                {
+                  "label": "vitest"
+                }
+              ]
+            },
+            {
+              "question": "Anything else?",
+              "options": [
+                {
+                  "label": "Lint"
+                },
+                {
+                  "label": "Types"
+                }
+              ],
+              "multi_select": true
+            }
+          ]
+        }
+      },
+      {
+        "type": "call",
+        "id": "call_web",
+        "tool": {
+          "name": "web_search",
+          "subject": {
+            "text": "node test runner, vitest"
+          },
+          "kind": "web_search"
+        }
+      },
+      {
+        "type": "call",
+        "id": "call_sub",
+        "tool": {
+          "name": "subagent",
+          "kind": "agent",
+          "agent": "reviewer",
+          "description": "Review the diff",
+          "background": true
+        }
+      }
+    ]
+  },
+  {
+    "line": 2,
+    "time": "2025-12-02T18:30:00.200Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "call_bg",
+        "output": "started background job j-41",
+        "background": true
+      }
+    ]
+  },
+  {
+    "line": 3,
+    "time": "2025-12-02T18:30:00.300Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "call_ask",
+        "output": "{\"answers\":[{\"id\":\"q1\",\"selected\":[\"node\"]},{\"id\":\"q2\",\"selected\":[\"Lint\"],\"custom\":\"and docs\"}]}",
+        "answers": [
+          {
+            "question": "Which runner?",
+            "answer": "node"
+          },
+          {
+            "question": "Anything else?",
+            "answer": "Lint, and docs"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "line": 4,
+    "time": "2025-12-02T18:30:09.000Z",
+    "items": [
+      {
+        "type": "task_ended",
+        "call": "call_bg",
+        "status": "failed"
+      }
+    ]
+  },
+  {
+    "line": 5,
+    "time": "2025-12-02T18:30:09.100Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "task",
+          "name": "file watcher",
+          "status": "stopped"
+        }
+      }
+    ]
+  },
+  {
+    "line": 6,
+    "time": "2025-12-02T18:30:09.200Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "report",
+          "from": "reviewer"
+        }
+      }
+    ],
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 7,
+    "time": "2025-12-02T18:30:09.300Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "call_plan",
+        "tool": {
+          "name": "exit_plan_mode",
+          "kind": "plan",
+          "plan": "# Plan\n1. Fix"
+        }
+      }
+    ]
+  },
+  {
+    "line": 8,
+    "time": "2025-12-02T18:30:09.400Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "call_plan",
+        "output": "The user chose to keep planning; their feedback: smaller steps",
+        "error": true
+      }
+    ]
+  },
+  {
+    "line": 9,
+    "time": "2025-12-02T18:30:09.500Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "interrupted"
+        }
+      }
+    ]
+  },
+  {
+    "line": 10,
+    "time": "2025-12-02T18:31:40.000Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "/compact"
+      }
+    ]
+  },
+  {
+    "line": 11
+  },
+  {
+    "line": 12,
+    "time": "2025-12-02T18:32:20.000Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "compacted"
+        }
+      }
+    ],
+    "meta": {
+      "compacted": {},
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 13
+  },
+  {
+    "line": 14,
+    "time": "2025-12-02T18:32:20.020Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "command_output",
+          "text": "Compacted 12 history items (~5000 tokens)."
+        }
+      }
+    ]
+  },
+  {
+    "line": 15,
+    "time": "2025-12-02T18:32:30.000Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "/permission read-only"
+      }
+    ]
+  },
+  {
+    "line": 16
+  },
+  {
+    "line": 17
+  },
+  {
+    "line": 18,
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 19,
+    "time": "2025-12-02T18:33:20.010Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "Go on"
+      }
+    ],
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 20,
+    "time": "2025-12-02T18:33:21.000Z",
+    "items": [
+      {
+        "type": "turn_error",
+        "kind": "rate_limit",
+        "text": "Rate limit reached, try again in a minute"
+      }
+    ]
+  },
+  {
+    "line": 21
+  },
+  {
+    "line": 22,
+    "time": "2025-12-02T18:34:21.000Z",
+    "items": [
+      {
+        "type": "turn_error",
+        "kind": "server_error",
+        "text": "Service unavailable"
+      }
+    ]
+  },
+  {
+    "line": 23,
+    "time": "2025-12-02T18:34:22.000Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "interrupted"
+        }
+      }
+    ]
+  },
+  {
+    "line": 24,
+    "meta": {
+      "cwd": "/work/demo/sub"
+    }
+  },
+  {
+    "line": 25
+  }
+]

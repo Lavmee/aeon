@@ -37,6 +37,10 @@
 //! their permission requests, and `Request::Desktop` sends messages, stops turns and
 //! compacts. `Pin` pins a session in the desktop app's sidebar, or
 //! unpins it, through the mod of any session open in that app.
+//!
+//! An agent that keeps its sessions in a host process of its own (DeepSeek Harness) serves them to
+//! the daemon through a plugin there, over a socket of the daemon's (see [`host`]): to a client
+//! they are sessions open on the Mac like those above, of another agent.
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
@@ -47,6 +51,7 @@ use tokio_util::codec::{FramedRead, LinesCodec};
 
 pub mod agent;
 pub mod decision;
+pub mod host;
 pub mod push;
 pub mod run;
 pub mod timeline;
@@ -165,6 +170,27 @@ pub enum Request {
         /// As `Run::events`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         events: Option<bool>,
+    },
+    /// Starts a session of an agent with a host of its own (one `ListAgents` gives besides
+    /// Claude) in `cwd`, with a first message: answered with `Started` once the agent has it,
+    /// then followed with `Subscribe` and driven with `Desktop`, as a session open on the Mac.
+    /// Claude's sessions start with `Run`. An older daemon closes the stream.
+    Start {
+        agent: String,
+        cwd: String,
+        text: String,
+        /// The client's id for the message, as `DesktopAction::Message` has it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// One of the agent's modes (`AgentInfo::modes`); the agent's own default when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        /// One of `ListModels`' values for the agent, and its effort; the agent's defaults when
+        /// absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
     },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
     /// (the desktop app, a terminal) through the `aeon` mod running inside
@@ -722,6 +748,10 @@ pub enum Response {
         more: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before_ms: Option<u64>,
+    },
+    /// The session `Request::Start` started.
+    Started {
+        session_id: String,
     },
     /// `Request::Desktop` was carried out.
     Done,

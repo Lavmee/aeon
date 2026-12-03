@@ -1,9 +1,10 @@
 import AeonCore
 import SwiftUI
 
-/// A session in the list: a mark when it needs you, runs or stopped with an error, its title and
-/// when it last changed, and under them one line more: what it waits for or does, or what was last
-/// asked of it. In the drawer, the mark and the title alone, on one line.
+/// A session in the list: a mark when it needs you, runs or stopped with an error, its title, its
+/// agent's name where it isn't the Mac's first, and when it last changed, and under them one line
+/// more: what it waits for or does, or what was last asked of it. In the drawer, the mark, the
+/// title and the agent's name alone, on one line.
 struct SessionRow: View {
     @Environment(AppModel.self) private var app
     let session: SessionInfo
@@ -35,6 +36,9 @@ struct SessionRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let agentTag {
+                    AgentTag(name: agentTag)
+                }
             }
             // The design's 22-point line, a little more than the font's own.
             .frame(minHeight: 22)
@@ -42,6 +46,11 @@ struct SessionRow: View {
         } else {
             fullRow
         }
+    }
+
+    /// The name of its agent, where it isn't the Mac's first.
+    private var agentTag: String? {
+        AgentCatalog.shared.tag(session.agent, hostId: app.currentHostId)
     }
 
     /// It needs you, works, stopped with an error or has a message that didn't go: its title
@@ -127,6 +136,9 @@ struct SessionRow: View {
     @ViewBuilder
     private var trailing: some View {
         HStack(spacing: 4) {
+            if let agentTag {
+                AgentTag(name: agentTag)
+            }
             if isLive, session.desktop?.surface == "terminal" {
                 Image(systemName: "apple.terminal")
                     .font(.system(size: 12))
@@ -206,6 +218,23 @@ struct SessionRow: View {
 
     private static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+    }
+}
+
+/// The name of a session's agent, quietly beside its title: a word, with no mark of the agent's
+/// own.
+private struct AgentTag: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: name)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.inkSecondary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(.fillMuted))
     }
 }
 

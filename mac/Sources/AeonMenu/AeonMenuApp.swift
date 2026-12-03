@@ -157,6 +157,7 @@ struct MenuContent: View {
             Button("Find Automatically") { controller.resetClaude() }
                 .disabled(controller.claudeOverride == nil)
         }
+        harnessItems
         Toggle("Open at Login", isOn: Binding(
             get: { controller.launchAtLogin },
             set: { controller.setLaunchAtLogin($0) }
@@ -204,6 +205,29 @@ struct MenuContent: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Aeon's plugin in DeepSeek Harness, while DSH lacks it or has an older one.
+    @ViewBuilder
+    private var harnessItems: some View {
+        let harness = controller.harness
+        if harness.installing {
+            Text("Adding Aeon to DeepSeek Harness…")
+        } else {
+            switch harness.state {
+            case .missing:
+                Button("Add Aeon to DeepSeek Harness") { harness.install() }
+            case .outdated:
+                Button("Update Aeon in DeepSeek Harness") { harness.install() }
+            case .unopened:
+                Text("Open DeepSeek Harness once to add Aeon to it")
+            case .absent, .current:
+                EmptyView()
+            }
+        }
+        if let error = harness.error {
+            Text("⚠︎ \(error)")
         }
     }
 

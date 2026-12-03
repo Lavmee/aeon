@@ -32,11 +32,10 @@ pub fn named(projects: &Path, index: &Index, asks: Vec<(String, PermissionAsk, H
         .map(|(session, ask, held_by)| {
             let title =
                 titles.entry(session.clone()).or_insert_with(|| crate::push::session_title(projects, index, &session));
-            let tool = crate::agents::claude::tool(&ask.tool_name, &ask.input);
             Decision {
                 title: title.clone(),
-                ask: Some(crate::agents::claude::ask(&tool)),
-                tool: Some(tool),
+                ask: Some(ask.ask),
+                tool: Some(ask.tool),
                 session_id: session,
                 request_id: ask.request_id,
                 tool_name: ask.tool_name,

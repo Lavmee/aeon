@@ -1,0 +1,4 @@
+# Mounts the plugin in the profile that lists this bundle: the desktop app's.
+- insert:
+    - id: aeon-dsh
+      name: 'aeon-dsh'

@@ -1,0 +1,84 @@
+{
+  "cwd": "/work/demo",
+  "events": [
+    { "type": "turn/start", "seq": 0, "time": 1764700200000, "data": { "turn": 2 } },
+    {
+      "type": "assistant/message", "seq": 1, "time": 1764700200100, "surfaceOp": "append",
+      "data": {
+        "turn": 2, "step": 1, "stream": [],
+        "message": {
+          "id": "m1", "role": "assistant",
+          "content": [
+            { "type": "tool-call", "id": "call_bg", "name": "bash", "arguments": "{\"command\":\"npm test\",\"run_in_background\":true}" },
+            { "type": "tool-call", "id": "call_todo", "name": "todo_write", "arguments": "{\"todos\":[{\"content\":\"Run tests\",\"status\":\"in_progress\"},{\"content\":\"Fix\",\"status\":\"pending\"},{\"content\":\"Read\",\"status\":\"completed\"}]}" },
+            { "type": "tool-call", "id": "call_ask", "name": "ask_user_question", "arguments": "{\"questions\":[{\"id\":\"q1\",\"header\":\"Runner\",\"question\":\"Which runner?\",\"options\":[{\"label\":\"node\",\"description\":\"Built in\"},{\"label\":\"vitest\"}]},{\"id\":\"q2\",\"question\":\"Anything else?\",\"multi_select\":true,\"options\":[{\"label\":\"Lint\"},{\"label\":\"Types\"}]}]}" },
+            { "type": "tool-call", "id": "call_web", "name": "web_search", "arguments": "{\"queries\":[\"node test runner\",\"vitest\"]}" },
+            { "type": "tool-call", "id": "call_sub", "name": "subagent", "arguments": "{\"name\":\"reviewer\",\"description\":\"Review the diff\",\"prompt\":\"Review it\"}" }
+          ],
+          "source": { "kind": "model", "provider": "deepseek-official", "model": "deepseek-flash" }
+        }
+      }
+    },
+    {
+      "type": "tool/result", "seq": 2, "time": 1764700200200, "surfaceOp": "append",
+      "data": { "turn": 2, "step": 1, "message": { "id": "m2", "role": "tool", "content": [{ "type": "text", "text": "started background job j-41" }], "source": { "kind": "tool", "callId": "call_bg" }, "toolCallId": "call_bg" }, "meta": { "cwd": "/work/demo" } }
+    },
+    {
+      "type": "tool/result", "seq": 3, "time": 1764700200300, "surfaceOp": "append",
+      "data": { "turn": 2, "step": 1, "message": { "id": "m3", "role": "tool", "content": [{ "type": "text", "text": "{\"answers\":[{\"id\":\"q1\",\"selected\":[\"node\"]},{\"id\":\"q2\",\"selected\":[\"Lint\"],\"custom\":\"and docs\"}]}" }], "source": { "kind": "tool", "callId": "call_ask" }, "toolCallId": "call_ask" } }
+    },
+    {
+      "type": "job/settled", "seq": 4, "time": 1764700209000,
+      "data": { "jobId": "j-41", "owner": "s1", "kind": "bash", "label": "npm test", "startedAt": 1764700200150, "toolCall": { "callId": "call_bg", "rootCallId": "call_bg" }, "finishedAt": 1764700209000, "status": "failed", "cause": { "kind": "exit" }, "producerReported": true }
+    },
+    {
+      "type": "job/settled", "seq": 5, "time": 1764700209100,
+      "data": { "jobId": "j-42", "owner": "s1", "kind": "watch", "label": "file watcher", "startedAt": 1764700200150, "finishedAt": 1764700209100, "status": "killed", "cause": { "kind": "kill" }, "producerReported": false }
+    },
+    {
+      "type": "user/message", "seq": 6, "time": 1764700209200, "surfaceOp": "append",
+      "data": { "id": "m4", "role": "user", "content": [{ "type": "text", "text": "Reviewer: the diff looks fine" }], "source": { "kind": "subagent-settled", "name": "reviewer" } }
+    },
+    {
+      "type": "assistant/message", "seq": 7, "time": 1764700209300, "surfaceOp": "append",
+      "data": {
+        "turn": 2, "step": 2, "stream": [],
+        "message": { "id": "m5", "role": "assistant", "content": [{ "type": "tool-call", "id": "call_plan", "name": "exit_plan_mode", "arguments": "{\"plan\":\"# Plan\\n1. Fix\"}" }], "source": { "kind": "model", "provider": "deepseek-official", "model": "deepseek-flash" } }
+      }
+    },
+    {
+      "type": "tool/result", "seq": 8, "time": 1764700209400, "surfaceOp": "append",
+      "data": {
+        "turn": 2, "step": 2,
+        "message": { "id": "m6", "role": "tool", "content": [{ "type": "text", "text": "The user chose to keep planning; their feedback: smaller steps" }], "source": { "kind": "tool", "callId": "call_plan" }, "toolCallId": "call_plan", "isError": true },
+        "error": { "name": "ToolError", "code": "PLAN_DECLINED" }
+      }
+    },
+    { "type": "turn/end", "seq": 9, "time": 1764700209500, "data": { "turn": 2, "reason": { "kind": "aborted", "reason": { "kind": "user" } } } },
+    { "type": "command/run", "seq": 10, "time": 1764700300000, "data": { "commandId": "c1", "name": "compact", "source": { "kind": "user" } } },
+    { "type": "compaction/start", "seq": 11, "time": 1764700300010, "data": { "compactionId": "k1", "sourceCommandId": "c1", "turn": null } },
+    {
+      "type": "user/message", "seq": 12, "time": 1764700340000, "surfaceOp": { "op": "replace", "startSeq": 0, "endSeq": 9 },
+      "data": { "id": "m7", "role": "user", "content": [{ "type": "text", "text": "Summary of the conversation so far" }], "source": { "kind": "compact-checkpoint" } }
+    },
+    { "type": "compaction/end", "seq": 13, "time": 1764700340010, "data": { "compactionId": "k1", "sourceCommandId": "c1", "turn": null } },
+    { "type": "command/done", "seq": 14, "time": 1764700340020, "data": { "commandId": "c1", "kind": "success", "text": "Compacted 12 history items (~5000 tokens).", "sourceEventSeq": 12 } },
+    { "type": "command/run", "seq": 15, "time": 1764700350000, "data": { "commandId": "c2", "name": "permission", "args": " read-only", "source": { "kind": "user" } } },
+    { "type": "command/done", "seq": 16, "time": 1764700350010, "data": { "commandId": "c2", "kind": "success" } },
+    { "type": "permission/preset", "seq": 17, "time": 1764700350020, "data": { "preset": "read-only" } },
+    { "type": "turn/start", "seq": 18, "time": 1764700400000, "data": { "turn": 3 } },
+    {
+      "type": "user/message", "seq": 19, "time": 1764700400010, "surfaceOp": "append",
+      "data": { "id": "m8", "role": "user", "content": [{ "type": "text", "text": "Go on" }], "source": { "kind": "user", "rpcId": "r9" } }
+    },
+    { "type": "turn/end", "seq": 20, "time": 1764700401000, "data": { "turn": 3, "reason": { "kind": "error", "error": { "message": "Rate limit reached, try again in a minute", "code": "RATE_LIMIT", "status": 429 } } } },
+    {
+      "type": "user/message", "seq": 21, "time": 1764700460000, "surfaceOp": "append",
+      "data": { "id": "m9", "role": "user", "content": [], "source": { "kind": "retry", "rpcId": "r10" } }
+    },
+    { "type": "turn/end", "seq": 22, "time": 1764700461000, "data": { "turn": 4, "reason": { "kind": "error", "error": { "message": "Service unavailable", "code": "HTTP_503", "status": 503 } } } },
+    { "type": "turn/end", "seq": 23, "time": 1764700462000, "data": { "turn": 5, "reason": { "kind": "interrupted" } } },
+    { "type": "working-directory/change", "seq": 24, "time": 1764700463000, "data": { "cwd": "/work/demo/sub" } },
+    { "type": "plugin:experiment", "seq": 25, "time": 1764700464000, "ignorable": true, "data": { "anything": 1 } }
+  ]
+}

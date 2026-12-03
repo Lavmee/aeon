@@ -2,9 +2,9 @@ import AeonChat
 import AeonCore
 import SwiftUI
 
-/// A new session: where Claude works, the folders recent sessions were in to pick from, and the
-/// composer with how Claude runs. The first message starts it, and the session then takes the
-/// screen.
+/// A new session: which agent, where it works, the folders recent sessions were in to pick from,
+/// and the composer with how the agent runs. The first message starts it, and the session then
+/// takes the screen.
 struct NewSessionScreen: View {
     let initialFolder: String?
     let onStarted: (SessionRoute) -> Void
@@ -15,6 +15,8 @@ struct NewSessionScreen: View {
         get { choice.folder }
         nonmutating set { choice.folder = newValue }
     }
+    /// The agent picked here; none for the Mac's first.
+    @State private var pickedAgent: String?
     /// The mode picked here; until one is, the one last picked that the agent has.
     @State private var pickedMode: String?
     @State private var runChoice = RunChoice.lastPicked
@@ -49,9 +51,9 @@ struct NewSessionScreen: View {
                     .frame(minHeight: 28)
                 }
                 NewSessionField(folderName: folder.map { URL(fileURLWithPath: $0).lastPathComponent }, isStarting: isStarting,
-                                commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder) } ?? [],
+                                commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder, agent: hostedAgent) } ?? [],
                                 agent: agent, agentName: agentName, mode: mode, choice: runChoice, card: $runSettingsAnchor,
-                                models: ModelCatalog.shared.models(hostId: model.currentHostId), start: start)
+                                models: models, switchesThinking: hostedAgent == nil, start: start)
             }
             .composerBackdrop()
         }
@@ -59,15 +61,18 @@ struct NewSessionScreen: View {
         // The model and effort, out of the composer's chip, over the whole screen.
         .overlay {
             if let anchor = runSettingsAnchor {
-                RunSettingsCard(choice: $runChoice, models: ModelCatalog.shared.models(hostId: model.currentHostId),
-                                note: String(localized: "For this session"), anchor: anchor) {
+                // An agent with a host of its own keeps its sessions' model and effort itself, with
+                // no fast mode or thinking switch, and nothing is kept here for later.
+                RunSettingsCard(choice: $runChoice, models: models, note: String(localized: "For this session"),
+                                anchor: anchor, isMacSession: hostedAgent != nil) {
                     runSettingsAnchor = nil
                 }
             }
         }
         .chatAppearance(.remote)
         .chatEmptyState {
-            FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name, agentName: agentName) {
+            FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name, agentName: agentName,
+                       agents: AgentCatalog.shared.agents(hostId: model.currentHostId), agent: agentPick) {
                 typedFolder = folder ?? ""
                 isTypingFolder = true
             }
@@ -101,27 +106,52 @@ struct NewSessionScreen: View {
         .onChange(of: model.recentFolders.first) { _, recent in
             if !choice.isPicked { folder = recent }
         }
-        // The Mac's agents and models, for the composer's menus.
+        // The Mac's agents, and the agent's models, for the composer's menus.
         .task(id: model.currentHostId) {
             guard let hostId = model.currentHostId, let host = model.remote else { return }
-            async let agents: Void = AgentCatalog.shared.refresh(hostId: hostId, host: host)
-            await ModelCatalog.shared.refresh(hostId: hostId, host: host)
-            await agents
+            await AgentCatalog.shared.refresh(hostId: hostId, host: host)
+        }
+        .task(id: [model.currentHostId, hostedAgent]) {
+            guard let hostId = model.currentHostId, let host = model.remote else { return }
+            await ModelCatalog.shared.refresh(hostId: hostId, agent: hostedAgent, host: host)
         }
         // The folder's own commands, for the composer's menu.
-        .task(id: folder) {
+        .task(id: [folder, hostedAgent]) {
             guard let folder, let hostId = model.currentHostId, let host = model.remote else { return }
-            await CommandCatalog.shared.refresh(hostId: hostId, cwd: folder, host: host)
+            await CommandCatalog.shared.refresh(hostId: hostId, cwd: folder, agent: hostedAgent, host: host)
         }
     }
 
-    /// The Mac's first agent, which a new session is of.
+    /// The agent the new session is of: the one picked, else the Mac's first.
     private var agent: AgentInfo? {
-        AgentCatalog.shared.agent(nil, hostId: model.currentHostId)
+        AgentCatalog.shared.agent(pickedAgent, hostId: model.currentHostId)
     }
 
     private var agentName: String {
-        AgentCatalog.shared.name(nil, hostId: model.currentHostId)
+        AgentCatalog.shared.name(pickedAgent, hostId: model.currentHostId)
+    }
+
+    /// The picked agent where it has a host of its own: not the Mac's first, which the daemon runs
+    /// itself.
+    private var hostedAgent: String? {
+        guard let pickedAgent, pickedAgent != AgentCatalog.shared.agent(nil, hostId: model.currentHostId)?.id else { return nil }
+        return pickedAgent
+    }
+
+    private var models: [ModelOption] {
+        ModelCatalog.shared.models(hostId: model.currentHostId, agent: hostedAgent)
+    }
+
+    /// Another agent starts with its own default model and mode: what was picked for the last one
+    /// may not be its.
+    private var agentPick: Binding<String?> {
+        let first = AgentCatalog.shared.agent(nil, hostId: model.currentHostId)?.id
+        return Binding(get: { pickedAgent ?? first }, set: { picked in
+            guard picked != (pickedAgent ?? first) else { return }
+            pickedAgent = picked
+            pickedMode = nil
+            runChoice = picked == nil || picked == first ? .lastPicked : .standard
+        })
     }
 
     private var mode: Binding<String?> {
@@ -140,7 +170,11 @@ struct NewSessionScreen: View {
         first = ChatMessage(id: first?.id ?? UUID().uuidString, .outgoing, shown, date: .now, status: .sending(progress: 0))
         Task {
             do {
-                let route = try await model.startSession(in: folder, prompt: prompt, mode: mode.wrappedValue, choice: runChoice)
+                let route = if let hostedAgent {
+                    try await model.startSession(of: hostedAgent, in: folder, prompt: prompt, mode: mode.wrappedValue, choice: runChoice)
+                } else {
+                    try await model.startSession(in: folder, prompt: prompt, mode: mode.wrappedValue, choice: runChoice)
+                }
                 onStarted(route)
             } catch {
                 first?.status = .failed
@@ -163,6 +197,8 @@ private struct NewSessionField: View {
     let choice: RunChoice
     @Binding var card: CGRect?
     let models: [ModelOption]
+    /// The agent's runs take thinking on or off for a model without effort.
+    let switchesThinking: Bool
     let start: (String) -> Void
     @State private var text = ""
     @State private var attachments = ComposerAttachments()
@@ -183,7 +219,7 @@ private struct NewSessionField: View {
         ) {
             AttachButton(attachments: attachments)
             RunSettingsButtons(agent: agent, mode: $mode, choice: choice, models: models, card: $card,
-                               note: String(localized: "For this session"))
+                               note: String(localized: "For this session"), switchesThinking: switchesThinking)
         }
     }
 
@@ -207,13 +243,15 @@ final class FolderChoice {
     }
 }
 
-/// Where Claude works: the folders recent sessions were in, the chosen one ticked, and another
-/// folder, typed or from further back.
+/// Which agent works, where the Mac has more than one, and where: the folders recent sessions were
+/// in, the chosen one ticked, and another folder, typed or from further back.
 private struct FolderList: View {
     let choice: FolderChoice
     let folders: [String]
     let macName: String?
     let agentName: String
+    let agents: [AgentInfo]
+    @Binding var agent: String?
     let typeFolder: () -> Void
 
     /// As many as fit over the composer; the rest are under "Other Folder…".
@@ -223,6 +261,15 @@ private struct FolderList: View {
         let listed = Self.listed(folders, chosen: choice.folder)
         let rest = folders.filter { !listed.contains($0) }
         VStack(alignment: .leading, spacing: 14) {
+            if agents.count > 1 {
+                Picker("Agent", selection: $agent) {
+                    ForEach(agents) { agent in
+                        Text(verbatim: agent.name).tag(Optional(agent.id))
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where Should \(agentName) Work?")
                     .font(.title2.bold())

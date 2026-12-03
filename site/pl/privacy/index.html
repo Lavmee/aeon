@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Polityka prywatności Aeon</title>
-  <meta name="description" content="Co Aeon, aplikacja na iPhone’a do Twoich własnych sesji Claude Code, robi z Twoimi danymi.">
+  <meta name="description" content="Co Aeon, aplikacja na iPhone’a do Twoich własnych sesji Claude Code i DeepSeek Harness, robi z Twoimi danymi.">
   <link rel="canonical" href="https://aeon.annexflow.tech/pl/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,13 +16,13 @@
   </header>
 
   <h1>Polityka prywatności</h1>
-  <p class="secondary">Obowiązuje od 2 grudnia 2026 r. To jest tłumaczenie: jeśli różni się od
+  <p class="secondary">Obowiązuje od 3 grudnia 2026 r. To jest tłumaczenie: jeśli różni się od
   <a href="/privacy/" hreflang="en">wersji angielskiej</a>, obowiązuje wersja angielska.</p>
 
-  <p>Aeon to aplikacja na iPhone’a, która pozwala śledzić sesje Claude Code na Twoim własnym Macu
-  lub serwerze z Linuksem i nimi sterować. Działa razem z Aeon na tym komputerze: aplikacją na
-  pasku menu i usługą <code>aeond</code>. W tej polityce „my” oznacza twórcę Aeon, który publikuje
-  aplikację w App Store i utrzymuje jej serwer powiadomień push.</p>
+  <p>Aeon to aplikacja na iPhone’a, która pozwala śledzić sesje Claude Code i DeepSeek Harness na
+  Twoim własnym Macu lub serwerze z Linuksem i nimi sterować. Działa razem z Aeon na tym komputerze:
+  aplikacją na pasku menu i usługą <code>aeond</code>. W tej polityce „my” oznacza twórcę Aeon,
+  który publikuje aplikację w App Store i utrzymuje jej serwer powiadomień push.</p>
 
   <h2>W skrócie</h2>
   <ul>
@@ -36,15 +36,15 @@
 
   <h2>Twój telefon i Twój komputer</h2>
   <p>Aeon łączysz z komputerem, skanując wyświetlony na nim kod QR. Wszystko, co pokazuje
-  aplikacja, pochodzi z tego komputera: sesje Claude Code, nazwy i foldery Twoich projektów, limity
-  użycia Claude. To, co wysyłasz (wiadomości, odpowiedzi na pytania Claude, zdjęcia i pliki), trafia
-  wyłącznie na ten komputer.</p>
+  aplikacja, pochodzi z tego komputera: sesje Claude Code i DeepSeek Harness, nazwy i foldery
+  Twoich projektów, limity użycia Claude. To, co wysyłasz (wiadomości, odpowiedzi na ich pytania,
+  zdjęcia i pliki), trafia wyłącznie na ten komputer.</p>
   <p>Na telefonie Aeon przechowuje połączone komputery, klucz, po którym rozpoznają one telefon,
   pamięć podręczną otwartych sesji, Twoje ustawienia oraz klucze do powiadomień. Klucze znajdują się
   w pęku kluczy iOS. Wszystko to zostaje na telefonie i znika po usunięciu aplikacji.</p>
   <p>Na komputerze Aeon przechowuje połączone z nim telefony (ich nazwy i klucze publiczne), własny
-  klucz, indeks sesji Claude Code oraz zdjęcia i pliki wysłane z telefonu. Wszystko to zostaje na
-  Twoim komputerze.</p>
+  klucz, indeks sesji Claude Code i DeepSeek Harness oraz zdjęcia i pliki wysłane z telefonu.
+  Wszystko to zostaje na Twoim komputerze.</p>
   <p>Claude Sync (Settings › Claude Sync) kopiuje pamięć, umiejętności, wtyczki i ustawienia Claude
   Code między Twoimi komputerami. Odbywa się to przez Twój telefon, a nie przez nas.</p>
 
@@ -61,7 +61,7 @@
 
   <h2>Aparat i zdjęcia</h2>
   <p>Aeon używa aparatu do skanowania kodu QR podczas łączenia oraz do robienia zdjęć, które
-  wysyłasz do Claude. Wybrane zdjęcia i pliki trafiają wyłącznie na Twój komputer. Aeon widzi tylko
+  wysyłasz w sesji. Wybrane zdjęcia i pliki trafiają wyłącznie na Twój komputer. Aeon widzi tylko
   zdjęcia, które wybierzesz, a nie resztę Twojej biblioteki.</p>
 
   <h2>Claude i Anthropic</h2>
@@ -70,6 +70,14 @@
   a Twoje wiadomości docierają do Claude właśnie przez niego, tak samo jak przy pisaniu bezpośrednio
   na komputerze: dotyczy ich <a href="https://www.anthropic.com/legal/privacy">polityka prywatności</a> Anthropic. Aeon nie
   jest powiązany z Anthropic.</p>
+
+  <h2>DeepSeek Harness i DeepSeek</h2>
+  <p>W przypadku DeepSeek Harness Aeon dodaje do aplikacji DeepSeek Harness na Twoim komputerze
+  wtyczkę, która przekazuje sesje tej aplikacji do Aeon na tym samym komputerze. Aeon nie
+  komunikuje się z DeepSeek i nigdy nie widzi Twoich danych logowania do DeepSeek ani kluczy API.
+  Twoje wiadomości docierają do modelu przez DeepSeek Harness, tak samo jak przy pisaniu
+  bezpośrednio na komputerze, i dotyczy ich polityka prywatności dostawcy modelu (DeepSeek, w
+  przypadku jego własnych modeli). Aeon nie jest powiązany z DeepSeek.</p>
 
   <h2>Aktualizacje</h2>
   <p>Aeon na Twoim komputerze sam się aktualizuje. Co sześć godzin pyta GitHub, gdzie publikowane są
@@ -110,6 +118,8 @@
     <li>n0: serwery pośredniczące i DNS dla połączenia między Twoimi urządzeniami.</li>
     <li>GitHub: wydania Aeon; tam Twój komputer sprawdza, czy są aktualizacje, i je pobiera.</li>
     <li>Anthropic: przez Claude Code na Twoim komputerze, a nie przez Aeon.</li>
+    <li>Dostawca modelu, którego używa DeepSeek Harness (DeepSeek, w przypadku jego własnych
+    modeli): przez DeepSeek Harness na Twoim komputerze, a nie przez Aeon.</li>
   </ul>
   <p>Aeon nie zawiera kodu firm zewnętrznych służącego do analityki, reklam ani śledzenia.</p>
 

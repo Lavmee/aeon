@@ -78,7 +78,14 @@ impl Index {
     /// Every session's transcript under `projects_dir`, newest first. Blocking.
     pub fn files(projects_dir: &Path) -> Result<Vec<FileStat>> {
         let mut files = Vec::new();
-        for project in std::fs::read_dir(projects_dir).context("reading projects dir")? {
+        let projects = match std::fs::read_dir(projects_dir) {
+            Ok(projects) => projects,
+            // Claude Code hasn't kept a session here, or isn't installed: the agents with hosts of
+            // their own still list theirs.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(files),
+            Err(e) => return Err(e).context("reading projects dir"),
+        };
+        for project in projects {
             let project = project?;
             if !project.file_type()?.is_dir() {
                 continue;
@@ -526,6 +533,12 @@ mod tests {
     fn stat(path: &Path) -> FileStat {
         let meta = std::fs::metadata(path).unwrap();
         FileStat { path: path.to_path_buf(), modified: meta.modified().unwrap(), len: meta.len() }
+    }
+
+    #[test]
+    fn a_machine_without_claudes_sessions_lists_none() {
+        let missing = std::env::temp_dir().join(format!("aeon-no-projects-{}", std::process::id()));
+        assert!(Index::files(&missing).unwrap().is_empty(), "an agent with a host of its own still lists its own");
     }
 
     #[test]

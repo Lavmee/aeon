@@ -56,6 +56,22 @@ claude plugin validate plugin
 
 `claude plugin validate` only reads the folder; it doesn't start a session.
 
+## The DeepSeek Harness plugin: dsh-plugin/
+
+```sh
+tsc -p dsh-plugin && tsc -p dsh-plugin/test
+node --test dsh-plugin/test/
+cargo test -p aeon-proto --test agent_host_fixtures
+```
+
+- The tests run the plugin against a fake DSH (`dsh-plugin/test/fakes.ts`). The records and frames
+  it writes are golden files in `dsh-plugin/test/fixtures`: `UPDATE=1 node --test dsh-plugin/test/`
+  writes them anew, and `agent_host_fixtures` reads them back as the daemon's types, so a field
+  the Rust side lacks fails there.
+- A change to how it reads DSH is tried on a DSH host of one's own with a fake model and a daemon
+  of one's own (AGENTS.md, "What to know about DeepSeek Harness"), never the owner's DSH: no
+  `~/.dsh`, no real model.
+
 ## Swift: ios/, mac/
 
 On a Mac:

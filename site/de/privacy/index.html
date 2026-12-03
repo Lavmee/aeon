@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Aeon – Datenschutzerklärung</title>
-  <meta name="description" content="Was Aeon, die iPhone-App für Ihre eigenen Claude-Code-Sitzungen, mit Ihren Daten macht.">
+  <meta name="description" content="Was Aeon, die iPhone-App für Ihre eigenen Sitzungen von Claude Code und DeepSeek Harness, mit Ihren Daten macht.">
   <link rel="canonical" href="https://aeon.annexflow.tech/de/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,13 +16,14 @@
   </header>
 
   <h1>Datenschutzerklärung</h1>
-  <p class="secondary">Gültig ab 2. Dezember 2026. Dies ist eine Übersetzung: Weicht sie von der
+  <p class="secondary">Gültig ab 3. Dezember 2026. Dies ist eine Übersetzung: Weicht sie von der
   <a href="/privacy/" hreflang="en">englischen Fassung</a> ab, gilt die englische Fassung.</p>
 
-  <p>Aeon ist eine iPhone-App, mit der Sie die Claude-Code-Sitzungen auf Ihrem eigenen Mac oder
-  Linux-Server verfolgen und steuern. Sie arbeitet mit Aeon auf diesem Computer zusammen: der App in
-  der Menüleiste und dem Dienst <code>aeond</code>. „Wir“ bezeichnet in dieser Erklärung den
-  Entwickler von Aeon, der die App im App Store veröffentlicht und ihr Push-Relay betreibt.</p>
+  <p>Aeon ist eine iPhone-App, mit der Sie die Sitzungen von Claude Code und DeepSeek Harness auf
+  Ihrem eigenen Mac oder Linux-Server verfolgen und steuern. Sie arbeitet mit Aeon auf diesem
+  Computer zusammen: der App in der Menüleiste und dem Dienst <code>aeond</code>. „Wir“ bezeichnet
+  in dieser Erklärung den Entwickler von Aeon, der die App im App Store veröffentlicht und ihr
+  Push-Relay betreibt.</p>
 
   <h2>Kurz gesagt</h2>
   <ul>
@@ -37,16 +38,17 @@
 
   <h2>Ihr Telefon und Ihr Computer</h2>
   <p>Sie koppeln Aeon mit einem Computer, indem Sie einen QR-Code darauf scannen. Alles, was die App
-  zeigt, kommt von diesem Computer: die Sitzungen von Claude Code, die Namen und Ordner Ihrer
-  Projekte, die Nutzungslimits von Claude. Was Sie senden (Nachrichten, Antworten auf Fragen von
-  Claude, Fotos und Dateien), geht nur an diesen Computer.</p>
+  zeigt, kommt von diesem Computer: die Sitzungen von Claude Code und DeepSeek Harness, die Namen
+  und Ordner Ihrer Projekte, die Nutzungslimits von Claude. Was Sie senden (Nachrichten, Antworten
+  auf ihre Fragen, Fotos und Dateien), geht nur an diesen Computer.</p>
   <p>Auf dem Telefon speichert Aeon die gekoppelten Computer, einen Schlüssel, an dem diese das
   Telefon erkennen, einen Cache der geöffneten Sitzungen, Ihre Einstellungen und die Schlüssel für
   Mitteilungen. Die Schlüssel liegen im iOS-Schlüsselbund. All das bleibt auf dem Telefon und
   verschwindet, wenn Sie die App löschen.</p>
   <p>Auf dem Computer speichert Aeon die damit gekoppelten Telefone (ihre Namen und öffentlichen
-  Schlüssel), seinen eigenen Schlüssel, einen Index der Sitzungen von Claude Code sowie die Fotos und
-  Dateien, die Sie vom Telefon gesendet haben. All das bleibt auf Ihrem Computer.</p>
+  Schlüssel), seinen eigenen Schlüssel, einen Index der Sitzungen von Claude Code und DeepSeek
+  Harness sowie die Fotos und Dateien, die Sie vom Telefon gesendet haben. All das bleibt auf Ihrem
+  Computer.</p>
   <p>Claude Sync (Settings › Claude Sync) kopiert das Gedächtnis, die Skills, Plugins und
   Einstellungen von Claude Code zwischen Ihren Computern. Das läuft über Ihr Telefon, nicht über
   uns.</p>
@@ -63,9 +65,9 @@
   im Internet sehen die Server von n0 die IP-Adressen der Geräte, die sich mit ihnen verbinden.</p>
 
   <h2>Kamera und Fotos</h2>
-  <p>Aeon nutzt die Kamera, um den QR-Code zum Koppeln zu scannen und Fotos aufzunehmen, die Sie an
-  Claude senden. Fotos und Dateien, die Sie auswählen, gehen nur an Ihren Computer. Aeon sieht nur
-  die Fotos, die Sie auswählen, nicht den Rest Ihrer Mediathek.</p>
+  <p>Aeon nutzt die Kamera, um den QR-Code zum Koppeln zu scannen und Fotos aufzunehmen, die Sie in
+  einer Sitzung senden. Fotos und Dateien, die Sie auswählen, gehen nur an Ihren Computer. Aeon
+  sieht nur die Fotos, die Sie auswählen, nicht den Rest Ihrer Mediathek.</p>
 
   <h2>Claude und Anthropic</h2>
   <p>Aeon kommuniziert nicht mit Anthropic und sieht nie Ihre Anmeldung bei Claude. Die App nutzt
@@ -73,6 +75,14 @@
   Ihre Nachrichten erreichen Claude darüber, so als hätten Sie sie am Computer eingetippt: Für sie
   gilt die <a href="https://www.anthropic.com/legal/privacy">Datenschutzerklärung</a> von Anthropic.
   Aeon steht in keiner Verbindung zu Anthropic.</p>
+
+  <h2>DeepSeek Harness und DeepSeek</h2>
+  <p>Für DeepSeek Harness fügt Aeon der App DeepSeek Harness auf Ihrem Computer ein Plugin hinzu,
+  das deren Sitzungen dort an Aeon weitergibt. Aeon kommuniziert nicht mit DeepSeek und sieht nie
+  Ihre Anmeldung bei DeepSeek oder Ihre API-Schlüssel. Ihre Nachrichten erreichen das Modell über
+  DeepSeek Harness, so als hätten Sie sie am Computer eingetippt, und für sie gilt die
+  Datenschutzerklärung des Modellanbieters (DeepSeek, bei seinen eigenen Modellen). Aeon steht in
+  keiner Verbindung zu DeepSeek.</p>
 
   <h2>Updates</h2>
   <p>Aeon auf Ihrem Computer hält sich selbst aktuell. Alle sechs Stunden fragt es bei GitHub, wo die
@@ -115,6 +125,8 @@
     <li>n0: Relay- und DNS-Server für die Verbindung zwischen Ihren Geräten.</li>
     <li>GitHub: die Versionen von Aeon; dort sucht Ihr Computer nach Updates und lädt sie herunter.</li>
     <li>Anthropic: über das Claude Code auf Ihrem Computer, nicht über Aeon.</li>
+    <li>Der Anbieter des Modells, das DeepSeek Harness nutzt (DeepSeek, bei seinen eigenen
+    Modellen): über DeepSeek Harness auf Ihrem Computer, nicht über Aeon.</li>
   </ul>
   <p>Aeon enthält keinen Code von Drittanbietern für Analyse, Werbung oder Tracking.</p>
 

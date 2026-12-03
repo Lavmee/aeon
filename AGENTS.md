@@ -32,6 +32,7 @@ Procedures are skills in `.agents/skills/` (Claude Code finds them through the `
 | `ios/AeonChat/` | the chat: the open one, or the closed ForeskoChatSDK with `AEON_CHAT_SDK=1` | Swift |
 | `mac/` | Aeon, the menu bar app; it runs the daemon | Swift |
 | `plugin/` | the `aeon` mod for Claude Code: sessions open on the Mac | TypeScript |
+| `dsh-plugin/` | `aeon-dsh`, the plugin for DeepSeek Harness: its sessions served to the daemon | TypeScript |
 | `scripts/` | building the iOS core and the Mac app, a stand-in for Claude | bash, Python |
 | `site/` | `aeon.annexflow.tech`: the landing page and the privacy policy for the App Store | HTML |
 
@@ -51,7 +52,9 @@ The protocol lives in three places at once: `proto/src/lib.rs`, `ios/AeonCore/So
 (`Request.swift`, `Response.swift`, `RunRequest.swift`, `Desktop.swift`) and `cli/`. Change one,
 change all three. New fields are optional (`#[serde(default,
 skip_serializing_if = "Option::is_none")]`): an old daemon and an old phone app must understand
-new ones.
+new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
+`dsh-plugin/src/protocol.ts`, held to the Rust types by the plugin's golden files
+(`proto/tests/agent_host_fixtures.rs`).
 
 ## What not to do
 
@@ -71,6 +74,9 @@ new ones.
   or logs, a new permission on the phone) without the privacy policy: `site/privacy/index.html`
   and every translation of it (`site/<language>/privacy/index.html`), with a new date, and
   "Privacy" in the README. App Review holds the app to what the policy says.
+- Don't touch DeepSeek Harness's own home (`~/.dsh`: its sign-in, keys, sessions), don't call
+  DeepSeek's API, and don't start a turn on a real model to check something: a DSH host of one's
+  own does ("What to know about DeepSeek Harness"). DSH is named in text, without its mark.
 - Don't run the real Claude to check something: it spends the owner's limits and writes into their
   sessions. `scripts/fake-claude.py` is there for the protocol and the daemon.
 - Don't press Stop or write into other people's sessions in the simulator: the app there is
@@ -357,12 +363,52 @@ new ones.
   folder. The adapter numbers a record's pictures by the same rule; change one, change both. The
   image cache is `Shared/Pictures.swift` (memory and Caches).
 
+## What to know about DeepSeek Harness
+
+- DeepSeek Harness (`com.deepseek.dsh`) keeps its sessions in a host process, which its app
+  starts. The `aeon-dsh` plugin (`dsh-plugin/`) runs in that host and is DSH's adapter: it turns
+  DSH's events into the timeline's records, its approvals and questions into decisions, its models
+  and permission presets into the catalogs, and the daemon's requests into DSH's calls. It talks
+  to the daemon over `agents.sock` (`proto/src/host.rs`, `daemon/src/agents/hosted.rs`); the daemon
+  reads no DSH format. To the apps a DSH session is one open on the Mac, of another agent
+  (`SessionInfo.agent`): driven with `desktop` actions, started with `start`.
+- A decision goes to the phones and to DSH's window at once (`beside`): the plugin's listeners
+  are first in DSH's `approval/request` and `user-questions/request` waterfalls and hand the
+  request on to the window. The first answer counts: a phone's aborts the window's dispatch, which
+  closes its card; the window's sends `settled`, and the phones' card goes.
+- Modes are DSH's permission presets, titled as DSH's window titles them (`presetTitle` in
+  `catalog.ts`). DSH changes a preset by running the `/permission` command, so the change shows in
+  the session's history, as in DSH. A preset can be raised from the phone (`raises_open`). DSH's
+  plan mode isn't a preset, and the phone doesn't show it.
+- Models are DSH's catalog: `provider/model` values, and an entry for the default that names the
+  model it stands for (`resolved_model`), as Claude's `default` does. DSH's efforts go from `off`
+  and `minimal` up to Claude Code's `max`; `Effort` in `RunChoice.swift` ranks the first two under
+  Claude Code's levels. A DSH model without efforts has no thinking switch.
+- A new DSH session is `blank` and unlisted until its first turn starts; the plugin lists the
+  sessions again then. A session's queued messages, Stop, compaction and Send Now are DSH's own
+  (`sessionController`).
+- With DSH closed, the list shows its sessions from `hosts/dsh.json`, and a phone that opens one
+  has the daemon open DSH's app hidden (`Launch::MacApp`).
+- DSH adds plugins to its app's profile only through the CLI it carries and only while it is
+  closed. The Aeon menu offers it (`HarnessPlugin.swift`) with the plugin Aeon.app carries, which
+  `build-app.sh` builds with `tsc`; `scripts/install-dsh-plugin.sh` adds the repository's. DSH
+  loads a plugin's new code only when it starts.
+- Trying it: a DSH host of one's own, never the owner's DSH or its `~/.dsh`. The app's CLI
+  (`<DSH app>/Contents/Resources/runtime/cli/bin/dsh`) with `DSH_HOME` and `HOME` in a scratch
+  folder, `DSH_TELEMETRY_DISABLED=1`, `--profile web` with a patch whose only model is a local
+  fake OpenAI-compatible server and with the plugin inserted, `--no-open --host 127.0.0.1 --port
+  <port>`, and `AEON_HOME` pointing at a daemon of one's own. The plugin's tests run against a
+  fake DSH (`dsh-plugin/test/fakes.ts`): `node --test dsh-plugin/test/`.
+
 ## The menu bar app
 
 - The menu bar image is the template `mac/Resources/aeonTemplate.png` (and `@2x`): the menu bar
   paints its alpha itself, white or black. `build-app.sh` puts it in `Contents/Resources`, and the
   app takes it by name and draws the state over it: a dim helmet, the daemon is stopped; a dot, a
   phone is connected; on an error, a triangle in place of the helmet.
+- With DeepSeek Harness on the Mac, the menu offers to add the `aeon-dsh` plugin to it, or to
+  update it (`HarnessPlugin.swift`): from a copy in the daemon's home, as DSH's profile keeps the
+  path it added a plugin from.
 - The logs: the daemon's is `~/Library/Logs/aeond.log`, the Claude desktop app's
   `~/Library/Logs/Claude/main.log`.
 - It pairs the Aeon app on this Mac without a QR code (`LocalPairing.swift`, the `aeon-host://`

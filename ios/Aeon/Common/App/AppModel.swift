@@ -579,6 +579,21 @@ final class AppModel {
         return route
     }
 
+    /// Starts a session of an agent with a host of its own (not the Mac's first) with its first
+    /// message. The agent's host keeps it, as a session open on the Mac: the session's screen
+    /// follows it and drives it as such.
+    func startSession(of agent: String, in folder: String, prompt: String, mode: String?, choice: RunChoice) async throws -> SessionRoute {
+        guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError(String(localized: "\(host?.word ?? "Mac") isn't connected")) }
+        let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId, agent: agent))
+        let sessionId = try await remote.start(agent: agent, cwd: folder, text: prompt, mode: mode, model: asked.model,
+                                               effort: asked.effort)
+        let model = SessionModel(hostId: hostId, sessionId: sessionId, host: remote, agent: agent)
+        model.pairedHost = host
+        sessionModels[Self.key(hostId, sessionId)] = model
+        use(Self.key(hostId, sessionId))
+        return SessionRoute(hostId: hostId, sessionId: sessionId, title: String(prompt.prefix(60)))
+    }
+
     // MARK: Lifecycle
 
     func scenePhaseChanged(from oldPhase: ScenePhase, to newPhase: ScenePhase) async {

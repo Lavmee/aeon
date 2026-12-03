@@ -16,6 +16,22 @@ pub struct Ask {
     pub offers: Vec<Offer>,
 }
 
+impl Ask {
+    /// Whether the agent takes this reply: one of the offers, in its terms (a note on a denial
+    /// only where the denial takes one, a plan's mode among those offered), or `Pass`.
+    pub fn takes(&self, reply: &Reply) -> bool {
+        self.offers.iter().any(|offer| match (offer, reply) {
+            (Offer::Allow, Reply::Allow)
+            | (Offer::Answers, Reply::Answers { .. })
+            | (Offer::Revise, Reply::Revise { .. }) => true,
+            (Offer::AllowAlways { scope }, Reply::AllowAlways { scope: asked }) => scope == asked,
+            (Offer::Deny { note }, Reply::Deny { message }) => *note || message.is_none(),
+            (Offer::Approve { modes }, Reply::Approve { mode }) => mode.as_ref().is_none_or(|m| modes.contains(m)),
+            _ => false,
+        }) || *reply == Reply::Pass
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AskKind {
@@ -114,6 +130,22 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(ask, Ask { kind: AskKind::Unknown, offers: vec![Offer::Allow, Offer::Unknown] });
+    }
+
+    #[test]
+    fn an_agent_takes_only_what_it_offers() {
+        let permission = Ask { kind: AskKind::Permission, offers: vec![Offer::Allow, Offer::Deny { note: false }] };
+        assert!(permission.takes(&Reply::Allow));
+        assert!(permission.takes(&Reply::Deny { message: None }));
+        assert!(permission.takes(&Reply::Pass), "the agent's window takes any decision");
+        assert!(!permission.takes(&Reply::Deny { message: Some("not there".into()) }), "the denial takes no note");
+        assert!(!permission.takes(&Reply::AllowAlways { scope: "edits".into() }));
+        let plan =
+            Ask { kind: AskKind::Plan, offers: vec![Offer::Approve { modes: vec!["auto".into()] }, Offer::Revise] };
+        assert!(plan.takes(&Reply::Approve { mode: Some("auto".into()) }));
+        assert!(plan.takes(&Reply::Approve { mode: None }));
+        assert!(!plan.takes(&Reply::Approve { mode: Some("bypassPermissions".into()) }));
+        assert!(plan.takes(&Reply::Revise { message: Some("shorter".into()) }));
     }
 
     #[test]

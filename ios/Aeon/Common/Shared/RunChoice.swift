@@ -94,16 +94,22 @@ struct RunChoice: Hashable, Sendable {
     }
 }
 
-/// Claude Code's effort levels, in order.
+/// Effort levels, in order: Claude Code's, and under them the ones other agents' models have, which
+/// think a little or not at all.
 enum Effort {
     static let all = ["low", "medium", "high", "xhigh", "max"]
+    /// Ranked under 0, so that Claude Code's levels keep theirs.
+    private static let under = ["off", "minimal"]
 
     static func rank(_ level: String) -> Int? {
-        all.firstIndex(of: level)
+        if let index = under.firstIndex(of: level) { return index - under.count }
+        return all.firstIndex(of: level)
     }
 
     static func title(_ level: String) -> String {
         switch level {
+        case "off": String(localized: "Thinking Off")
+        case "minimal": String(localized: "Minimal")
         case "low": String(localized: "Low")
         case "medium": String(localized: "Medium")
         case "high": String(localized: "High")

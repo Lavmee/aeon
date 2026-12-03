@@ -30,6 +30,12 @@
 "Claude sessions reached: %lld" = "接続中のClaudeセッション：%lld";
 "Choose File…" = "ファイルを選択…";
 "Find Automatically" = "自動的に検索";
+"Add Aeon to DeepSeek Harness" = "Aeon を DeepSeek Harness に追加";
+"Update Aeon in DeepSeek Harness" = "DeepSeek Harness の Aeon をアップデート";
+"Adding Aeon to DeepSeek Harness…" = "Aeon を DeepSeek Harness に追加しています…";
+"Open DeepSeek Harness once to add Aeon to it" = "Aeon を追加するには DeepSeek Harness を一度開いてください";
+"Quit DeepSeek Harness first: it takes plugins only while closed" = "先に DeepSeek Harness を終了してください。プラグインは終了中にのみ追加できます";
+"DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness がプラグインを受け付けませんでした: %@";
 "Open at Login" = "ログイン時に開く";
 "Open Log" = "ログを開く";
 "Start Daemon" = "デーモンを起動";

@@ -1,0 +1,257 @@
+[
+  {
+    "type": "hello",
+    "agent": {
+      "id": "dsh",
+      "name": "DeepSeek Harness",
+      "modes": [
+        {
+          "id": "read-only",
+          "kind": "other",
+          "title": "Read Only",
+          "description": "Asks before any write",
+          "rank": 0,
+          "offered": true
+        },
+        {
+          "id": "workspace-write",
+          "kind": "other",
+          "title": "Workspace Write",
+          "rank": 1,
+          "offered": true
+        },
+        {
+          "id": "danger-full-access",
+          "kind": "bypass",
+          "title": "Full access",
+          "rank": 3,
+          "offered": true
+        },
+        {
+          "id": "auto",
+          "kind": "auto",
+          "title": "Auto review",
+          "rank": 2,
+          "offered": true
+        }
+      ],
+      "raises_open": true,
+      "default_mode": "workspace-write"
+    },
+    "version": "0.2.2-rc.5",
+    "plugin": "0.1.0",
+    "protocol": 1,
+    "launch": {
+      "type": "mac_app",
+      "bundle_id": "com.deepseek.dsh"
+    }
+  },
+  {
+    "type": "sessions",
+    "sessions": [
+      {
+        "id": "s1",
+        "cwd": "/work/demo",
+        "title": "Fix the greeting",
+        "updated_at_ms": 1764700000000,
+        "pinned": 0,
+        "state": {
+          "busy": true,
+          "busy_since_ms": 1764700000000,
+          "settings": {
+            "mode": "workspace-write",
+            "model": "deepseek-official/deepseek-flash",
+            "sets_mode": true
+          }
+        }
+      },
+      {
+        "id": "s2",
+        "cwd": "/work/demo",
+        "updated_at_ms": 1764600000000
+      },
+      {
+        "id": "old",
+        "cwd": "/work/demo",
+        "updated_at_ms": 1764700000000
+      }
+    ],
+    "full": true
+  },
+  {
+    "type": "models",
+    "models": [
+      {
+        "value": "deepseek-official/deepseek-flash",
+        "display_name": "DeepSeek-V4.1-Flash",
+        "description": "Fast",
+        "resolved_model": "deepseek-official/deepseek-flash",
+        "is_default": true
+      },
+      {
+        "value": "deepseek-official/deepseek-v4-pro",
+        "display_name": "DeepSeek-V4-Pro",
+        "description": "DeepSeek API",
+        "resolved_model": "deepseek-official/deepseek-v4-pro",
+        "effort_levels": [
+          "off",
+          "high",
+          "max"
+        ],
+        "default_effort": "high"
+      },
+      {
+        "value": "deepseek-official/deepseek-flash",
+        "display_name": "DeepSeek-V4.1-Flash",
+        "description": "Fast",
+        "resolved_model": "deepseek-official/deepseek-flash"
+      },
+      {
+        "value": "local/qwen",
+        "display_name": "Qwen",
+        "description": "Local",
+        "resolved_model": "local/qwen",
+        "more": true
+      }
+    ]
+  },
+  {
+    "type": "commands",
+    "cwd": "/work/demo",
+    "commands": [
+      {
+        "name": "compact",
+        "description": "Compact the conversation"
+      },
+      {
+        "name": "permission",
+        "description": "Change the permission preset",
+        "argument_hint": "<preset>"
+      }
+    ]
+  },
+  {
+    "type": "context",
+    "session": "s1",
+    "tokens": 5000,
+    "window": 1048576,
+    "parts": {
+      "system": 1000,
+      "tools": 1500,
+      "messages": 2500
+    }
+  },
+  {
+    "type": "state",
+    "session": "s2",
+    "state": {
+      "busy": true,
+      "busy_since_ms": 1764700000000
+    }
+  },
+  {
+    "type": "context",
+    "session": "s1",
+    "tokens": 5000,
+    "window": 1048576,
+    "parts": {
+      "system": 1000,
+      "tools": 1500,
+      "messages": 2500
+    }
+  },
+  {
+    "type": "sessions",
+    "sessions": [
+      {
+        "id": "s1",
+        "cwd": "/work/demo",
+        "title": "Fix the greeting",
+        "updated_at_ms": 1764700000000,
+        "pinned": 0,
+        "state": {
+          "busy": true,
+          "busy_since_ms": 1764700000000,
+          "settings": {
+            "mode": "workspace-write",
+            "model": "deepseek-official/deepseek-flash",
+            "sets_mode": true
+          }
+        },
+        "last_error": "rate_limit"
+      }
+    ]
+  },
+  {
+    "type": "records",
+    "follow": 7,
+    "records": [
+      {
+        "line": 6,
+        "time": "2025-12-02T18:26:40.006Z",
+        "items": [
+          {
+            "type": "user",
+            "text": "message 6"
+          }
+        ],
+        "meta": {
+          "cwd": "/work/demo"
+        }
+      },
+      {
+        "line": 7,
+        "time": "2025-12-02T18:26:40.007Z",
+        "items": [
+          {
+            "type": "user",
+            "text": "message 7"
+          }
+        ],
+        "meta": {
+          "cwd": "/work/demo"
+        }
+      }
+    ]
+  },
+  {
+    "type": "reply",
+    "id": 1,
+    "value": {
+      "first_line": 6,
+      "next_line": 8
+    }
+  },
+  {
+    "type": "reply",
+    "id": 1,
+    "value": {
+      "session": "s-new"
+    }
+  },
+  {
+    "type": "decision",
+    "session": "s1",
+    "id": "decision-1",
+    "tool_name": "bash",
+    "input": {},
+    "tool": {
+      "name": "bash",
+      "kind": "command",
+      "command": ""
+    },
+    "ask": {
+      "kind": "permission",
+      "offers": [
+        {
+          "type": "allow"
+        },
+        {
+          "type": "deny"
+        }
+      ]
+    },
+    "reason": "escalate sandbox to danger-full-access: needs the network",
+    "beside": true
+  }
+]

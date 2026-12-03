@@ -50,6 +50,8 @@ public enum Response: Decodable, Sendable {
     case searchHits(sessions: [SessionInfo], messages: [MessageHit])
     /// A `search` ended; `more` when sessions are left before `beforeMs`.
     case searchEnd(more: Bool, beforeMs: UInt64?)
+    /// The session a `start` started.
+    case started(sessionId: String)
     /// A `desktop` request was carried out.
     case done
     /// Where an `upload` put the file on the Mac.
@@ -177,6 +179,8 @@ public enum Response: Decodable, Sendable {
         case "search_end":
             self = .searchEnd(more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false,
                               beforeMs: try c.decodeIfPresent(UInt64.self, forKey: .beforeMs))
+        case "started":
+            self = .started(sessionId: try c.decode(String.self, forKey: .sessionId))
         case "done":
             self = .done
         case "uploaded":

@@ -30,6 +30,12 @@
 "Claude sessions reached: %lld" = "已連線的Claude工作階段：%lld";
 "Choose File…" = "選擇檔案…";
 "Find Automatically" = "自動尋找";
+"Add Aeon to DeepSeek Harness" = "將 Aeon 加入 DeepSeek Harness";
+"Update Aeon in DeepSeek Harness" = "更新 DeepSeek Harness 中的 Aeon";
+"Adding Aeon to DeepSeek Harness…" = "正在將 Aeon 加入 DeepSeek Harness…";
+"Open DeepSeek Harness once to add Aeon to it" = "先開啟一次 DeepSeek Harness，才能將 Aeon 加入其中";
+"Quit DeepSeek Harness first: it takes plugins only while closed" = "請先結束 DeepSeek Harness：它只在關閉時接受外掛";
+"DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness 未接受外掛：%@";
 "Open at Login" = "登入時打開";
 "Open Log" = "打開記錄";
 "Start Daemon" = "啟動守護程式";

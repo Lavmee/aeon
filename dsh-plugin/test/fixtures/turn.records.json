@@ -1,0 +1,108 @@
+[
+  {
+    "line": 0
+  },
+  {
+    "line": 1,
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 2
+  },
+  {
+    "line": 3
+  },
+  {
+    "line": 4
+  },
+  {
+    "line": 5,
+    "time": "2025-12-02T18:26:40.050Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "List the files"
+      }
+    ],
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 6
+  },
+  {
+    "line": 7,
+    "time": "2025-12-02T18:26:42.000Z",
+    "items": [
+      {
+        "type": "thinking",
+        "text": "The person wants a listing."
+      },
+      {
+        "type": "text",
+        "text": "Listing them."
+      },
+      {
+        "type": "call",
+        "id": "call_1",
+        "tool": {
+          "name": "bash",
+          "subject": {
+            "text": "ls"
+          },
+          "kind": "command",
+          "command": "ls\nwc -l *",
+          "description": "List files"
+        }
+      }
+    ],
+    "meta": {
+      "context_tokens": 4200
+    }
+  },
+  {
+    "line": 8
+  },
+  {
+    "line": 9,
+    "time": "2025-12-02T18:26:42.500Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "call_1",
+        "output": "a.txt\nb.txt"
+      }
+    ]
+  },
+  {
+    "line": 10
+  },
+  {
+    "line": 11
+  },
+  {
+    "line": 12,
+    "time": "2025-12-02T18:26:43.000Z",
+    "items": [
+      {
+        "type": "text",
+        "text": "Two files: a.txt and b.txt."
+      }
+    ],
+    "meta": {
+      "context_tokens": 4290
+    }
+  },
+  {
+    "line": 13
+  },
+  {
+    "line": 14
+  },
+  {
+    "line": 15
+  }
+]
