@@ -13,6 +13,10 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
     /// otherwise only in a lower one, and a higher one is picked at the Mac.
     public let raisesOpen: Bool
 
+    /// What the apps call the agent of a session or request that names none, until the Mac has
+    /// listed its agents: Claude Code is every daemon's first.
+    public static let firstName = "Claude"
+
     public init(id: String, name: String, modes: [AgentMode], raisesOpen: Bool = false) {
         self.id = id
         self.name = name

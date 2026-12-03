@@ -304,7 +304,7 @@ struct QuestionAnswersView: View {
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             } else if call.state == .failed {
-                Label("Claude's questions went unanswered", systemImage: "questionmark.bubble")
+                Label("\(model.agentName)'s questions went unanswered", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)
@@ -325,7 +325,7 @@ struct QuestionAnswersView: View {
                 .frame(minHeight: 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Label("Answer to Claude's question", systemImage: "questionmark.bubble")
+                Label("Answer to \(model.agentName)'s question", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)

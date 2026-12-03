@@ -146,8 +146,8 @@ struct LiveStatusView: View {
                 }
             case .writing:
                 working(String(localized: "Writing…"))
-            case .starting:
-                working(String(localized: "Starting Claude…"))
+            case .starting(let agent):
+                working(String(localized: "Starting \(agent)…"))
             case .compacting:
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     CompactingNowRow(since: status.since, now: context.date)

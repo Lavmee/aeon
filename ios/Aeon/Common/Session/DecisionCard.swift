@@ -236,7 +236,7 @@ struct DecisionCard: View {
                 .padding(.top, -6)
         }
         VStack(alignment: .leading, spacing: 6) {
-            Text("What should Claude do instead?")
+            Text("What should \(model.agentName) do instead?")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.inkSecondary)
             TextField("For example: run only the tests first", text: $note, axis: .vertical)
@@ -248,7 +248,7 @@ struct DecisionCard: View {
                 .background(.chatPage, in: .rect(cornerRadius: 16, style: .continuous))
         }
         HStack(spacing: 12) {
-            Text("Claude gets the denial along with this note")
+            Text("\(model.agentName) gets the denial along with this note")
                 .font(.footnote)
                 .foregroundStyle(.inkSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

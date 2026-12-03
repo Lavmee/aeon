@@ -47,6 +47,8 @@ final class SessionModel {
     private(set) var agent: String?
     /// The agent with its modes, once the Mac has listed them.
     var agentInfo: AgentInfo? { AgentCatalog.shared.agent(agent, hostId: hostId) }
+    /// What the texts call the agent.
+    var agentName: String { AgentCatalog.shared.name(agent, hostId: hostId) }
     /// The models the agent's runs start with, which the phone also puts over a Mac session's.
     var models: [ModelOption] { ModelCatalog.shared.models(hostId: hostId, agent: agent) }
     /// The mode this phone's next run in the session starts in: the one picked or a plan went on
@@ -330,9 +332,9 @@ final class SessionModel {
         }
         switch phase {
         case .starting:
-            return SessionStatus(kind: .starting, text: String(localized: "Starting Claude…"), since: nil)
+            return SessionStatus(kind: .starting, text: String(localized: "Starting \(agentName)…"), since: nil)
         case .working:
-            return SessionStatus(kind: .working, text: currentToolText ?? String(localized: "Claude is working…"), since: runStartedAt)
+            return SessionStatus(kind: .working, text: currentToolText ?? String(localized: "\(agentName) is working…"), since: runStartedAt)
         case .idle:
             if run != nil, let task = runTasks.first {
                 let text = runTasks.count == 1
@@ -344,10 +346,10 @@ final class SessionModel {
                 return SessionStatus(kind: .macWaiting, text: String(localized: "Waiting for you on \(hostWord)"), since: desktopTurnStartedAt)
             }
             if desktop?.busy == true {
-                return SessionStatus(kind: .macWorking, text: currentToolText ?? String(localized: "Claude is working on \(hostWord)"), since: desktopTurnStartedAt)
+                return SessionStatus(kind: .macWorking, text: currentToolText ?? String(localized: "\(agentName) is working on \(hostWord)"), since: desktopTurnStartedAt)
             }
             if awaitingClaude, let lastEntryDate, now.timeIntervalSince(lastEntryDate) < 90 {
-                return SessionStatus(kind: .macBusy, text: currentToolText ?? String(localized: "Claude is working on \(hostWord)"), since: nil)
+                return SessionStatus(kind: .macBusy, text: currentToolText ?? String(localized: "\(agentName) is working on \(hostWord)"), since: nil)
             }
             return nil
         }
@@ -361,7 +363,7 @@ final class SessionModel {
     var liveStatus: LiveStatus? {
         _ = statusTick
         guard streamError == nil, unansweredPrompts == 0 else { return nil }
-        if phase == .starting { return LiveStatus(kind: .starting, since: nil, excerpt: nil) }
+        if phase == .starting { return LiveStatus(kind: .starting(agentName), since: nil, excerpt: nil) }
         // Between turns too: `/compact` runs outside of one.
         if let since = compactingSince { return LiveStatus(kind: .compacting, since: since, excerpt: nil) }
         // A step waiting on the Mac shows as running: the row says what it waits for.
@@ -920,7 +922,7 @@ final class SessionModel {
                 transcript.pendingOutgoing.removeAll { $0.index == index }
                 transcript.setUserState(.withdrawn, at: index)
             } catch {
-                runError = Self.tooLate(error)
+                runError = tooLate(error)
             }
         }
     }
@@ -941,7 +943,7 @@ final class SessionModel {
                 guard let index = self.index(of: messageID), waitingText(at: index) != nil else { return }
                 transcript.setUserState(.sent, at: index)
             } catch {
-                runError = Self.tooLate(error)
+                runError = tooLate(error)
             }
         }
     }
@@ -968,7 +970,7 @@ final class SessionModel {
                     transcript.pendingOutgoing[pending].text = text
                 }
             } catch {
-                runError = Self.tooLate(error)
+                runError = tooLate(error)
             }
         }
     }
@@ -978,9 +980,9 @@ final class SessionModel {
         return message.text
     }
 
-    /// The Mac's no, in the app's words: Claude got there first.
-    private static func tooLate(_ error: any Error) -> String {
-        error.localizedDescription.contains("already has") ? String(localized: "Claude has already read this message") : error.localizedDescription
+    /// The Mac's no, in the app's words: the agent got there first.
+    private func tooLate(_ error: any Error) -> String {
+        error.localizedDescription.contains("already has") ? String(localized: "\(agentName) has already read this message") : error.localizedDescription
     }
 
     private func queue(_ text: String, id: String) async {
@@ -1048,7 +1050,7 @@ final class SessionModel {
                 await store.dequeue(id)
                 // A Mac from before runs could be taken over says no while Claude is still at it.
                 runError = Self.isAlreadyRunning(error)
-                    ? String(localized: "Claude is still working in this session on \(hostWord). Send it once Claude is done.")
+                    ? String(localized: "\(agentName) is still working in this session on \(hostWord). Send it once \(agentName) is done.")
                     : error.localizedDescription
             }
         }
@@ -1151,7 +1153,7 @@ final class SessionModel {
                     runCompactingSince = since
                 case .turnEnded(let report):
                     if report.outcome == .failed || report.outcome == .stepLimit && report.error != nil {
-                        runError = explain(report.error ?? String(localized: "Claude ended the turn with an error"))
+                        runError = explain(report.error ?? String(localized: "\(agentName) ended the turn with an error"))
                     }
                     showTurnEnd(turnSummary(of: report), atLine: report.nextLine)
                     if turnFollows {
@@ -1188,7 +1190,7 @@ final class SessionModel {
                     if !runReachedClaude { markNotSent() }
                 case .finished(_, let exitCode):
                     if let exitCode, exitCode != 0, runError == nil, !stopAsked {
-                        runError = String(localized: "Claude exited with code \(Int(exitCode))")
+                        runError = String(localized: "\(agentName) exited with code \(Int(exitCode))")
                     }
                 case .started, .unknown:
                     break
@@ -1275,7 +1277,7 @@ final class SessionModel {
             guard runLost else { return }
             // A Mac from before runs could be taken over, or one that couldn't say: what became of
             // the run, the transcript tells.
-            transcript.append(.custom(.incoming, Notice(text: String(localized: "Connection to \(hostWord) lost — Claude may have kept working there"))))
+            transcript.append(.custom(.incoming, Notice(text: String(localized: "Connection to \(hostWord) lost — \(agentName) may have kept working there"))))
             endRun()
         }
     }
@@ -1515,7 +1517,7 @@ final class SessionModel {
     /// Why the Mac didn't compact, in the app's words where they are known.
     private func compactionError(_ reason: String) -> String {
         if reason.contains("is working") {
-            return String(localized: "Claude is still working: the conversation can be compacted once it's done")
+            return String(localized: "\(agentName) is still working: the conversation can be compacted once it's done")
         }
         if reason.contains("not open") {
             return String(localized: "The session is no longer open on \(hostWord)")
@@ -1706,7 +1708,8 @@ struct LiveStatus: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case thinking
         case writing
-        case starting
+        /// The agent's process starts: its name.
+        case starting(String)
         /// Claude Code compacts the conversation: no step of Claude's shows meanwhile.
         case compacting
         /// Back from the background, the phone doesn't know yet: the Mac's name.

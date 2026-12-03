@@ -557,7 +557,7 @@ final class AppModel {
                     }
                     relay.finish()
                     if waiting {
-                        continuation.resume(throwing: RemoteError(String(localized: "Claude didn't start")))
+                        continuation.resume(throwing: RemoteError(String(localized: "\(AgentCatalog.shared.name(nil, hostId: hostId)) didn't start")))
                     }
                 } catch {
                     relay.finish(throwing: error)

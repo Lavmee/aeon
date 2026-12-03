@@ -102,7 +102,8 @@ final class Notifier {
         for (id, decision) in waiting where !told.contains(id) {
             told.insert(id)
             guard defaults.bool(forKey: Setting.decisions), !quiet else { continue }
-            post(id: id, title: decision.title ?? "Claude", subtitle: decision.request.tool.name,
+            let agent = model.sessions.first { $0.id == decision.sessionId }?.agent
+            post(id: id, title: decision.title ?? AgentCatalog.shared.name(agent, hostId: hostId), subtitle: decision.request.tool.name,
                  body: Self.what(decision.request), category: Self.isPlain(decision.request) ? Self.decisionCategory : Self.questionCategory)
         }
 

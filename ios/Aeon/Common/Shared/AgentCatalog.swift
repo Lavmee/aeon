@@ -29,6 +29,12 @@ final class AgentCatalog {
         return agents.first { $0.id == id }
     }
 
+    /// What the texts call the Mac's agent of this id: its own name once the Mac has listed its
+    /// agents; until then the id, or for none the name of the first.
+    func name(_ id: String?, hostId: String?) -> String {
+        agent(id, hostId: hostId)?.name ?? id ?? AgentInfo.firstName
+    }
+
     /// Asks the Mac for its agents, unless it was asked in the last ten minutes.
     func refresh(hostId: String, host: RemoteHost) async {
         if let last = asked[hostId], Date.now.timeIntervalSince(last) < 600 { return }

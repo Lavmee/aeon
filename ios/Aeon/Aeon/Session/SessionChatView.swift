@@ -47,7 +47,7 @@ struct SessionChatView: View {
         }
         .chatEmptyState(
             title: model.isLoaded ? String(localized: "Nothing here yet") : String(localized: "Loading…"),
-            message: model.isLoaded ? String(localized: "Tell Claude what to do in this session.") : nil
+            message: model.isLoaded ? String(localized: "Tell \(model.agentName) what to do in this session.") : nil
         )
         .environment(model)
         // The model and effort, out of the composer's chip, over the whole chat.
@@ -108,7 +108,7 @@ struct SessionChatView: View {
         .sensoryFeedback(.warning, trigger: model.unansweredPrompts) { old, new in new > old }
         .onChange(of: model.unansweredPrompts) { old, new in
             if new > old, let request = model.pendingPrompt {
-                AccessibilityNotification.Announcement(String(localized: "Claude wants: \(request.tool.name)")).post()
+                AccessibilityNotification.Announcement(String(localized: "\(model.agentName) wants: \(request.tool.name)")).post()
             }
         }
         .sheet(item: $model.selectedTool) { detail in
@@ -161,7 +161,7 @@ private struct SessionMenu: View {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
                 Label("Always Decide on \(model.hostWord)", systemImage: "desktopcomputer")
-                Text("Claude's questions will stay on \(model.hostWord)")
+                Text("\(model.agentName)'s questions will stay on \(model.hostWord)")
             }
         }
     }

@@ -40,7 +40,7 @@ struct NewSessionScreen: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Claude is starting on \(model.host?.word ?? "Mac")…")
+                        Text("\(agentName) is starting on \(model.host?.word ?? "Mac")…")
                             .textStyle(.footnote, weight: .medium)
                             .foregroundStyle(.inkSecondary)
                         Spacer(minLength: 0)
@@ -50,7 +50,7 @@ struct NewSessionScreen: View {
                 }
                 NewSessionField(folderName: folder.map { URL(fileURLWithPath: $0).lastPathComponent }, isStarting: isStarting,
                                 commands: model.currentHostId.map { CommandCatalog.shared.commands(hostId: $0, cwd: folder) } ?? [],
-                                agent: agent, mode: mode, choice: runChoice, card: $runSettingsAnchor,
+                                agent: agent, agentName: agentName, mode: mode, choice: runChoice, card: $runSettingsAnchor,
                                 models: ModelCatalog.shared.models(hostId: model.currentHostId), start: start)
             }
             .composerBackdrop()
@@ -67,7 +67,7 @@ struct NewSessionScreen: View {
         }
         .chatAppearance(.remote)
         .chatEmptyState {
-            FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name) {
+            FolderList(choice: choice, folders: model.recentFolders, macName: model.host?.name, agentName: agentName) {
                 typedFolder = folder ?? ""
                 isTypingFolder = true
             }
@@ -90,7 +90,7 @@ struct NewSessionScreen: View {
                 if !path.isEmpty { choice.pick(path) }
             }
         } message: {
-            Text("The full path of the folder to start Claude in.")
+            Text("The full path of the folder to start \(agentName) in.")
         }
         .onAppear {
             if let initialFolder, folder == nil { choice.pick(initialFolder) }
@@ -118,6 +118,10 @@ struct NewSessionScreen: View {
     /// The Mac's first agent, which a new session is of.
     private var agent: AgentInfo? {
         AgentCatalog.shared.agent(nil, hostId: model.currentHostId)
+    }
+
+    private var agentName: String {
+        AgentCatalog.shared.name(nil, hostId: model.currentHostId)
     }
 
     private var mode: Binding<String?> {
@@ -154,6 +158,7 @@ private struct NewSessionField: View {
     /// What a session in the folder can run as `/name`.
     let commands: [SlashCommand]
     let agent: AgentInfo?
+    let agentName: String
     @Binding var mode: String?
     let choice: RunChoice
     @Binding var card: CGRect?
@@ -164,7 +169,7 @@ private struct NewSessionField: View {
 
     var body: some View {
         ComposerCard(
-            placeholder: folderName.map { String(localized: "What should Claude do in \($0)?") } ?? String(localized: "What should Claude do?"),
+            placeholder: folderName.map { String(localized: "What should \(agentName) do in \($0)?") } ?? String(localized: "What should \(agentName) do?"),
             text: $text,
             action: isStarting ? .busy : .send(enabled: canStart),
             onSend: {
@@ -208,6 +213,7 @@ private struct FolderList: View {
     let choice: FolderChoice
     let folders: [String]
     let macName: String?
+    let agentName: String
     let typeFolder: () -> Void
 
     /// As many as fit over the composer; the rest are under "Other Folder…".
@@ -218,10 +224,10 @@ private struct FolderList: View {
         let rest = folders.filter { !listed.contains($0) }
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Where Should Claude Work?")
+                Text("Where Should \(agentName) Work?")
                     .font(.title2.bold())
                     .foregroundStyle(.ink)
-                Text("Claude will start in this folder on \(macName ?? "Mac").")
+                Text("\(agentName) will start in this folder on \(macName ?? "Mac").")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
             }

@@ -5,6 +5,7 @@ import SwiftUI
 /// when it last changed, and under them one line more: what it waits for or does, or what was last
 /// asked of it. In the drawer, the mark and the title alone, on one line.
 struct SessionRow: View {
+    @Environment(AppModel.self) private var app
     let session: SessionInfo
     /// The drawer's: the mark says what the session waits for or does, the title which it is.
     var isCompact = false
@@ -112,7 +113,8 @@ struct SessionRow: View {
                 .frame(width: 8, height: 8)
                 .accessibilityLabel("Needs you")
         case .running:
-            WorkingDot(size: 8, column: 8, isActive: animates, label: String(localized: "Claude is working"))
+            WorkingDot(size: 8, column: 8, isActive: animates,
+                       label: String(localized: "\(AgentCatalog.shared.name(session.agent, hostId: app.currentHostId)) is working"))
                 .frame(height: 8)
         case .none:
             Color.clear.frame(width: 8, height: 8)

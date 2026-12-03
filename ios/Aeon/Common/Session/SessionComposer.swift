@@ -75,7 +75,7 @@ struct SessionComposer: View {
 
     private var placeholder: String {
         if model.isOffline { return String(localized: "Will send when the connection is back") }
-        return isBusy ? String(localized: "Add a note for Claude…") : String(localized: "Reply to Claude…")
+        return isBusy ? String(localized: "Add a note for \(model.agentName)…") : String(localized: "Reply to \(model.agentName)…")
     }
 
     private var isBusy: Bool {

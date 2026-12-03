@@ -66,7 +66,7 @@ struct PlanDecisionCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 } else if model.turnChanges() == nil {
-                    Text("Claude hasn't changed anything yet")
+                    Text("\(model.agentName) hasn't changed anything yet")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 }
