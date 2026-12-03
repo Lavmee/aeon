@@ -46,7 +46,7 @@ struct MacTranscript: View {
                     if model.isLoaded {
                         Text("Nothing here yet")
                             .font(.headline)
-                        Text("Tell Claude what to do in this session.")
+                        Text("Tell \(model.agentName) what to do in this session.")
                             .foregroundStyle(.inkSecondary)
                     } else {
                         ProgressView()

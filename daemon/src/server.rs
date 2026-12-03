@@ -15,7 +15,7 @@ use iroh::{Endpoint, EndpointId};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agents::claude;
+use crate::agents::{self, claude};
 use crate::changes::Changes;
 use crate::commands::Commands;
 use crate::desktop::{ContextUsage, Desktop, DesktopEvent, PermissionAsk};
@@ -258,11 +258,18 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), session = %session_id, pinned, "sidebar pin set");
             write_frame(send, &Response::Done).await
         }
-        Request::ListCommands { cwd } => {
-            write_frame(send, &Response::Commands { commands: daemon.commands.for_phone(&cwd) }).await
+        Request::ListAgents => write_frame(send, &Response::Agents { agents: agents::list() }).await,
+        Request::ListCommands { cwd, agent } => {
+            let commands =
+                if agents::is_claude(agent.as_deref()) { daemon.commands.for_phone(&cwd) } else { Vec::new() };
+            write_frame(send, &Response::Commands { commands }).await
         }
-        Request::ListModels => {
-            let models = daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await;
+        Request::ListModels { agent } => {
+            let models = if agents::is_claude(agent.as_deref()) {
+                daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await
+            } else {
+                Vec::new()
+            };
             write_frame(send, &Response::Models { models }).await
         }
         Request::WithdrawMessage { session_id, id } => {
@@ -350,7 +357,7 @@ async fn dispatch(
             tracing::info!(peer = %peer.fmt_short(), via, "push notifications set");
             write_frame(send, &Response::Done).await
         }
-        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins } => {
+        Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins, events } => {
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
                     bail!("unknown permission mode {mode}");
@@ -415,7 +422,7 @@ async fn dispatch(
             };
             // The run goes on when this stream is lost, until Claude exits: it is no longer
             // running then, whatever became of the stream.
-            let (client, stream) = run::client();
+            let (client, stream) = run::client(events == Some(true));
             let claude = async move {
                 let outcome = run::run(spec, client, controlled).await;
                 drop(guard);
@@ -424,8 +431,8 @@ async fn dispatch(
             let (outcome, ()) = tokio::join!(claude, run::follow(stream, reader, send));
             outcome
         }
-        Request::AttachRun { session_id } => {
-            let (client, stream) = run::client();
+        Request::AttachRun { session_id, events } => {
+            let (client, stream) = run::client(events == Some(true));
             let found = daemon.running.lock().unwrap().get_mut(&session_id).is_some_and(|info| {
                 info.peer = peer;
                 info.controls.send(run::Control::Join(client)).is_ok()
@@ -441,6 +448,27 @@ async fn dispatch(
         }
         Request::Search { query, limit, before_ms, session_id } => {
             search(daemon, query, limit, before_ms, session_id, reader, send).await
+        }
+        Request::Reply { session_id, request_id, reply } => {
+            if daemon.desktop.holds(&session_id, &request_id) {
+                daemon.desktop.reply(&session_id, &request_id, reply)?;
+                return write_frame(send, &Response::Done).await;
+            }
+            let (done, taken) = tokio::sync::oneshot::channel();
+            let sent = daemon
+                .running
+                .lock()
+                .unwrap()
+                .get(&session_id)
+                .is_some_and(|info| info.controls.send(run::Control::Reply(request_id, reply, done)).is_ok());
+            if !sent {
+                bail!("this permission request is no longer waiting");
+            }
+            match taken.await {
+                Ok(Ok(())) => write_frame(send, &Response::Done).await,
+                Ok(Err(why)) => bail!("{why}"),
+                Err(_) => bail!("Claude has finished in this session"),
+            }
         }
         Request::RunInput { session_id, input } => {
             let (reply, taken) = tokio::sync::oneshot::channel();
@@ -862,14 +890,17 @@ fn context_frame(context: ContextUsage) -> Response {
     }
 }
 
-fn permission_request(ask: &PermissionAsk) -> Response {
+fn permission_request(waiting: &PermissionAsk) -> Response {
+    let tool = claude::tool(&waiting.tool_name, &waiting.input);
     Response::PermissionRequest {
-        request_id: ask.request_id.clone(),
-        tool_name: ask.tool_name.clone(),
-        input: ask.input.clone(),
-        tool_use_id: ask.tool_use_id.clone(),
-        description: ask.description.clone(),
-        tool: Some(claude::tool(&ask.tool_name, &ask.input)),
+        request_id: waiting.request_id.clone(),
+        tool_name: waiting.tool_name.clone(),
+        input: waiting.input.clone(),
+        tool_use_id: waiting.tool_use_id.clone(),
+        description: waiting.description.clone(),
+        ask: Some(claude::ask(&tool)),
+        tool: Some(tool),
+        parent_call: waiting.parent_call.clone(),
     }
 }
 
@@ -920,12 +951,14 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Run { .. } => "run",
         Request::AttachRun { .. } => "attach_run",
         Request::RunInput { .. } => "run_input",
+        Request::Reply { .. } => "reply",
         Request::Search { .. } => "search",
         Request::Desktop { .. } => "desktop",
         Request::Pin { .. } => "pin",
         Request::Upload { .. } => "upload",
         Request::ListCommands { .. } => "list_commands",
-        Request::ListModels => "list_models",
+        Request::ListAgents => "list_agents",
+        Request::ListModels { .. } => "list_models",
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
         Request::DecisionRoute { .. } => "decision_route",

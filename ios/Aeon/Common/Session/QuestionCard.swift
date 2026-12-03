@@ -240,21 +240,18 @@ struct QuestionCard: View {
         }
     }
 
-    /// The answers by question, as Claude Code takes them: the labels picked, joined.
+    /// The answers by question: the labels picked, in the options' order, and what was written.
     private func finish() {
         let questions = questions
-        var answers: [String: JSONValue] = [:]
+        var answers: [QuestionReply] = []
         for (offset, question) in questions.enumerated() where !skipped.contains(offset) {
             let labels = (picks[offset] ?? []).sorted().compactMap { question.options.indices.contains($0) ? question.options[$0].label : nil }
-            let all = labels + [ownText(offset)].compactMap { $0 }
-            if !all.isEmpty { answers[question.question] = .string(all.joined(separator: ", ")) }
+            let text = ownText(offset)
+            if !labels.isEmpty || text != nil {
+                answers.append(QuestionReply(question: question.question, picked: labels, text: text))
+            }
         }
-        guard !answers.isEmpty, case .object(var input) = request.input else {
-            model.answer(request, allow: false)
-            return
-        }
-        input["answers"] = .object(answers)
-        model.answer(request, allow: true, input: .object(input))
+        model.answer(request, answers.isEmpty ? SessionModel.declining(request) : .answers(answers))
     }
 }
 
@@ -307,7 +304,7 @@ struct QuestionAnswersView: View {
                 .frame(maxWidth: 300, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             } else if call.state == .failed {
-                Label("Claude's questions went unanswered", systemImage: "questionmark.bubble")
+                Label("\(model.agentName)'s questions went unanswered", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)
@@ -328,7 +325,7 @@ struct QuestionAnswersView: View {
                 .frame(minHeight: 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Label("Answer to Claude's question", systemImage: "questionmark.bubble")
+                Label("Answer to \(model.agentName)'s question", systemImage: "questionmark.bubble")
                     .font(.subheadline)
                     .foregroundStyle(.inkSecondary)
                     .frame(minHeight: 32)

@@ -3,6 +3,8 @@
 use std::io::Write;
 use std::path::PathBuf;
 
+use aeon_proto::decision::{Ask, Offer, Reply};
+use aeon_proto::run::RunEvent;
 use aeon_proto::timeline::{Item, Subject};
 use aeon_proto::{
     ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
@@ -62,11 +64,9 @@ enum Command {
     Decide {
         session_id: String,
         request_id: String,
-        /// allow | deny
+        /// `allow`, `all-edits`, `deny[:why]`, `approve[:mode]`, `revise[:what]` or `pass`, as the
+        /// decision's offers say; `pass` leaves it to the window on the Mac.
         answer: String,
-        /// The decision waits in the daemon's run, not in a session open on the Mac.
-        #[arg(long)]
-        run: bool,
     },
     /// Print a session's transcript and follow it.
     Tail {
@@ -133,12 +133,22 @@ enum Command {
     Upload {
         file: PathBuf,
     },
+    /// The agents the Mac serves sessions of, with their permission modes, as the phone's mode
+    /// menu offers them.
+    Agents,
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
     Commands {
         cwd: String,
+        /// The agent's id (`aeon agents`); none for the first.
+        #[arg(long)]
+        agent: Option<String>,
     },
     /// The models a run can start with, as the phone's model menu lists them.
-    Models,
+    Models {
+        /// The agent's id (`aeon agents`); none for the first.
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// Where the decisions of sessions open on the Mac go; with a route, set it first:
     /// while-open | phone | mac.
     Route {
@@ -182,6 +192,9 @@ enum Command {
         /// Answer permission prompts automatically: allow | deny.
         #[arg(long)]
         auto: Option<String>,
+        /// Print the run's events, as the apps take them, rather than Claude's own messages.
+        #[arg(long)]
+        events: bool,
     },
     /// Take over the daemon's run in a session, as a phone does when its app is back in front:
     /// what Claude still asks, then the run as `run` prints it. The stream the run had ends.
@@ -190,6 +203,9 @@ enum Command {
         /// Answer permission prompts automatically: allow | deny.
         #[arg(long)]
         auto: Option<String>,
+        /// Print the run's events, as the apps take them, rather than Claude's own messages.
+        #[arg(long)]
+        events: bool,
     },
 }
 
@@ -333,8 +349,9 @@ async fn main() -> Result<()> {
                             send.finish()?;
                         }
                     }
-                    Response::PermissionRequest { request_id, tool_name, input, .. } => {
+                    Response::PermissionRequest { request_id, tool_name, input, ask, .. } => {
                         println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                        println!("  takes: {}", offers(ask.as_ref()));
                         let decision = match answer.as_deref() {
                             Some("allow") => DesktopDecision::Allow,
                             Some("deny") => DesktopDecision::Deny,
@@ -393,9 +410,29 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Commands { cwd } => {
+        Command::Agents => {
             let conn = connect(&endpoint, &home).await?;
-            let (mut send, mut recv) = request(&conn, &Request::ListCommands { cwd }).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListAgents).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Agents { agents }) => {
+                    for agent in agents {
+                        let raises = if agent.raises_open { "" } else { ", open sessions only lower their mode" };
+                        println!("{}  {}{raises}", agent.id, agent.name);
+                        for mode in agent.modes {
+                            let rank = mode.rank.map_or("-".to_string(), |r| r.to_string());
+                            let offered = if mode.offered { "" } else { "  (not offered)" };
+                            println!("  {rank} {}  {} [{:?}]{offered}", mode.id, mode.title, mode.kind);
+                        }
+                    }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Commands { cwd, agent } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListCommands { cwd, agent }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Commands { commands }) => {
@@ -408,9 +445,9 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Models => {
+        Command::Models { agent } => {
             let conn = connect(&endpoint, &home).await?;
-            let (mut send, mut recv) = request(&conn, &Request::ListModels).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListModels { agent }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
                 Some(Response::Models { models }) => {
@@ -427,7 +464,14 @@ async fn main() -> Result<()> {
                             )
                         };
                         let fast = if m.fast_mode { ", fast mode" } else { "" };
-                        println!("{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
+                        let place = if m.is_default {
+                            "default  "
+                        } else if m.more {
+                            "more  "
+                        } else {
+                            ""
+                        };
+                        println!("{place}{}{resolved}  {}  [{effort}{fast}]", m.value, m.display_name);
                     }
                 }
                 Some(Response::Error { message }) => bail!(message),
@@ -519,39 +563,24 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        Command::Decide { session_id, request_id, answer, run } => {
-            let allow = match answer.as_str() {
-                "allow" => true,
-                "deny" => false,
-                other => bail!("answer allow or deny, not {other}"),
+        Command::Decide { session_id, request_id, answer } => {
+            let reply = match answer.split_once(':').unwrap_or((answer.as_str(), "")) {
+                ("allow", "") => Reply::Allow,
+                ("all-edits", "") => Reply::AllowAlways { scope: "edits".into() },
+                ("deny", note) => Reply::Deny { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
+                ("approve", mode) => Reply::Approve { mode: Some(mode).filter(|m| !m.is_empty()).map(str::to_string) },
+                ("revise", note) => Reply::Revise { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
+                ("pass", "") => Reply::Pass,
+                _ => bail!("answer allow, all-edits, deny[:why], approve[:mode], revise[:what] or pass, not {answer}"),
             };
             let conn = connect(&endpoint, &home).await?;
-            if run {
-                let input = RunInput::PermissionDecision {
-                    request_id,
-                    allow,
-                    message: None,
-                    updated_input: None,
-                    updated_permissions: None,
-                };
-                let (mut send, mut recv) = request(&conn, &Request::RunInput { session_id, input }).await?;
-                send.finish()?;
-                match recv.next::<Response>().await? {
-                    Some(Response::Done) => {}
-                    Some(Response::Error { message }) => bail!(message),
-                    None => bail!("the daemon is older than run_input"),
-                    other => bail!("unexpected answer: {other:?}"),
-                }
-            } else {
-                let decision = if allow { DesktopDecision::Allow } else { DesktopDecision::Deny };
-                let action = DesktopAction::Decide {
-                    request_id,
-                    decision,
-                    message: None,
-                    updated_input: None,
-                    updated_permissions: None,
-                };
-                desktop(&conn, &session_id, action).await?;
+            let (mut send, mut recv) = request(&conn, &Request::Reply { session_id, request_id, reply }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Done) => {}
+                Some(Response::Error { message }) => bail!(message),
+                None => bail!("the daemon is older than reply"),
+                other => bail!("unexpected answer: {other:?}"),
             }
             println!("{answer} sent");
         }
@@ -576,7 +605,7 @@ async fn main() -> Result<()> {
             desktop(&conn, &session_id, DesktopAction::Override { model, effort, title }).await?;
             println!("override sent");
         }
-        Command::Run { prompt, session, cwd, mode, model, effort, fast, auto } => {
+        Command::Run { prompt, session, cwd, mode, model, effort, fast, auto, events } => {
             let conn = connect(&endpoint, &home).await?;
             let req = Request::Run {
                 session_id: session,
@@ -589,13 +618,15 @@ async fn main() -> Result<()> {
                 fast: fast.then_some(true),
                 // Lost, the run is taken over again with `attach`.
                 rejoins: Some(true),
+                events: events.then_some(true),
             };
             let (send, recv) = request(&conn, &req).await?;
             print_run(send, recv, auto.as_deref()).await?;
         }
-        Command::Attach { session_id, auto } => {
+        Command::Attach { session_id, auto, events } => {
             let conn = connect(&endpoint, &home).await?;
-            let (send, recv) = request(&conn, &Request::AttachRun { session_id }).await?;
+            let (send, recv) =
+                request(&conn, &Request::AttachRun { session_id, events: events.then_some(true) }).await?;
             print_run(send, recv, auto.as_deref()).await?;
         }
     }
@@ -631,12 +662,25 @@ async fn print_run(mut send: SendStream, mut recv: FrameReader<RecvStream>, auto
                     send.finish()?;
                 }
             }
+            Response::RunEvent { event } => {
+                if let Some(text) = describe_run_event(&event) {
+                    println!("{text}");
+                }
+                match event {
+                    RunEvent::Tasks { tasks: now } => tasks = now.into_iter().map(|task| task.id).collect(),
+                    RunEvent::TurnEnded { .. } if !std::mem::take(&mut turn_follows) && tasks.is_empty() => {
+                        send.finish()?;
+                    }
+                    _ => {}
+                }
+            }
             Response::MessageSent { id } => {
                 println!("→ message {id} went to Claude, its turn follows");
                 turn_follows = true;
             }
-            Response::PermissionRequest { request_id, tool_name, input, description, .. } => {
+            Response::PermissionRequest { request_id, tool_name, input, description, ask, .. } => {
                 println!("? {tool_name} wants: {}", truncate(&input.to_string(), 300));
+                println!("  takes: {}", offers(ask.as_ref()));
                 if let Some(d) = description {
                     println!("  ({d})");
                 }
@@ -738,6 +782,28 @@ fn short_path(p: &str) -> String {
 
 /// One line for a transcript entry, or None for bookkeeping entries.
 /// One line of a record's item, as the tail prints it.
+/// The replies a decision takes, as `decide` names them.
+fn offers(ask: Option<&Ask>) -> String {
+    let Some(ask) = ask else { return "(an older daemon doesn't say)".into() };
+    let named: Vec<String> = ask
+        .offers
+        .iter()
+        .map(|offer| match offer {
+            Offer::Allow => "allow".into(),
+            Offer::AllowAlways { scope } if scope == "edits" => "all-edits".into(),
+            Offer::AllowAlways { scope } => format!("always:{scope}"),
+            Offer::Deny { note: true } => "deny[:why]".into(),
+            Offer::Deny { note: false } => "deny".into(),
+            Offer::Answers => "answers".into(),
+            Offer::Approve { modes } if modes.is_empty() => "approve".into(),
+            Offer::Approve { modes } => format!("approve[:{}]", modes.join("|")),
+            Offer::Revise => "revise[:what]".into(),
+            Offer::Unknown => "?".into(),
+        })
+        .collect();
+    format!("{:?}: {}", ask.kind, named.join(", "))
+}
+
 fn describe_item(item: &Item) -> Option<String> {
     let line = |text: &str| truncate(&text.replace('\n', " "), 160);
     Some(match item {
@@ -776,6 +842,33 @@ fn describe_entry(e: &Value) -> Option<String> {
         "custom-title" => Some(format!("title     {}", e.get("customTitle")?.as_str()?)),
         _ => None,
     }
+}
+
+/// A run's event as a line, as the apps show it; `None` for one they show only as a state.
+fn describe_run_event(event: &RunEvent) -> Option<String> {
+    Some(match event {
+        RunEvent::Started { session_id } => format!("● session {session_id}"),
+        RunEvent::TurnStarted => "● turn".into(),
+        RunEvent::ThinkingStarted => "… thinking".into(),
+        RunEvent::Thinking { text } => format!("… {}", truncate(text, 200)),
+        RunEvent::Tasks { tasks } => {
+            let titles: Vec<_> = tasks.iter().map(|task| task.title.as_deref().unwrap_or(&task.id)).collect();
+            format!("◌ tasks: {}", if titles.is_empty() { "none".into() } else { titles.join(", ") })
+        }
+        RunEvent::Compacting { since_ms: Some(_) } => "◌ compacting the conversation".into(),
+        RunEvent::Compacting { since_ms: None } => "◌ conversation compacted".into(),
+        RunEvent::TurnEnded { outcome, error, duration_ms, steps, limit_share, session_cost_usd, next_line } => {
+            let mut told = vec![format!("{outcome:?}")];
+            told.extend(error.as_ref().map(|e| format!("error: {}", truncate(e, 200))));
+            told.extend(duration_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.0)));
+            told.extend(steps.map(|n| format!("{n} steps")));
+            told.extend(limit_share.map(|share| format!("{share:.1}% of the five-hour limit")));
+            told.extend(session_cost_usd.map(|usd| format!("session ${usd:.2}")));
+            told.extend(next_line.map(|line| format!("before line {line}")));
+            format!("✓ turn ended: {}", told.join(", "))
+        }
+        RunEvent::ThinkingEnded | RunEvent::Unknown => return None,
+    })
 }
 
 fn describe_event(e: &Value) -> Option<String> {

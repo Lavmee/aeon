@@ -47,7 +47,8 @@ struct SessionComposer: View {
                             .minimumScaleFactor(0.85)
                             .padding(.horizontal, 4)
                     } else {
-                        RunSettingsButtons(mode: $model.mode, choice: model.choice, models: models, card: $model.runSettingsAnchor)
+                        RunSettingsButtons(agent: model.agentInfo, mode: $model.mode, choice: model.choice, models: models,
+                                           card: $model.runSettingsAnchor)
                     }
                 }
             }
@@ -58,23 +59,23 @@ struct SessionComposer: View {
 
     @ViewBuilder
     private func card(for request: PermissionRequest) -> some View {
-        switch request.tool.lone {
+        switch request.ask.kind {
         case .questions:
             QuestionCard(request: request)
         case .plan:
             PlanDecisionCard(request: request)
-        case nil:
+        case .permission, .unknown:
             DecisionCard(request: request, cwd: model.cwd, counter: model.promptCounter)
         }
     }
 
     private var models: [ModelOption] {
-        ModelCatalog.shared.models(hostId: model.hostId)
+        model.models
     }
 
     private var placeholder: String {
         if model.isOffline { return String(localized: "Will send when the connection is back") }
-        return isBusy ? String(localized: "Add a note for Claude…") : String(localized: "Reply to Claude…")
+        return isBusy ? String(localized: "Add a note for \(model.agentName)…") : String(localized: "Reply to \(model.agentName)…")
     }
 
     private var isBusy: Bool {

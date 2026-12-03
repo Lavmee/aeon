@@ -93,8 +93,9 @@ new ones.
 - Don't pass off `total_cost_usd` from `result` as a turn's price: it is the price of the whole
   session from its start at API rates (with `--resume` Claude Code continues the count from the
   `cost-state` record in the transcript). A subscription doesn't pay per turn: at the end of a turn
-  the phone shows how far the turn moved the five-hour limit (`limitShare` in `TurnSummary`, from
-  the turn's `rate_limit_event`), and dollars only to an account without limits.
+  the phone shows how far the turn moved the five-hour limit (`limit_share` in the run's
+  `turn_ended`, which the daemon measures from the turn's `rate_limit_event`s: `TurnShare` in
+  `daemon/src/limits.rs`), and dollars only to an account without limits.
 
 ## What to know about Claude on the Mac
 
@@ -115,6 +116,13 @@ new ones.
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
   plan can't be started from the phone: only the card on the Mac can leave plan mode
   ([docs/limits.md](docs/limits.md) says why).
+- A decision reaches the apps with `ask`: what it is (a permission, questions, a plan) and the
+  replies its agent takes (`Offer` in `proto/src/decision.rs`). The apps offer only those and
+  answer any decision with `reply`; the daemon's Claude adapter
+  (`daemon/src/agents/claude/decision.rs`) checks the reply and puts it in Claude Code's terms:
+  answers into the call's `updated_input`, "Allow All Edits" and a plan's mode into
+  `updated_permissions`. What Claude reads of a refusal the phone writes, in the person's
+  language.
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,
@@ -136,7 +144,7 @@ new ones.
   shows it as the chat's last row, "Compacting the conversation", as the desktop does: for a
   session on the Mac by `compacting_since` in its state, which the mod's `session.compact` hook
   sets (`compact_start`, `compact_end`, whatever started it); in a daemon run by Claude's own
-  `system` `status` `compacting` (`SessionModel.compactingSince`). A mod from a session opened
+  `system` `status` `compacting`, which the run tells as `compacting` (`SessionModel.compactingSince`). A mod from a session opened
   before the update doesn't tell, and the phone shows "Thinking" meanwhile.
 - A Mac session's mode, model and effort belong to the desktop: it starts the process with
   `--model`, `--effort`, `--permission-mode` and changes them over a channel of its own we can't
@@ -146,7 +154,10 @@ new ones.
   answers `known: false` until it has seen the session's poll, and the mod repeats. The phone
   changes the mode with the same desktop tool (`set_session_permission_mode`), which from within the
   session only goes down (`plan` < `default` < `acceptEdits` < `auto` < `bypassPermissions`); up
-  only through the card on the Mac, so such items are disabled in the phone's menu. Up is possible
+  only through the card on the Mac, so such items are disabled in the phone's menu. That order and
+  rule are Claude's entry in the agents' catalog (`daemon/src/agents/claude/info.rs`: each mode's
+  `rank`, `raises_open: false`), which the apps get with `list_agents` and go by
+  (`AgentInfo.canMoveOpen`). Up is possible
   through an answer to a permission: "Allow All Edits" is `setMode acceptEdits` in
   `updated_permissions`, as "Yes, allow all edits" in Claude Code; the desktop follows the mode the
   process reports (`system/status`) and switches its menu itself. A session at the desktop can't
@@ -179,8 +190,8 @@ new ones.
   takes a turn itself. In stream-json that is `system` `task_started` and `task_notification` (one
   per task). The daemon tracks the tasks (`Bridge::tasks`), keeps stdin open while a client may come
   back, and on `attach_run` says whether a turn is under way (`in_turn` in `run_attached`) and
-  repeats the live tasks. By them the phone doesn't close its stream after a turn (`runTasks` in
-  `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
+  repeats the live tasks (`tasks` in the run's events). By them the phone doesn't close its stream
+  after a turn (`runTasks` in `SessionModel`), shows "In the background: …" over the field, and a message goes into the same
   run. To a `run` in a session where a run is already under way, the daemon answers "already
   running": the phone then takes the run over with `attach_run` and writes there, and to an old
   daemon that can't, it explains the refusal. A session resumed after its process died with a task
@@ -197,7 +208,7 @@ new ones.
   back or changes it (`WithdrawMessage`, `EditMessage` by the phone's message id); once Claude Code
   has it, it can't be taken back. When the client goes, what was held still goes, and stdin closes
   after. Having given Claude what was held, the daemon run says so with a `message_sent` frame
-  before the turn's `result`: the phone then doesn't close its side after that `result`
+  before the turn's end (`turn_ended`): the phone then doesn't close its side after that end
   (`turnFollows` in `SessionModel`), or the daemon would refuse the permissions in the message's
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
   · Edit · Unsend". In a session on the Mac whose mod `steers` (Claude Code 2.1.333 or later) it
@@ -307,13 +318,21 @@ new ones.
   older than 6 hours, on `list_models` the daemon starts Claude just for these requests: no message,
   with `--no-session-persistence` and `disableAllHooks`, so the model isn't called and no session is
   written (about 10 s for 14 models). A daemon run with other models in its `initialize` makes the
-  list old. The last list is in `models.json` (`FORMAT`: a list of an older format is asked again).
+  list old. The last list is in `models.json` (`FORMAT`: a list of an older format is asked again);
+  until there is one, the daemon gives the aliases Claude Code always takes (`default`, `opus`,
+  `sonnet`, `haiku`). The daemon marks the model a run without `model` gets (`is_default`) and the
+  ones the menu keeps under "More models" (`more`: full `claude-…` ids), so the apps don't read
+  Claude's names.
   A run takes effort with the `--effort` flag and fast mode with `--settings {"fastMode":true}`: in
   SDK runs Claude Code turns it on only that way.
-- The phone keeps the Macs' lists in `Shared/ModelCatalog.swift`. A run's choice is `RunChoice`
+- The phone keeps each Mac's lists by agent: the agents and their modes in
+  `Shared/AgentCatalog.swift`, models in `Shared/ModelCatalog.swift`, slash commands in
+  `Shared/SlashCommands.swift`. A mode is the agent's id for it, named in the app's words by its
+  `kind` (`Shared/PermissionModePicker.swift`). A run's choice is `RunChoice`
   (`Shared/RunChoice.swift`): model, effort (none means the model's default, which then follows a
   new model), fast mode, thinking for a model without effort. It and the mode are remembered
-  (`RunChoice.lastPicked`, `PermissionMode.lastPicked`); approving a plan while switching the mode is
+  (`RunChoice.lastPicked`, `AgentMode.lastPicked`: a session of an agent that doesn't offer the mode
+  starts in its mode that asks first); approving a plan while switching the mode is
   only for one's own session. The "Model & Effort" card (`Shared/RunSettingsCard.swift`) is drawn
   over the whole chat screen, not from the field: the field lives in a hosting controller of its own
   inside the SDK and can't draw past its edges. Where the chip and the field's top are, the card
@@ -325,6 +344,9 @@ new ones.
   `Tool` (`ToolTraits` in `AeonCore`, the words in `Shared/ToolSummary.swift`). A change in how
   Claude Code writes something goes in the adapter; `TimelineParityTests` hold its reading to the
   apps' reading from before (`Legacy/` in the tests): run it on real sessions after such a change.
+  Nor do they read a daemon run's stream-json: the run tells them its events (`run_event`, the
+  types in `proto/src/run.rs`), which the adapter reads (`daemon/src/agents/claude/events.rs`)
+  and the run completes with what Claude doesn't say (a stop, the turn's share of the limit).
   An app that doesn't ask for the timeline gets lines lightened (`daemon/src/light.rs`): images
   without their bytes (keeping the size: `width`/`height` next to `omitted_bytes`), thinking
   signatures, the files in edits' results, long texts cut. A line too big to go whole is read

@@ -319,6 +319,536 @@
         }
       }
     },
+    "%@ didn't start": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يبدأ %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht gestartet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no se inició"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n’a pas démarré"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ शुरू नहीं हुआ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tidak dimulai"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non si è avviato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@が起動しませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 시작되지 않았습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is niet gestart"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ się nie uruchomił"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ não iniciou"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ не запустился"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ başlamadı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ не запустився"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@未启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@未啟動"
+          }
+        }
+      }
+    },
+    "%@ ended the turn with an error": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنهى %@ الجولة بخطأ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hat die Runde mit einem Fehler beendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ terminó el turno con un error"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ a terminé le tour avec une erreur"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ का टर्न त्रुटि के साथ ख़त्म हुआ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mengakhiri giliran dengan kesalahan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ha terminato il turno con un errore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はエラーでターンを終了しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 오류로 턴을 종료했습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ heeft de beurt met een fout beëindigd"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ zakończył turę błędem"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ terminou o turno com um erro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ завершил ход с ошибкой"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ turu bir hatayla bitirdi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ завершив хід із помилкою"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@因错误结束了本轮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@因錯誤結束了本輪"
+          }
+        }
+      }
+    },
+    "%@ exited with code %lld": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خرج %@ بالرمز %lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wurde mit Code %lld beendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ salió con el código %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ s’est arrêté avec le code %lld"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ कोड %lld के साथ बंद हुआ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ keluar dengan kode %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ è terminato con il codice %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@がコード%lldで終了しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 종료되었습니다(코드 %lld)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is gestopt met code %lld"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ zakończył działanie z kodem %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ saiu com o código %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ завершился с кодом %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld koduyla çıktı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ завершився з кодом %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已退出，代码%lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已結束，代碼%lld"
+          }
+        }
+      }
+    },
+    "%@ gets the denial along with this note": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتلقى %@ الرفض مع هذه الملاحظة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhält die Ablehnung zusammen mit diesem Hinweis"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibirá el rechazo junto con esta nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recevra le refus avec cette note"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ को अस्वीकृति के साथ यह नोट मिलेगा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ menerima penolakan beserta catatan ini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceverà il rifiuto insieme a questa nota"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は拒否とともにこのメモを受け取ります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@는 거부와 함께 이 메모를 받습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ krijgt de weigering samen met deze toelichting"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ otrzyma odmowę razem z tą uwagą"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ receberá a negação junto com esta nota"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ получит отказ вместе с этим текстом"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ reddi bu notla birlikte alır"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ отримає відмову разом із цією приміткою"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@会收到拒绝以及这段说明"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@會收到拒絕以及這段說明"
+          }
+        }
+      }
+    },
+    "%@ has already read this message": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قرأ %@ هذه الرسالة بالفعل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hat diese Nachricht schon gelesen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ya leyó este mensaje"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ a déjà lu ce message"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ यह संदेश पहले ही पढ़ चुका है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sudah membaca pesan ini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ha già letto questo messaggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はすでにこのメッセージを読みました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 이미 이 메시지를 읽었습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ heeft dit bericht al gelezen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ już przeczytał tę wiadomość"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ já leu esta mensagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ уже прочёл это сообщение"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bu mesajı zaten okudu"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ уже прочитав це повідомлення"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已读取这条消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已讀取這則訊息"
+          }
+        }
+      }
+    },
     "%@ has forgotten this iPhone. Run aeond pair on the server for a new QR code.": {
       "localizations": {
         "ar": {
@@ -421,6 +951,112 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@已忘記這部iPhone。請在伺服器上執行aeond pair取得新的QR Code。"
+          }
+        }
+      }
+    },
+    "%@ hasn't changed anything yet": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يغيّر %@ أي شيء بعد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hat noch nichts geändert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ aún no ha cambiado nada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n’a encore rien modifié"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ने अभी तक कुछ नहीं बदला है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ belum mengubah apa pun"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non ha ancora modificato nulla"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はまだ何も変更していません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 아직 아무것도 변경하지 않았습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ heeft nog niets gewijzigd"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ jeszcze niczego nie zmienił"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ ainda não alterou nada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ пока ничего не менял"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ henüz hiçbir şeyi değiştirmedi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ поки нічого не змінював"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@还没有做任何更改"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@還沒有做任何變更"
           }
         }
       }
@@ -739,6 +1375,642 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 已連接"
+          }
+        }
+      }
+    },
+    "%@ is starting on %@…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبدأ %@ على %@…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ startet auf %@ …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se está iniciando en %@…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ démarre sur %@…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ पर %1$@ शुरू हो रहा है…"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sedang dimulai di %@…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ si sta avviando su %@…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@で%1$@を起動中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@에서 %1$@를 시작하는 중…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ start op %@…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uruchamia się na komputerze %@…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ está iniciando no %@…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ запускается на %@…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ üzerinde başlıyor…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ запускається на %@…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在%@上启动…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在%@上啟動…"
+          }
+        }
+      }
+    },
+    "%@ is still working in this session on %@. Send it once %@ is done.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يزال %1$@ يعمل في هذه الجلسة على %2$@. أرسلها عندما ينتهي."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ arbeitet auf %2$@ noch in dieser Sitzung. Sende die Nachricht, wenn %1$@ fertig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sigue trabajando en esta sesión en %2$@. Envíalo cuando termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ travaille encore dans cette session sur %2$@. Envoyez-le quand %1$@ aura terminé."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ अभी भी %2$@ पर इस सेशन में काम कर रहा है। उसका काम पूरा होने पर भेजें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ masih bekerja di sesi ini di %2$@. Kirim setelah %1$@ selesai."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sta ancora lavorando in questa sessione su %2$@. Invialo quando %1$@ avrà finito."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@のこのセッションで%1$@はまだ作業中です。完了してから送信してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@의 이 세션에서 %1$@가 아직 작업 중입니다. 작업이 끝나면 보내십시오."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ werkt nog in deze sessie op %2$@. Verstuur het bericht als %1$@ klaar is."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ nadal pracuje w tej sesji na komputerze %2$@. Wyślij, gdy skończy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %1$@ ainda está trabalhando nesta sessão no %2$@. Envie quando ele terminar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ещё работает в этой сессии на %2$@. Отправьте, когда он закончит."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ bu oturumda %2$@ üzerinde hâlâ çalışıyor. Bitirdiğinde gönderin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ще працює в цій сесії на %2$@. Надішліть, коли він закінчить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@仍在%2$@上的这个会话中工作。请等%1$@完成后再发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@仍在%2$@上的這個工作階段中工作。請等%1$@完成後再傳送。"
+          }
+        }
+      }
+    },
+    "%@ is still working: the conversation can be compacted once it's done": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يزال %@ يعمل: يمكن ضغط المحادثة عندما ينتهي"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ arbeitet noch: Die Unterhaltung lässt sich komprimieren, sobald %1$@ fertig ist"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sigue trabajando: podrás compactar la conversación cuando termine"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ travaille encore : la conversation pourra être compactée quand il aura terminé"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ अभी काम कर रहा है: काम पूरा होने पर बातचीत को कॉम्पैक्ट किया जा सकता है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ masih bekerja: percakapan dapat diringkas setelah %1$@ selesai"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sta ancora lavorando: potrai compattare la conversazione quando avrà finito"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はまだ作業中です。完了すると会話を圧縮できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 아직 작업 중입니다. 작업이 끝나면 대화를 압축할 수 있습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ werkt nog: het gesprek kan worden gecomprimeerd zodra %1$@ klaar is"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nadal pracuje: rozmowę można skompresować, gdy skończy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ ainda está trabalhando: dá para compactar a conversa quando ele terminar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ещё работает: сжать разговор можно, когда он закончит"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hâlâ çalışıyor: sohbet, %1$@ bitirince sıkıştırılabilir"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ще працює: стиснути розмову можна, коли він закінчить"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@仍在工作：完成后才能压缩对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@仍在工作：完成後才能壓縮對話"
+          }
+        }
+      }
+    },
+    "%@ is working": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ يعمل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ arbeitet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está trabajando"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ travaille"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ काम कर रहा है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sedang bekerja"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sta lavorando"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@が作業中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 작업 중"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ werkt"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pracuje"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ está trabalhando"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ работает"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ çalışıyor"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ працює"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在工作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在工作"
+          }
+        }
+      }
+    },
+    "%@ is working on %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ يعمل على %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ arbeitet auf %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está trabajando en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ travaille sur %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ पर काम कर रहा है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sedang bekerja di %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sta lavorando su %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@で%1$@が作業中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@에서 %1$@ 작업 중"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ werkt op %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pracuje na komputerze %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ está trabalhando no %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ работает на %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ üzerinde çalışıyor"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ працює на %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在%@上工作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在%@上工作"
+          }
+        }
+      }
+    },
+    "%@ is working…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ يعمل…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ arbeitet …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está trabajando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ travaille…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ काम कर रहा है…"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sedang bekerja…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sta lavorando…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@が作業中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 작업 중…"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ werkt…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pracuje…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ está trabalhando…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ работает…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ çalışıyor…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ працює…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在工作…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在工作…"
           }
         }
       }
@@ -1379,6 +2651,324 @@
         }
       }
     },
+    "%@ wants: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يريد %@: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ möchte: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ quiere: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ veut : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ चाहता है: %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ingin: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vuole: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の要求：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 요청: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wil: %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ chce: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ quer: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ хочет: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ şunu istiyor: %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ хоче: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@想要：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@想要：%@"
+          }
+        }
+      }
+    },
+    "%@ will compact the conversation soon": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيضغط %@ المحادثة قريبًا"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ komprimiert die Unterhaltung bald selbst"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ compactará la conversación pronto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ va bientôt compacter la conversation"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ जल्द ही बातचीत को कॉम्पैक्ट करेगा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ akan segera meringkas percakapan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ compatterà presto la conversazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まもなく%@が会話を圧縮します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "곧 %@가 대화를 압축합니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ comprimeert het gesprek binnenkort zelf"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wkrótce sam skompresuje rozmowę"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ vai compactar a conversa em breve"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скоро %@ сожмёт разговор сам"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ yakında sohbeti sıkıştıracak"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Незабаром %@ сам стисне розмову"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@即将压缩对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@即將壓縮對話"
+          }
+        }
+      }
+    },
+    "%@ will start in this folder on %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيبدأ %@ في هذا المجلد على %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ startet in diesem Ordner auf %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se iniciará en esta carpeta en %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ démarrera dans ce dossier sur %@."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@ पर इस फ़ोल्डर में शुरू होगा।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ akan dimulai di folder ini di %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ si avvierà in questa cartella su %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は%@のこのフォルダで起動します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 %@의 이 폴더에서 시작됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ start in deze map op %@."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uruchomi się w tym folderze na komputerze %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ vai iniciar nesta pasta no %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ запустится в этой папке на %@."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ üzerinde bu klasörde başlayacak."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ запуститься в цій папці на %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@将在%@上的这个文件夹中启动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@會在%@上的這個檔案夾中啟動。"
+          }
+        }
+      }
+    },
     "%@ · found automatically": {
       "localizations": {
         "ar": {
@@ -1587,6 +3177,430 @@
           "stringUnit": {
             "state": "translated",
             "value": "用量上限的%@%%"
+          }
+        }
+      }
+    },
+    "%@'s edits to files will show up here.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ستظهر هنا تعديلات %@ على الملفات."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier erscheinen die Änderungen von %@ an Dateien."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí aparecerán las ediciones de %@ en los archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les modifications de %@ dans les fichiers apparaîtront ici."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ाइलों में %@ के संपादन यहाँ दिखेंगे।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit %@ pada file akan muncul di sini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui appariranno le modifiche di %@ ai file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@によるファイルの編集がここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 파일 편집 내용이 여기에 표시됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier verschijnen de wijzigingen van %@ in bestanden."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutaj pojawi się to, co %@ zmieni w plikach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As edições do %@ nos arquivos aparecerão aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь будут правки %@ в файлах."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ajanının dosyalarda yaptığı düzenlemeler burada görünür."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тут з’явиться те, що %@ змінить у файлах."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@对文件的修改会显示在这里。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@對檔案的修改會顯示在這裡。"
+          }
+        }
+      }
+    },
+    "%@'s questions went unanswered": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بقيت أسئلة %@ دون إجابة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Fragen von %@ blieben unbeantwortet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las preguntas de %@ quedaron sin respuesta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les questions de %@ sont restées sans réponse"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ के सवालों का जवाब नहीं दिया गया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pertanyaan %@ tidak dijawab"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le domande di %@ sono rimaste senza risposta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の質問に回答がありませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 질문에 답변하지 않았습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De vragen van %@ zijn niet beantwoord"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nie dostał odpowiedzi na pytania"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As perguntas do %@ ficaram sem resposta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вопросы %@ остались без ответа"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ajanının soruları yanıtsız kaldı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запитання %@ залишилися без відповіді"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的问题未获回答"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的問題未獲回答"
+          }
+        }
+      }
+    },
+    "%@'s questions will stay on %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ستبقى أسئلة %@ على %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Fragen von %@ bleiben auf %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las preguntas de %@ se quedarán en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les questions de %@ resteront sur %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ के सवाल %@ पर रहेंगे"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pertanyaan %@ akan tetap di %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le domande di %@ resteranno su %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の質問は%@に残ります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 질문은 %@에 남습니다"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De vragen van %@ blijven op %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ będzie pytać na komputerze %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As perguntas do %@ vão ficar no %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вопросы %@ останутся на %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ajanının soruları %2$@ üzerinde kalacak"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запитання %@ залишаться на %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的问题将留在%@上"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的問題會留在%@上"
+          }
+        }
+      }
+    },
+    "%@'s tasks, changed files, background commands and agents will show up here.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ستظهر هنا مهام %@ والملفات المتغيّرة والأوامر الخلفية والوكلاء."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier erscheinen Aufgaben, geänderte Dateien, Hintergrundbefehle und Agenten von %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí aparecerán las tareas de %@, los archivos modificados, los comandos en segundo plano y los agentes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les tâches de %@, les fichiers modifiés, les commandes en arrière-plan et les agents apparaîtront ici."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ के कार्य, बदली गई फ़ाइलें, बैकग्राउंड कमांड और एजेंट यहाँ दिखेंगे।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas %@, file yang diubah, perintah latar belakang, dan agen akan muncul di sini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui appariranno le attività di %@, i file modificati, i comandi in background e gli agenti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@のタスク、変更されたファイル、バックグラウンドのコマンドとエージェントがここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 작업, 변경된 파일, 백그라운드 명령 및 에이전트가 여기에 표시됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier verschijnen de taken, gewijzigde bestanden, achtergrondopdrachten en agents van %@."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutaj pojawią się zadania agenta %@, zmienione pliki, polecenia w tle i agenci."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As tarefas do %@, os arquivos alterados, os comandos em segundo plano e os agentes aparecerão aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь будут задачи %@, изменённые файлы, фоновые команды и агенты."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ajanının görevleri, değişen dosyalar, arka plan komutları ve ajanlar burada görünür."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тут з’являться завдання %@, змінені файли, фонові команди й агенти."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的任务、更改的文件、后台命令和代理会显示在这里。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@的任務、變更的檔案、背景指令和代理程式會顯示在這裡。"
           }
         }
       }
@@ -5197,108 +7211,108 @@
         }
       }
     },
-    "%lld percent full, %@. Claude will compact the conversation soon": {
+    "%lld percent full, %@. %@ will compact the conversation soon": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ممتلئ بنسبة %lld بالمئة، %@. سيضغط Claude المحادثة قريبًا"
+            "value": "ممتلئ بنسبة %lld بالمئة، %@. سيضغط %@ المحادثة قريبًا"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zu %lld Prozent gefüllt, %@. Claude komprimiert die Unterhaltung bald selbst"
+            "value": "Zu %lld Prozent gefüllt, %@. %@ komprimiert die Unterhaltung bald selbst"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lleno al %lld por ciento, %@. Claude compactará la conversación pronto"
+            "value": "Lleno al %lld por ciento, %@. %@ compactará la conversación pronto"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rempli à %lld pour cent, %@. Claude va bientôt compacter la conversation"
+            "value": "Rempli à %lld pour cent, %@. %@ va bientôt compacter la conversation"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld प्रतिशत भरा, %@। Claude जल्द ही बातचीत को कॉम्पैक्ट करेगा"
+            "value": "%lld प्रतिशत भरा, %@। %@ जल्द ही बातचीत को कॉम्पैक्ट करेगा"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld persen terisi, %@. Claude akan segera meringkas percakapan"
+            "value": "%lld persen terisi, %@. %@ akan segera meringkas percakapan"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pieno al %lld percento, %@. Claude compatterà presto la conversazione"
+            "value": "Pieno al %lld percento, %@. %@ compatterà presto la conversazione"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lldパーセント使用、%2$@。まもなくClaudeが会話を圧縮します"
+            "value": "%lldパーセント使用、%@。まもなく%@が会話を圧縮します"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld퍼센트 사용, %2$@. 곧 Claude가 대화를 압축합니다"
+            "value": "%lld퍼센트 사용, %@. 곧 %@가 대화를 압축합니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld procent vol, %@. Claude comprimeert het gesprek binnenkort zelf"
+            "value": "%lld procent vol, %@. %@ comprimeert het gesprek binnenkort zelf"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zapełnienie %lld%%, %@. Claude wkrótce sam skompresuje rozmowę"
+            "value": "Zapełnienie %lld%%, %@. %@ wkrótce sam skompresuje rozmowę"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld por cento ocupado, %@. O Claude vai compactar a conversa em breve"
+            "value": "%lld por cento ocupado, %@. O %@ vai compactar a conversa em breve"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Заполнен на %lld процентов, %@. Скоро Claude сожмёт разговор сам"
+            "value": "Заполнен на %lld процентов, %@. Скоро %@ сожмёт разговор сам"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yüzde %lld dolu, %@. Claude yakında sohbeti sıkıştıracak"
+            "value": "Yüzde %lld dolu, %@. %@ yakında sohbeti sıkıştıracak"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Заповнено на %lld%%, %@. Незабаром Claude сам стисне розмову"
+            "value": "Заповнено на %lld%%, %@. Незабаром %@ сам стисне розмову"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已占用百分之%lld，%@。Claude即将压缩对话"
+            "value": "已占用百分之%lld，%@。%@即将压缩对话"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已使用百分之%lld，%@。Claude即將壓縮對話"
+            "value": "已使用百分之%lld，%@。%@即將壓縮對話"
           }
         }
       }
@@ -7509,108 +9523,108 @@
         }
       }
     },
-    "Add a note for Claude…": {
+    "Add a note for %@…": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أضف ملاحظة لـ Claude…"
+            "value": "أضف ملاحظة لـ %@…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hinweis für Claude …"
+            "value": "Hinweis für %@ …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añade una nota para Claude…"
+            "value": "Añade una nota para %@…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajouter une note pour Claude…"
+            "value": "Ajouter une note pour %@…"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude के लिए नोट जोड़ें…"
+            "value": "%@ के लिए नोट जोड़ें…"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tambahkan catatan untuk Claude…"
+            "value": "Tambahkan catatan untuk %@…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungi una nota per Claude…"
+            "value": "Aggiungi una nota per %@…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeへの補足…"
+            "value": "%@への補足…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude에게 덧붙일 말…"
+            "value": "%@에게 덧붙일 말…"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toelichting voor Claude…"
+            "value": "Toelichting voor %@…"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodaj uwagę dla Claude’a…"
+            "value": "Dodaj uwagę dla agenta %@…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adicione uma nota para o Claude…"
+            "value": "Adicione uma nota para o %@…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уточнить для Claude…"
+            "value": "Уточнить для %@…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude için not ekleyin…"
+            "value": "%@ için not ekleyin…"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уточнення для Claude…"
+            "value": "Уточнення для %@…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "给Claude补充说明…"
+            "value": "给%@补充说明…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "為Claude補充說明…"
+            "value": "為%@補充說明…"
           }
         }
       }
@@ -10053,108 +12067,108 @@
         }
       }
     },
-    "Answer to Claude's question": {
+    "Answer to %@'s question": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إجابة عن سؤال Claude"
+            "value": "إجابة عن سؤال %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antwort auf die Frage von Claude"
+            "value": "Antwort auf die Frage von %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Respuesta a la pregunta de Claude"
+            "value": "Respuesta a la pregunta de %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réponse à la question de Claude"
+            "value": "Réponse à la question de %@"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude के सवाल का जवाब"
+            "value": "%@ के सवाल का जवाब"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jawaban untuk pertanyaan Claude"
+            "value": "Jawaban untuk pertanyaan %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Risposta alla domanda di Claude"
+            "value": "Risposta alla domanda di %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeの質問への回答"
+            "value": "%@の質問への回答"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude의 질문에 대한 답변"
+            "value": "%@의 질문에 대한 답변"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antwoord op de vraag van Claude"
+            "value": "Antwoord op de vraag van %@"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Odpowiedź na pytanie Claude’a"
+            "value": "Odpowiedź na pytanie agenta %@"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resposta à pergunta do Claude"
+            "value": "Resposta à pergunta do %@"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ответ на вопрос Claude"
+            "value": "Ответ на вопрос %@"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude'un sorusuna yanıt"
+            "value": "%@ ajanının sorusuna yanıt"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Відповідь на запитання Claude"
+            "value": "Відповідь на запитання %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "对Claude问题的回答"
+            "value": "对%@问题的回答"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "對Claude問題的回答"
+            "value": "對%@問題的回答"
           }
         }
       }
@@ -11007,108 +13021,108 @@
         }
       }
     },
-    "Available once Claude finishes the turn": {
+    "Available once %@ finishes the turn": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "متاح بعد أن ينهي Claude الجولة"
+            "value": "متاح بعد أن ينهي %@ الجولة"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verfügbar, sobald Claude die Runde beendet hat"
+            "value": "Verfügbar, sobald %@ die Runde beendet hat"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponible cuando Claude termine el turno"
+            "value": "Disponible cuando %@ termine el turno"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponible quand Claude aura fini son tour"
+            "value": "Disponible quand %@ aura fini son tour"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude का टर्न ख़त्म होने पर उपलब्ध"
+            "value": "%@ का टर्न ख़त्म होने पर उपलब्ध"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tersedia setelah Claude menyelesaikan gilirannya"
+            "value": "Tersedia setelah %@ menyelesaikan gilirannya"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponibile quando Claude finisce il turno"
+            "value": "Disponibile quando %@ finisce il turno"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeがターンを終えると使用できます"
+            "value": "%@がターンを終えると使用できます"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude가 턴을 마치면 사용할 수 있습니다"
+            "value": "%@가 턴을 마치면 사용할 수 있습니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beschikbaar zodra Claude de beurt heeft afgerond"
+            "value": "Beschikbaar zodra %@ de beurt heeft afgerond"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dostępne, gdy Claude skończy turę"
+            "value": "Dostępne, gdy %@ skończy turę"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disponível quando o Claude terminar o turno"
+            "value": "Disponível quando o %@ terminar o turno"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Можно, когда Claude закончит ход"
+            "value": "Можно, когда %@ закончит ход"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude turu bitirince kullanılabilir"
+            "value": "%@ turu bitirince kullanılabilir"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Доступно, коли Claude завершить хід"
+            "value": "Доступно, коли %@ завершить хід"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude完成本轮后可用"
+            "value": "%@完成本轮后可用"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude完成本輪後即可使用"
+            "value": "%@完成本輪後即可使用"
           }
         }
       }
@@ -14293,1278 +16307,6 @@
         }
       }
     },
-    "Claude didn't start": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لم يبدأ Claude"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ist nicht gestartet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude no se inició"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude n’a pas démarré"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude शुरू नहीं हुआ"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude tidak dimulai"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude non si è avviato"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeが起動しませんでした"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 시작되지 않았습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude is niet gestart"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude się nie uruchomił"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude não iniciou"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude не запустился"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude başlamadı"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude не запустився"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude未启动"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude未啟動"
-          }
-        }
-      }
-    },
-    "Claude ended the turn with an error": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أنهى Claude الجولة بخطأ"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude hat die Runde mit einem Fehler beendet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude terminó el turno con un error"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude a terminé le tour avec une erreur"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude का टर्न त्रुटि के साथ ख़त्म हुआ"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude mengakhiri giliran dengan kesalahan"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ha terminato il turno con un errore"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeはエラーでターンを終了しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 오류로 턴을 종료했습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude heeft de beurt met een fout beëindigd"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude zakończył turę błędem"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude terminou o turno com um erro"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude завершил ход с ошибкой"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude turu bir hatayla bitirdi"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude завершив хід із помилкою"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude因错误结束了本轮"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude因錯誤結束了本輪"
-          }
-        }
-      }
-    },
-    "Claude exited with code %lld": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "خرج Claude بالرمز %lld"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude wurde mit Code %lld beendet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude salió con el código %lld"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude s’est arrêté avec le code %lld"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude कोड %lld के साथ बंद हुआ"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude keluar dengan kode %lld"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude è terminato con il codice %lld"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeがコード%lldで終了しました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 종료되었습니다(코드 %lld)"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude is gestopt met code %lld"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude zakończył działanie z kodem %lld"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude saiu com o código %lld"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude завершился с кодом %lld"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude %lld koduyla çıktı"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude завершився з кодом %lld"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude已退出，代码%lld"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude已結束，代碼%lld"
-          }
-        }
-      }
-    },
-    "Claude gets the denial along with this note": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيتلقى Claude الرفض مع هذه الملاحظة"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude erhält die Ablehnung zusammen mit diesem Hinweis"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude recibirá el rechazo junto con esta nota"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude recevra le refus avec cette note"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude को अस्वीकृति के साथ यह नोट मिलेगा"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude menerima penolakan beserta catatan ini"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude riceverà il rifiuto insieme a questa nota"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeは拒否とともにこのメモを受け取ります"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude는 거부와 함께 이 메모를 받습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude krijgt de weigering samen met deze toelichting"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude otrzyma odmowę razem z tą uwagą"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude receberá a negação junto com esta nota"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude получит отказ вместе с этим текстом"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude reddi bu notla birlikte alır"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude отримає відмову разом із цією приміткою"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude会收到拒绝以及这段说明"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude會收到拒絕以及這段說明"
-          }
-        }
-      }
-    },
-    "Claude has already read this message": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "قرأ Claude هذه الرسالة بالفعل"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude hat diese Nachricht schon gelesen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ya leyó este mensaje"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude a déjà lu ce message"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude यह संदेश पहले ही पढ़ चुका है"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sudah membaca pesan ini"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ha già letto questo messaggio"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeはすでにこのメッセージを読みました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 이미 이 메시지를 읽었습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude heeft dit bericht al gelezen"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude już przeczytał tę wiadomość"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude já leu esta mensagem"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude уже прочёл это сообщение"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude bu mesajı zaten okudu"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude уже прочитав це повідомлення"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude已读取这条消息"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude已讀取這則訊息"
-          }
-        }
-      }
-    },
-    "Claude hasn't changed anything yet": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لم يغيّر Claude أي شيء بعد"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude hat noch nichts geändert"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude aún no ha cambiado nada"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude n’a encore rien modifié"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ने अभी तक कुछ नहीं बदला है"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude belum mengubah apa pun"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude non ha ancora modificato nulla"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeはまだ何も変更していません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 아직 아무것도 변경하지 않았습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude heeft nog niets gewijzigd"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude jeszcze niczego nie zmienił"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude ainda não alterou nada"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude пока ничего не менял"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude henüz hiçbir şeyi değiştirmedi"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude поки нічого не змінював"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude还没有做任何更改"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude還沒有做任何變更"
-          }
-        }
-      }
-    },
-    "Claude is starting on %@…": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يبدأ Claude على %@…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude startet auf %@ …"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude se está iniciando en %@…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude démarre sur %@…"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ पर Claude शुरू हो रहा है…"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sedang dimulai di %@…"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude si sta avviando su %@…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@でClaudeを起動中…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@에서 Claude를 시작하는 중…"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude start op %@…"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude uruchamia się na komputerze %@…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude está iniciando no %@…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude запускается на %@…"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude %@ üzerinde başlıyor…"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude запускається на %@…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在%@上启动…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在%@上啟動…"
-          }
-        }
-      }
-    },
-    "Claude is still working in this session on %@. Send it once Claude is done.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا يزال Claude يعمل في هذه الجلسة على %@. أرسلها عندما ينتهي."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude arbeitet auf %@ noch in dieser Sitzung. Sende die Nachricht, wenn Claude fertig ist."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sigue trabajando en esta sesión en %@. Envíalo cuando termine."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude travaille encore dans cette session sur %@. Envoyez-le quand Claude aura terminé."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude अभी भी %@ पर इस सेशन में काम कर रहा है। उसका काम पूरा होने पर भेजें।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude masih bekerja di sesi ini di %@. Kirim setelah Claude selesai."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sta ancora lavorando in questa sessione su %@. Invialo quando Claude avrà finito."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@のこのセッションでClaudeはまだ作業中です。完了してから送信してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@의 이 세션에서 Claude가 아직 작업 중입니다. 작업이 끝나면 보내십시오."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude werkt nog in deze sessie op %@. Verstuur het bericht als Claude klaar is."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude nadal pracuje w tej sesji na komputerze %@. Wyślij, gdy skończy."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude ainda está trabalhando nesta sessão no %@. Envie quando ele terminar."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ещё работает в этой сессии на %@. Отправьте, когда он закончит."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude bu oturumda %@ üzerinde hâlâ çalışıyor. Bitirdiğinde gönderin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ще працює в цій сесії на %@. Надішліть, коли він закінчить."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude仍在%@上的这个会话中工作。请等Claude完成后再发送。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude仍在%@上的這個工作階段中工作。請等Claude完成後再傳送。"
-          }
-        }
-      }
-    },
-    "Claude is still working: the conversation can be compacted once it's done": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا يزال Claude يعمل: يمكن ضغط المحادثة عندما ينتهي"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude arbeitet noch: Die Unterhaltung lässt sich komprimieren, sobald Claude fertig ist"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sigue trabajando: podrás compactar la conversación cuando termine"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude travaille encore : la conversation pourra être compactée quand il aura terminé"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude अभी काम कर रहा है: काम पूरा होने पर बातचीत को कॉम्पैक्ट किया जा सकता है"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude masih bekerja: percakapan dapat diringkas setelah Claude selesai"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sta ancora lavorando: potrai compattare la conversazione quando avrà finito"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeはまだ作業中です。完了すると会話を圧縮できます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 아직 작업 중입니다. 작업이 끝나면 대화를 압축할 수 있습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude werkt nog: het gesprek kan worden gecomprimeerd zodra Claude klaar is"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude nadal pracuje: rozmowę można skompresować, gdy skończy"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude ainda está trabalhando: dá para compactar a conversa quando ele terminar"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ещё работает: сжать разговор можно, когда он закончит"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude hâlâ çalışıyor: sohbet, Claude bitirince sıkıştırılabilir"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ще працює: стиснути розмову можна, коли він закінчить"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude仍在工作：完成后才能压缩对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude仍在工作：完成後才能壓縮對話"
-          }
-        }
-      }
-    },
-    "Claude is working": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude يعمل"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude arbeitet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude está trabajando"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude travaille"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude काम कर रहा है"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sedang bekerja"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sta lavorando"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeが作業中"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude 작업 중"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude werkt"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude pracuje"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude está trabalhando"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude работает"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude çalışıyor"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude працює"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在工作"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在工作"
-          }
-        }
-      }
-    },
-    "Claude is working on %@": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude يعمل على %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude arbeitet auf %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude está trabajando en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude travaille sur %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude %@ पर काम कर रहा है"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sedang bekerja di %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sta lavorando su %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@でClaudeが作業中"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@에서 Claude 작업 중"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude werkt op %@"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude pracuje na komputerze %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude está trabalhando no %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude работает на %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude %@ üzerinde çalışıyor"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude працює на %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在%@上工作"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在%@上工作"
-          }
-        }
-      }
-    },
-    "Claude is working…": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude يعمل…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude arbeitet …"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude está trabajando…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude travaille…"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude काम कर रहा है…"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sedang bekerja…"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude sta lavorando…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeが作業中…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude 작업 중…"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude werkt…"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude pracuje…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude está trabalhando…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude работает…"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude çalışıyor…"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude працює…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在工作…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude正在工作…"
-          }
-        }
-      }
-    },
     "Claude on %@ isn't signed in. On the server, run claude, then /login, then systemctl restart aeond.": {
       "localizations": {
         "ar": {
@@ -15777,748 +16519,6 @@
         }
       }
     },
-    "Claude wants: %@": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يريد Claude: %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude möchte: %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude quiere: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude veut : %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude चाहता है: %@"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude ingin: %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude vuole: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeの要求：%@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude의 요청: %@"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude wil: %@"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude chce: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude quer: %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude хочет: %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude şunu istiyor: %@"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude хоче: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude想要：%@"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude想要：%@"
-          }
-        }
-      }
-    },
-    "Claude will compact the conversation soon": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيضغط Claude المحادثة قريبًا"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude komprimiert die Unterhaltung bald selbst"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude compactará la conversación pronto"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude va bientôt compacter la conversation"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude जल्द ही बातचीत को कॉम्पैक्ट करेगा"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude akan segera meringkas percakapan"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude compatterà presto la conversazione"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まもなくClaudeが会話を圧縮します"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "곧 Claude가 대화를 압축합니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude comprimeert het gesprek binnenkort zelf"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude wkrótce sam skompresuje rozmowę"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude vai compactar a conversa em breve"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скоро Claude сожмёт разговор сам"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude yakında sohbeti sıkıştıracak"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Незабаром Claude сам стисне розмову"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude即将压缩对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude即將壓縮對話"
-          }
-        }
-      }
-    },
-    "Claude will start in this folder on %@.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيبدأ Claude في هذا المجلد على %@."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude startet in diesem Ordner auf %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude se iniciará en esta carpeta en %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude démarrera dans ce dossier sur %@."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude %@ पर इस फ़ोल्डर में शुरू होगा।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude akan dimulai di folder ini di %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude si avvierà in questa cartella su %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeは%@のこのフォルダで起動します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude가 %@의 이 폴더에서 시작됩니다."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude start in deze map op %@."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude uruchomi się w tym folderze na komputerze %@."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Claude vai iniciar nesta pasta no %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude запустится в этой папке на %@."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude, %@ üzerinde bu klasörde başlayacak."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude запуститься в цій папці на %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude将在%@上的这个文件夹中启动。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude會在%@上的這個檔案夾中啟動。"
-          }
-        }
-      }
-    },
-    "Claude's edits to files will show up here.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ستظهر هنا تعديلات Claude على الملفات."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier erscheinen die Änderungen von Claude an Dateien."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aquí aparecerán las ediciones de Claude en los archivos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les modifications de Claude dans les fichiers apparaîtront ici."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "फ़ाइलों में Claude के संपादन यहाँ दिखेंगे।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit Claude pada file akan muncul di sini."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qui appariranno le modifiche di Claude ai file."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeによるファイルの編集がここに表示されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude의 파일 편집 내용이 여기에 표시됩니다."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier verschijnen de wijzigingen van Claude in bestanden."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutaj pojawi się to, co Claude zmieni w plikach."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As edições do Claude nos arquivos aparecerão aqui."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Здесь будут правки Claude в файлах."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude'un dosyalarda yaptığı düzenlemeler burada görünür."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тут з’явиться те, що Claude змінить у файлах."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude对文件的修改会显示在这里。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude對檔案的修改會顯示在這裡。"
-          }
-        }
-      }
-    },
-    "Claude's questions went unanswered": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "بقيت أسئلة Claude دون إجابة"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Fragen von Claude blieben unbeantwortet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las preguntas de Claude quedaron sin respuesta"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les questions de Claude sont restées sans réponse"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude के सवालों का जवाब नहीं दिया गया"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pertanyaan Claude tidak dijawab"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le domande di Claude sono rimaste senza risposta"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeの質問に回答がありませんでした"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude의 질문에 답변하지 않았습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De vragen van Claude zijn niet beantwoord"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude nie dostał odpowiedzi na pytania"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As perguntas do Claude ficaram sem resposta"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вопросы Claude остались без ответа"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude'un soruları yanıtsız kaldı"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запитання Claude залишилися без відповіді"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的问题未获回答"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的問題未獲回答"
-          }
-        }
-      }
-    },
-    "Claude's questions will stay on %@": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ستبقى أسئلة Claude على %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Fragen von Claude bleiben auf %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las preguntas de Claude se quedarán en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les questions de Claude resteront sur %@"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude के सवाल %@ पर रहेंगे"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pertanyaan Claude akan tetap di %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le domande di Claude resteranno su %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeの質問は%@に残ります"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude의 질문은 %@에 남습니다"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De vragen van Claude blijven op %@"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude będzie pytać na komputerze %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As perguntas do Claude vão ficar no %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вопросы Claude останутся на %@"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude'un soruları %@ üzerinde kalacak"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запитання Claude залишаться на %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的问题将留在%@上"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的問題會留在%@上"
-          }
-        }
-      }
-    },
-    "Claude's tasks, changed files, background commands and agents will show up here.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ستظهر هنا مهام Claude والملفات المتغيّرة والأوامر الخلفية والوكلاء."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier erscheinen Aufgaben, geänderte Dateien, Hintergrundbefehle und Agenten von Claude."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aquí aparecerán las tareas de Claude, los archivos modificados, los comandos en segundo plano y los agentes."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les tâches de Claude, les fichiers modifiés, les commandes en arrière-plan et les agents apparaîtront ici."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude के कार्य, बदली गई फ़ाइलें, बैकग्राउंड कमांड और एजेंट यहाँ दिखेंगे।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tugas Claude, file yang diubah, perintah latar belakang, dan agen akan muncul di sini."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qui appariranno le attività di Claude, i file modificati, i comandi in background e gli agenti."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claudeのタスク、変更されたファイル、バックグラウンドのコマンドとエージェントがここに表示されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude의 작업, 변경된 파일, 백그라운드 명령 및 에이전트가 여기에 표시됩니다."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hier verschijnen de taken, gewijzigde bestanden, achtergrondopdrachten en agents van Claude."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutaj pojawią się zadania Claude’a, zmienione pliki, polecenia w tle i agenci."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As tarefas do Claude, os arquivos alterados, os comandos em segundo plano e os agentes aparecerão aqui."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Здесь будут задачи Claude, изменённые файлы, фоновые команды и агенты."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude'un görevleri, değişen dosyalar, arka plan komutları ve ajanlar burada görünür."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тут з’являться завдання Claude, змінені файли, фонові команди й агенти."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的任务、更改的文件、后台命令和代理会显示在这里。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude的任務、變更的檔案、背景指令和代理程式會顯示在這裡。"
-          }
-        }
-      }
-    },
     "Clear": {
       "localizations": {
         "ar": {
@@ -16625,108 +16625,108 @@
         }
       }
     },
-    "Click a line to comment on it: Claude gets it as a message with the file and line number.": {
+    "Click a line to comment on it: %@ gets it as a message with the file and line number.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "انقر على سطر للتعليق عليه: يتلقاه Claude رسالةً مع الملف ورقم السطر."
+            "value": "انقر على سطر للتعليق عليه: يتلقاه %@ رسالةً مع الملف ورقم السطر."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klicke auf eine Zeile, um sie zu kommentieren: Claude bekommt den Kommentar als Nachricht mit Datei und Zeilennummer."
+            "value": "Klicke auf eine Zeile, um sie zu kommentieren: %@ bekommt den Kommentar als Nachricht mit Datei und Zeilennummer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haz clic en una línea para comentarla: Claude la recibe como mensaje con el archivo y el número de línea."
+            "value": "Haz clic en una línea para comentarla: %@ la recibe como mensaje con el archivo y el número de línea."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cliquez sur une ligne pour la commenter : Claude reçoit le commentaire en message avec le fichier et le numéro de ligne."
+            "value": "Cliquez sur une ligne pour la commenter : %@ reçoit le commentaire en message avec le fichier et le numéro de ligne."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "किसी पंक्ति पर टिप्पणी करने के लिए उस पर क्लिक करें: Claude को यह फ़ाइल और पंक्ति संख्या के साथ संदेश के रूप में मिलेगी।"
+            "value": "किसी पंक्ति पर टिप्पणी करने के लिए उस पर क्लिक करें: %@ को यह फ़ाइल और पंक्ति संख्या के साथ संदेश के रूप में मिलेगी।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klik baris untuk mengomentarinya: Claude menerimanya sebagai pesan dengan file dan nomor baris."
+            "value": "Klik baris untuk mengomentarinya: %@ menerimanya sebagai pesan dengan file dan nomor baris."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fai clic su una riga per commentarla: Claude la riceve come messaggio con il file e il numero di riga."
+            "value": "Fai clic su una riga per commentarla: %@ la riceve come messaggio con il file e il numero di riga."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "行をクリックしてコメントできます。Claudeにはファイルと行番号付きのメッセージとして届きます。"
+            "value": "行をクリックしてコメントできます。%@にはファイルと行番号付きのメッセージとして届きます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "줄을 클릭해 의견을 남기세요. Claude는 파일과 줄 번호가 담긴 메시지로 받습니다."
+            "value": "줄을 클릭해 의견을 남기세요. %@는 파일과 줄 번호가 담긴 메시지로 받습니다."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klik op een regel om er commentaar op te geven: Claude krijgt het als bericht met het bestand en het regelnummer."
+            "value": "Klik op een regel om er commentaar op te geven: %@ krijgt het als bericht met het bestand en het regelnummer."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kliknij wiersz, aby go skomentować: Claude dostanie komentarz jako wiadomość z plikiem i numerem wiersza."
+            "value": "Kliknij wiersz, aby go skomentować: %@ dostanie komentarz jako wiadomość z plikiem i numerem wiersza."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clique numa linha para comentá-la: o Claude recebe como mensagem com o arquivo e o número da linha."
+            "value": "Clique numa linha para comentá-la: o %@ recebe como mensagem com o arquivo e o número da linha."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите на строку, чтобы оставить комментарий: он уйдёт Claude сообщением с файлом и номером строки."
+            "value": "Нажмите на строку, чтобы оставить комментарий: он уйдёт %@ сообщением с файлом и номером строки."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yorum yazmak için bir satıra tıklayın: Claude bunu dosya ve satır numarasıyla bir mesaj olarak alır."
+            "value": "Yorum yazmak için bir satıra tıklayın: %@ bunu dosya ve satır numarasıyla bir mesaj olarak alır."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Натисніть на рядок, щоб залишити коментар: він піде Claude повідомленням із файлом і номером рядка."
+            "value": "Натисніть на рядок, щоб залишити коментар: він піде %@ повідомленням із файлом і номером рядка."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点按一行即可评论：Claude 会收到附带文件和行号的消息。"
+            "value": "点按一行即可评论：%@ 会收到附带文件和行号的消息。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "按一下某一行即可評論：Claude 會收到附帶檔案和行號的訊息。"
+            "value": "按一下某一行即可評論：%@ 會收到附帶檔案和行號的訊息。"
           }
         }
       }
@@ -19699,108 +19699,108 @@
         }
       }
     },
-    "Connection to %@ lost — Claude may have kept working there": {
+    "Connection to %@ lost — %@ may have kept working there": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "انقطع الاتصال بـ %@ — ربما واصل Claude العمل هناك"
+            "value": "انقطع الاتصال بـ %@ — ربما واصل %@ العمل هناك"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindung zu %@ unterbrochen – Claude hat dort vielleicht weitergearbeitet"
+            "value": "Verbindung zu %@ unterbrochen – %@ hat dort vielleicht weitergearbeitet"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se perdió la conexión con %@ — puede que Claude haya seguido trabajando allí"
+            "value": "Se perdió la conexión con %@ — puede que %@ haya seguido trabajando allí"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connexion à %@ perdue — Claude a peut-être continué à y travailler"
+            "value": "Connexion à %@ perdue — %@ a peut-être continué à y travailler"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ से कनेक्शन टूट गया — हो सकता है Claude वहाँ काम करता रहा हो"
+            "value": "%@ से कनेक्शन टूट गया — हो सकता है %@ वहाँ काम करता रहा हो"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koneksi ke %@ terputus — Claude mungkin tetap bekerja di sana"
+            "value": "Koneksi ke %@ terputus — %@ mungkin tetap bekerja di sana"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connessione con %@ persa — Claude potrebbe aver continuato a lavorare lì"
+            "value": "Connessione con %@ persa — %@ potrebbe aver continuato a lavorare lì"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@との接続が切れました — Claudeはそこで作業を続けている可能性があります"
+            "value": "%@との接続が切れました — %@はそこで作業を続けている可能性があります"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 연결이 끊어졌습니다 — Claude가 그곳에서 작업을 계속했을 수 있습니다"
+            "value": "%@ 연결이 끊어졌습니다 — %@가 그곳에서 작업을 계속했을 수 있습니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbinding met %@ verbroken – Claude heeft daar misschien doorgewerkt"
+            "value": "Verbinding met %@ verbroken – %@ heeft daar misschien doorgewerkt"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utracono połączenie z komputerem %@ — Claude mógł tam dalej pracować"
+            "value": "Utracono połączenie z komputerem %@ — %@ mógł tam dalej pracować"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A conexão com o %@ caiu — o Claude pode ter continuado trabalhando lá"
+            "value": "A conexão com o %@ caiu — o %@ pode ter continuado trabalhando lá"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Связь с %@ прервалась — Claude мог продолжить работу там"
+            "value": "Связь с %@ прервалась — %@ мог продолжить работу там"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ ile bağlantı koptu — Claude orada çalışmaya devam etmiş olabilir"
+            "value": "%@ ile bağlantı koptu — %@ orada çalışmaya devam etmiş olabilir"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Зв’язок із %@ перервався — Claude міг продовжити роботу там"
+            "value": "Зв’язок із %@ перервався — %@ міг продовжити роботу там"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "与%@的连接已断开——Claude可能仍在那里继续工作"
+            "value": "与%@的连接已断开——%@可能仍在那里继续工作"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "與%@的連線已中斷——Claude可能仍在那裡繼續工作"
+            "value": "與%@的連線已中斷——%@可能仍在那裡繼續工作"
           }
         }
       }
@@ -43889,108 +43889,108 @@
         }
       }
     },
-    "Reply to Claude…": {
+    "Reply to %@…": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "رُدّ على Claude…"
+            "value": "رُدّ على %@…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antwort an Claude …"
+            "value": "Antwort an %@ …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Responde a Claude…"
+            "value": "Responde a %@…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Répondre à Claude…"
+            "value": "Répondre à %@…"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude को जवाब दें…"
+            "value": "%@ को जवाब दें…"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Balas Claude…"
+            "value": "Balas %@…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rispondi a Claude…"
+            "value": "Rispondi a %@…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeに返信…"
+            "value": "%@に返信…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude에게 답장…"
+            "value": "%@에게 답장…"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antwoord aan Claude…"
+            "value": "Antwoord aan %@…"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Odpowiedz Claude’owi…"
+            "value": "Odpowiedz agentowi %@…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Responda ao Claude…"
+            "value": "Responda ao %@…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ответьте Claude…"
+            "value": "Ответьте %@…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude'a yanıt verin…"
+            "value": "%@ ajanına yanıt verin…"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Відповідь для Claude…"
+            "value": "Відповідь для %@…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回复Claude…"
+            "value": "回复%@…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "回覆Claude…"
+            "value": "回覆%@…"
           }
         }
       }
@@ -48871,108 +48871,108 @@
         }
       }
     },
-    "Shows up once Claude answers": {
+    "Shows up once %@ answers": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يظهر بعد أن يجيب Claude"
+            "value": "يظهر بعد أن يجيب %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erscheint, sobald Claude antwortet"
+            "value": "Erscheint, sobald %@ antwortet"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aparece cuando Claude responde"
+            "value": "Aparece cuando %@ responde"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apparaît après la réponse de Claude"
+            "value": "Apparaît après la réponse de %@"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude के जवाब देने पर दिखेगा"
+            "value": "%@ के जवाब देने पर दिखेगा"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muncul setelah Claude menjawab"
+            "value": "Muncul setelah %@ menjawab"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appare dopo la risposta di Claude"
+            "value": "Appare dopo la risposta di %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeが応答すると表示されます"
+            "value": "%@が応答すると表示されます"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude가 응답하면 표시됩니다"
+            "value": "%@가 응답하면 표시됩니다"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verschijnt zodra Claude antwoordt"
+            "value": "Verschijnt zodra %@ antwoordt"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pojawi się, gdy Claude odpowie"
+            "value": "Pojawi się, gdy %@ odpowie"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aparece quando o Claude responder"
+            "value": "Aparece quando o %@ responder"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Появится после ответа Claude"
+            "value": "Появится после ответа %@"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude yanıt verince görünür"
+            "value": "%@ yanıt verince görünür"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "З’явиться, коли Claude відповість"
+            "value": "З’явиться, коли %@ відповість"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude回答后显示"
+            "value": "%@回答后显示"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude回答後顯示"
+            "value": "%@回答後顯示"
           }
         }
       }
@@ -49719,108 +49719,108 @@
         }
       }
     },
-    "Starting Claude…": {
+    "Starting %@…": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "جارٍ تشغيل Claude…"
+            "value": "جارٍ تشغيل %@…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude wird gestartet …"
+            "value": "%@ wird gestartet …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Iniciando Claude…"
+            "value": "Iniciando %@…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Démarrage de Claude…"
+            "value": "Démarrage de %@…"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude शुरू हो रहा है…"
+            "value": "%@ शुरू हो रहा है…"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memulai Claude…"
+            "value": "Memulai %@…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avvio di Claude…"
+            "value": "Avvio di %@…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeを起動中…"
+            "value": "%@を起動中…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude를 시작하는 중…"
+            "value": "%@를 시작하는 중…"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude wordt gestart…"
+            "value": "%@ wordt gestart…"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uruchamianie Claude’a…"
+            "value": "Uruchamianie agenta %@…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Iniciando o Claude…"
+            "value": "Iniciando o %@…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запуск Claude…"
+            "value": "Запуск %@…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude başlatılıyor…"
+            "value": "%@ başlatılıyor…"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запуск Claude…"
+            "value": "Запуск %@…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在启动Claude…"
+            "value": "正在启动%@…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在啟動Claude…"
+            "value": "正在啟動%@…"
           }
         }
       }
@@ -51309,108 +51309,108 @@
         }
       }
     },
-    "Tap a line to comment on it: Claude gets it as a message with the file and line number.": {
+    "Tap a line to comment on it: %@ gets it as a message with the file and line number.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط على سطر للتعليق عليه: سيصل التعليق إلى Claude في رسالة مع الملف ورقم السطر."
+            "value": "اضغط على سطر للتعليق عليه: سيصل التعليق إلى %@ في رسالة مع الملف ورقم السطر."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippe auf eine Zeile, um sie zu kommentieren: Claude erhält den Kommentar als Nachricht mit Datei und Zeilennummer."
+            "value": "Tippe auf eine Zeile, um sie zu kommentieren: %@ erhält den Kommentar als Nachricht mit Datei und Zeilennummer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca una línea para comentarla: Claude lo recibirá como mensaje con el archivo y el número de línea."
+            "value": "Toca una línea para comentarla: %@ lo recibirá como mensaje con el archivo y el número de línea."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez une ligne pour la commenter : Claude reçoit le commentaire comme un message, avec le fichier et le numéro de ligne."
+            "value": "Touchez une ligne pour la commenter : %@ reçoit le commentaire comme un message, avec le fichier et le numéro de ligne."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "टिप्पणी करने के लिए किसी लाइन पर टैप करें: Claude को यह फ़ाइल और लाइन नंबर के साथ संदेश के रूप में मिलेगी।"
+            "value": "टिप्पणी करने के लिए किसी लाइन पर टैप करें: %@ को यह फ़ाइल और लाइन नंबर के साथ संदेश के रूप में मिलेगी।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk baris untuk mengomentarinya: Claude menerimanya sebagai pesan beserta file dan nomor barisnya."
+            "value": "Ketuk baris untuk mengomentarinya: %@ menerimanya sebagai pesan beserta file dan nomor barisnya."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca una riga per commentarla: Claude riceve il commento come messaggio, con il file e il numero di riga."
+            "value": "Tocca una riga per commentarla: %@ riceve il commento come messaggio, con il file e il numero di riga."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "行をタップしてコメントできます。コメントはファイル名と行番号付きのメッセージとしてClaudeに届きます。"
+            "value": "行をタップしてコメントできます。コメントはファイル名と行番号付きのメッセージとして%@に届きます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "줄을 탭하여 코멘트를 남기십시오. 코멘트는 파일과 줄 번호가 포함된 메시지로 Claude에게 전달됩니다."
+            "value": "줄을 탭하여 코멘트를 남기십시오. 코멘트는 파일과 줄 번호가 포함된 메시지로 %@에게 전달됩니다."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tik op een regel om erop te reageren: Claude krijgt je opmerking als bericht met het bestand en het regelnummer."
+            "value": "Tik op een regel om erop te reageren: %@ krijgt je opmerking als bericht met het bestand en het regelnummer."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stuknij wiersz, aby go skomentować: Claude dostanie komentarz jako wiadomość z plikiem i numerem wiersza."
+            "value": "Stuknij wiersz, aby go skomentować: %@ dostanie komentarz jako wiadomość z plikiem i numerem wiersza."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em uma linha para comentar: o Claude recebe o comentário como mensagem com o arquivo e o número da linha."
+            "value": "Toque em uma linha para comentar: o %@ recebe o comentário como mensagem com o arquivo e o número da linha."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите на строку, чтобы оставить комментарий: он уйдёт Claude сообщением с файлом и номером строки."
+            "value": "Нажмите на строку, чтобы оставить комментарий: он уйдёт %@ сообщением с файлом и номером строки."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yorum yapmak için bir satıra dokunun: Claude bunu dosya ve satır numarasıyla birlikte bir mesaj olarak alır."
+            "value": "Yorum yapmak için bir satıra dokunun: %@ bunu dosya ve satır numarasıyla birlikte bir mesaj olarak alır."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Торкніться рядка, щоб прокоментувати його: Claude отримає коментар повідомленням із файлом і номером рядка."
+            "value": "Торкніться рядка, щоб прокоментувати його: %@ отримає коментар повідомленням із файлом і номером рядка."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点一行即可评论：Claude会收到一条附带文件名和行号的消息。"
+            "value": "轻点一行即可评论：%@会收到一条附带文件名和行号的消息。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "點一下某一行即可留言：Claude會收到一則附帶檔名和行號的訊息。"
+            "value": "點一下某一行即可留言：%@會收到一則附帶檔名和行號的訊息。"
           }
         }
       }
@@ -51627,108 +51627,108 @@
         }
       }
     },
-    "Tell Claude what to do in this session.": {
+    "Tell %@ what to do in this session.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أخبر Claude بما عليه فعله في هذه الجلسة."
+            "value": "أخبر %@ بما عليه فعله في هذه الجلسة."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sag Claude, was in dieser Sitzung zu tun ist."
+            "value": "Sag %@, was in dieser Sitzung zu tun ist."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dile a Claude qué hacer en esta sesión."
+            "value": "Dile a %@ qué hacer en esta sesión."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dites à Claude quoi faire dans cette session."
+            "value": "Dites à %@ quoi faire dans cette session."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude को बताएँ कि इस सेशन में क्या करना है।"
+            "value": "%@ को बताएँ कि इस सेशन में क्या करना है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beri tahu Claude apa yang harus dilakukan di sesi ini."
+            "value": "Beri tahu %@ apa yang harus dilakukan di sesi ini."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Di’ a Claude cosa fare in questa sessione."
+            "value": "Di’ a %@ cosa fare in questa sessione."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このセッションでClaudeにしてほしいことを入力してください。"
+            "value": "このセッションで%@にしてほしいことを入力してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 세션에서 Claude가 할 일을 알려 주십시오."
+            "value": "이 세션에서 %@가 할 일을 알려 주십시오."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vertel Claude wat er in deze sessie moet gebeuren."
+            "value": "Vertel %@ wat er in deze sessie moet gebeuren."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Napisz, co Claude ma zrobić w tej sesji."
+            "value": "Napisz, co %@ ma zrobić w tej sesji."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diga ao Claude o que fazer nesta sessão."
+            "value": "Diga ao %@ o que fazer nesta sessão."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Напишите Claude, что сделать в этой сессии."
+            "value": "Напишите %@, что сделать в этой сессии."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude'a bu oturumda ne yapması gerektiğini söyleyin."
+            "value": "%@ ajanına bu oturumda ne yapması gerektiğini söyleyin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Напишіть Claude, що зробити в цій сесії."
+            "value": "Напишіть %@, що зробити в цій сесії."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "告诉Claude在这个会话中要做什么。"
+            "value": "告诉%@在这个会话中要做什么。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "告訴Claude在這個工作階段中要做什麼。"
+            "value": "告訴%@在這個工作階段中要做什麼。"
           }
         }
       }
@@ -52263,108 +52263,108 @@
         }
       }
     },
-    "The full path of the folder to start Claude in.": {
+    "The full path of the folder to start %@ in.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "المسار الكامل للمجلد الذي سيبدأ فيه Claude."
+            "value": "المسار الكامل للمجلد الذي سيبدأ فيه %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der vollständige Pfad des Ordners, in dem Claude starten soll."
+            "value": "Der vollständige Pfad des Ordners, in dem %@ starten soll."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La ruta completa de la carpeta donde iniciar Claude."
+            "value": "La ruta completa de la carpeta donde iniciar %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le chemin complet du dossier où lancer Claude."
+            "value": "Le chemin complet du dossier où lancer %@."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "उस फ़ोल्डर का पूरा पाथ जिसमें Claude शुरू करना है।"
+            "value": "उस फ़ोल्डर का पूरा पाथ जिसमें %@ शुरू करना है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jalur lengkap folder tempat Claude dimulai."
+            "value": "Jalur lengkap folder tempat %@ dimulai."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il percorso completo della cartella in cui avviare Claude."
+            "value": "Il percorso completo della cartella in cui avviare %@."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeを起動するフォルダのフルパス。"
+            "value": "%@を起動するフォルダのフルパス。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude를 시작할 폴더의 전체 경로입니다."
+            "value": "%@를 시작할 폴더의 전체 경로입니다."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Het volledige pad van de map waarin Claude moet starten."
+            "value": "Het volledige pad van de map waarin %@ moet starten."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pełna ścieżka folderu, w którym ma się uruchomić Claude."
+            "value": "Pełna ścieżka folderu, w którym ma się uruchomić %@."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O caminho completo da pasta onde iniciar o Claude."
+            "value": "O caminho completo da pasta onde iniciar o %@."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Полный путь к папке, в которой запустить Claude."
+            "value": "Полный путь к папке, в которой запустить %@."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude'un başlatılacağı klasörün tam yolu."
+            "value": "%@ ajanının başlatılacağı klasörün tam yolu."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Повний шлях до папки, у якій запустити Claude."
+            "value": "Повний шлях до папки, у якій запустити %@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动Claude的文件夹的完整路径。"
+            "value": "启动%@的文件夹的完整路径。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "啟動Claude的檔案夾的完整路徑。"
+            "value": "啟動%@的檔案夾的完整路徑。"
           }
         }
       }
@@ -58115,184 +58115,184 @@
         }
       }
     },
-    "What should Claude do in %@?": {
+    "What should %@ do in %@?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ما المطلوب من Claude في %@؟"
+            "value": "ما المطلوب من %@ في %@؟"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was soll Claude in %@ tun?"
+            "value": "Was soll %@ in %@ tun?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Qué debe hacer Claude en %@?"
+            "value": "¿Qué debe hacer %@ en %@?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Que doit faire Claude dans %@ ?"
+            "value": "Que doit faire %@ dans %@ ?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude %@ में क्या करे?"
+            "value": "%@ %@ में क्या करे?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apa yang harus dilakukan Claude di %@?"
+            "value": "Apa yang harus dilakukan %@ di %@?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cosa deve fare Claude in %@?"
+            "value": "Cosa deve fare %@ in %@?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@でClaudeに何をしてもらいますか?"
+            "value": "%2$@で%1$@に何をしてもらいますか?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@에서 Claude가 무엇을 할까요?"
+            "value": "%2$@에서 %1$@가 무엇을 할까요?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wat moet Claude doen in %@?"
+            "value": "Wat moet %@ doen in %@?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Co Claude ma zrobić w folderze %@?"
+            "value": "Co %@ ma zrobić w folderze %@?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que o Claude deve fazer em %@?"
+            "value": "O que o %@ deve fazer em %@?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Что сделать в %@?"
+            "value": "Что сделать в %2$@?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude %@ klasöründe ne yapsın?"
+            "value": "%@ %@ klasöründe ne yapsın?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Що Claude має зробити в %@?"
+            "value": "Що %@ має зробити в %@?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude在%@中做什么？"
+            "value": "要%@在%@中做什么？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude在%@中做什麼？"
+            "value": "要%@在%@中做什麼？"
           }
         }
       }
     },
-    "What should Claude do instead?": {
+    "What should %@ do instead?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ما المطلوب من Claude بدلًا من ذلك؟"
+            "value": "ما المطلوب من %@ بدلًا من ذلك؟"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was soll Claude stattdessen tun?"
+            "value": "Was soll %@ stattdessen tun?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Qué debe hacer Claude en su lugar?"
+            "value": "¿Qué debe hacer %@ en su lugar?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Que doit faire Claude à la place ?"
+            "value": "Que doit faire %@ à la place ?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इसके बजाय Claude क्या करे?"
+            "value": "इसके बजाय %@ क्या करे?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apa yang harus dilakukan Claude sebagai gantinya?"
+            "value": "Apa yang harus dilakukan %@ sebagai gantinya?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cosa deve fare Claude invece?"
+            "value": "Cosa deve fare %@ invece?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "代わりにClaudeに何をしてもらいますか?"
+            "value": "代わりに%@に何をしてもらいますか?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "대신 Claude가 무엇을 할까요?"
+            "value": "대신 %@가 무엇을 할까요?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wat moet Claude in plaats daarvan doen?"
+            "value": "Wat moet %@ in plaats daarvan doen?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Co Claude ma zrobić zamiast tego?"
+            "value": "Co %@ ma zrobić zamiast tego?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que o Claude deve fazer em vez disso?"
+            "value": "O que o %@ deve fazer em vez disso?"
           }
         },
         "ru": {
@@ -58304,101 +58304,101 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude bunun yerine ne yapsın?"
+            "value": "%@ bunun yerine ne yapsın?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Що Claude має зробити натомість?"
+            "value": "Що %@ має зробити натомість?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude改做什么？"
+            "value": "要%@改做什么？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude改做什麼？"
+            "value": "要%@改做什麼？"
           }
         }
       }
     },
-    "What should Claude do?": {
+    "What should %@ do?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ما المطلوب من Claude؟"
+            "value": "ما المطلوب من %@؟"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was soll Claude tun?"
+            "value": "Was soll %@ tun?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Qué debe hacer Claude?"
+            "value": "¿Qué debe hacer %@?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Que doit faire Claude ?"
+            "value": "Que doit faire %@ ?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude क्या करे?"
+            "value": "%@ क्या करे?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apa yang harus dilakukan Claude?"
+            "value": "Apa yang harus dilakukan %@?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cosa deve fare Claude?"
+            "value": "Cosa deve fare %@?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeに何をしてもらいますか?"
+            "value": "%@に何をしてもらいますか?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude가 무엇을 할까요?"
+            "value": "%@가 무엇을 할까요?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wat moet Claude doen?"
+            "value": "Wat moet %@ doen?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Co Claude ma zrobić?"
+            "value": "Co %@ ma zrobić?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que o Claude deve fazer?"
+            "value": "O que o %@ deve fazer?"
           }
         },
         "ru": {
@@ -58410,25 +58410,25 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude ne yapsın?"
+            "value": "%@ ne yapsın?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Що має зробити Claude?"
+            "value": "Що має зробити %@?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude做什么？"
+            "value": "要%@做什么？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要Claude做什麼？"
+            "value": "要%@做什麼？"
           }
         }
       }
@@ -59281,78 +59281,78 @@
         }
       }
     },
-    "Where Should Claude Work?": {
+    "Where Should %@ Work?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أين يعمل Claude؟"
+            "value": "أين يعمل %@؟"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wo soll Claude arbeiten?"
+            "value": "Wo soll %@ arbeiten?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Dónde debe trabajar Claude?"
+            "value": "¿Dónde debe trabajar %@?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où Claude doit-il travailler ?"
+            "value": "Où %@ doit-il travailler ?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude कहाँ काम करे?"
+            "value": "%@ कहाँ काम करे?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Di Mana Claude Harus Bekerja?"
+            "value": "Di Mana %@ Harus Bekerja?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dove deve lavorare Claude?"
+            "value": "Dove deve lavorare %@?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claudeはどこで作業しますか?"
+            "value": "%@はどこで作業しますか?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude가 어디에서 작업할까요?"
+            "value": "%@가 어디에서 작업할까요?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waar moet Claude werken?"
+            "value": "Waar moet %@ werken?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gdzie Claude ma pracować?"
+            "value": "Gdzie %@ ma pracować?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Onde o Claude Deve Trabalhar?"
+            "value": "Onde o %@ Deve Trabalhar?"
           }
         },
         "ru": {
@@ -59364,25 +59364,25 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude Nerede Çalışsın?"
+            "value": "%@ Nerede Çalışsın?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Де працюватиме Claude?"
+            "value": "Де працюватиме %@?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude在哪里工作？"
+            "value": "%@在哪里工作？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude要在哪裡工作？"
+            "value": "%@要在哪裡工作？"
           }
         }
       }

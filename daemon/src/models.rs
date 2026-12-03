@@ -6,7 +6,8 @@
 //! it is hours old, the daemon starts a Claude that only answers these and goes: it is sent no
 //! message, keeps no session (`--no-session-persistence`) and runs no hooks, so no model is called
 //! and nothing is written. A run of the daemon's that lists other models makes the kept list old.
-//! The latest list is kept in the daemon's home for the next start.
+//! The latest list is kept in the daemon's home for the next start. Until Claude has answered once,
+//! a phone gets the aliases Claude Code has always taken.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -31,8 +32,9 @@ const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 /// After Claude couldn't answer (signed out, offline), phones get what is kept for this long.
 const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 
-/// The kept list's format: a list kept before the defaults were read is asked for again.
-const FORMAT: u32 = 2;
+/// The kept list's format: a list kept before the defaults were read, or before it said which
+/// model is the default and which the picker keeps under "More models", is asked for again.
+const FORMAT: u32 = 3;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Kept {
@@ -82,7 +84,7 @@ impl Models {
     }
 
     /// The list for a phone: the one kept while it is fresh, else Claude's answer now, else the
-    /// one kept however old, else none.
+    /// one kept however old, else the aliases.
     pub async fn for_phone(&self, claude_bin: &Path, cwd: &Path) -> Vec<ModelOption> {
         if let Some(models) = self.fresh() {
             return models;
@@ -142,11 +144,32 @@ impl Models {
     }
 
     fn kept(&self) -> Vec<ModelOption> {
-        self.kept.lock().unwrap().as_ref().map(|k| k.models.clone()).unwrap_or_default()
+        self.kept.lock().unwrap().as_ref().map_or_else(aliases, |k| k.models.clone())
     }
 }
 
-/// `initialize`'s `models`, as a phone takes them; their default efforts aren't there.
+/// The models Claude Code has always taken by alias, for a phone while Claude hasn't said which it
+/// has: signed out, offline.
+fn aliases() -> Vec<ModelOption> {
+    [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+        .into_iter()
+        .map(|(value, name)| ModelOption {
+            value: value.into(),
+            is_default: value == "default",
+            more: false,
+            display_name: name.into(),
+            description: String::new(),
+            resolved_model: None,
+            effort_levels: Vec::new(),
+            default_effort: None,
+            fast_mode: false,
+        })
+        .collect()
+}
+
+/// `initialize`'s `models`, as a phone takes them; their default efforts aren't there. Claude Code's
+/// picker shows the aliases first (`opus`) and keeps the full ids (`claude-opus-4-6`) under "More
+/// models"; `default` is the account's default.
 fn parse(list: &Value) -> Vec<ModelOption> {
     let Some(list) = list.as_array() else { return Vec::new() };
     list.iter()
@@ -168,6 +191,8 @@ fn parse(list: &Value) -> Vec<ModelOption> {
                 })
                 .unwrap_or_default();
             Some(ModelOption {
+                is_default: value == "default",
+                more: value.starts_with("claude-"),
                 display_name: text("displayName").unwrap_or_else(|| value.clone()),
                 description: text("description").unwrap_or_default(),
                 resolved_model: text("resolvedModel"),
@@ -297,6 +322,8 @@ mod tests {
             listed[0],
             ModelOption {
                 value: "default".into(),
+                is_default: true,
+                more: false,
                 display_name: "Default (recommended)".into(),
                 description: "Opus 5.5 · Best for everyday, complex tasks".into(),
                 resolved_model: Some("claude-opus-5-5".into()),
@@ -308,6 +335,18 @@ mod tests {
         );
         assert_eq!(listed.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), ["default", "haiku"]);
         assert!(listed[1].effort_levels.is_empty() && !listed[1].fast_mode);
+        assert!(!listed[1].is_default && !listed[1].more);
+        let full = parse(&json!([{"value": "claude-opus-4-6", "displayName": "Opus 4.6"}]));
+        assert!(full[0].more, "the picker keeps a full id under More models");
+    }
+
+    #[test]
+    fn a_phone_gets_the_aliases_until_claude_says() {
+        let models = Models::load(None);
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let listed = runtime.block_on(models.for_phone(Path::new("/nonexistent/claude"), &std::env::temp_dir()));
+        assert_eq!(listed.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), ["default", "opus", "sonnet", "haiku"]);
+        assert!(listed[0].is_default && listed.iter().skip(1).all(|m| !m.is_default));
     }
 
     #[test]

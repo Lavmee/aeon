@@ -1,7 +1,7 @@
 import Foundation
 
-/// A Claude Code run on the Mac. Iterate `events()` once; answer permission
-/// requests with `decide`; call `finish()` when no more messages will follow.
+/// An agent's run on the Mac. Iterate `events()` once; answer its permission requests with
+/// `RemoteHost.reply`; call `finish()` when no more messages will follow.
 public final class RunChannel: Sendable {
     private let stream: FrameStream
 
@@ -17,12 +17,8 @@ public final class RunChannel: Sendable {
                     try await withTaskCancellationHandler {
                         while let frame = try await stream.next() {
                             switch frame {
-                            case .claude(let event):
-                                if event["type"]?.string == "system", event["subtype"]?.string == "init",
-                                   let id = event["session_id"]?.string {
-                                    continuation.yield(.started(sessionId: id))
-                                }
-                                continuation.yield(.claude(event))
+                            case .runEvent(let event):
+                                continuation.yield(event)
                             case .permissionRequest(let request):
                                 continuation.yield(.permission(request))
                             case .messageSent(let id):
@@ -47,17 +43,6 @@ public final class RunChannel: Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
-    }
-
-    /// - Parameters:
-    ///   - updatedInput: the tool's input to run with instead, when allowing: the answers to
-    ///     Claude's questions.
-    ///   - updatedPermissions: Claude Code's permission updates, when allowing: the mode a plan
-    ///     goes on in. A daemon from before them goes on as without.
-    public func decide(_ request: PermissionRequest, allow: Bool, message: String? = nil,
-                       updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil) async throws {
-        try await stream.send(.permissionDecision(requestId: request.requestId, allow: allow, message: message,
-                                                  updatedInput: updatedInput, updatedPermissions: updatedPermissions))
     }
 
     /// A follow-up message in the same run.

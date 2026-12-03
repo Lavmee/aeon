@@ -31,7 +31,7 @@ struct MenuBarPanel: View {
                     DecisionRow(decision: decision, answered: answered[decision.id]) { allow in
                         answered[decision.id] = allow
                         guard let remote = app.remote else { return }
-                        Task { try? await remote.decide(decision, allow: allow) }
+                        Task { try? await remote.reply(allow ? .allow : .deny(message: nil), to: decision) }
                     } open: {
                         open(decision.sessionId, title: decision.title ?? "")
                     }
@@ -117,7 +117,7 @@ private struct DecisionRow: View {
             Text(decision.title ?? decision.request.tool.name)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
-            if let what = decision.request.input["command"]?.string ?? decision.request.input["file_path"]?.string {
+            if let what = decision.request.tool.subject?.line {
                 Text(verbatim: what)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.inkSecondary)
@@ -146,6 +146,6 @@ private struct DecisionRow: View {
     }
 
     private var isPlain: Bool {
-        decision.request.tool.lone == nil
+        decision.request.ask.kind == .permission && decision.request.ask.allows && decision.request.ask.denies
     }
 }

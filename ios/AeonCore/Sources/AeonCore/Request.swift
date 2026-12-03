@@ -19,14 +19,18 @@ public enum Request: Encodable, Sendable {
     case pin(sessionId: String, pinned: Bool)
     /// Sessions and messages with these words; with `sessionId`, in that session only.
     case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
-    /// Input for the Mac's run in the session without taking it over: a notification's answer.
+    /// Input for the Mac's run in the session without taking it over.
     case runInput(sessionId: String, input: RunInput)
+    /// Answers a decision the session waits on, wherever it waits.
+    case reply(sessionId: String, requestId: String, reply: Reply)
     /// Puts a file on the Mac, for a message to name as `[Attached: <path>]`.
     case upload(name: String, data: Data)
-    /// The slash commands a session in `cwd` can run.
-    case listCommands(cwd: String)
-    /// The models a run can start with, as Claude Code on the Mac lists them.
-    case listModels
+    /// The agents the Mac serves sessions of, with their permission modes.
+    case listAgents
+    /// The slash commands a session of `agent` (none: the Mac's first) in `cwd` can run.
+    case listCommands(cwd: String, agent: String?)
+    /// The models a run of `agent` (none: the Mac's first) can start with, as it lists them.
+    case listModels(agent: String?)
     /// Where this phone takes push notifications; none stops them.
     case setPush(PushTarget?)
     /// A push to this phone, to show that pushes reach it.
@@ -51,7 +55,9 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline
+        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
+        case agent
+        case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
         case fromLine = "from_line"
@@ -96,16 +102,18 @@ public enum Request: Encodable, Sendable {
             try container.encodeIfPresent(run.sessionId, forKey: .sessionId)
             try container.encodeIfPresent(run.cwd, forKey: .cwd)
             try container.encode(run.prompt, forKey: .prompt)
-            try container.encodeIfPresent(run.permissionMode?.rawValue, forKey: .permissionMode)
+            try container.encodeIfPresent(run.permissionMode, forKey: .permissionMode)
             try container.encodeIfPresent(run.model, forKey: .model)
             try container.encodeIfPresent(run.thinking, forKey: .thinking)
             try container.encodeIfPresent(run.effort, forKey: .effort)
             try container.encodeIfPresent(run.fast, forKey: .fast)
             // A run whose stream is lost this app takes over again (`attachRun`).
             try container.encode(true, forKey: .rejoins)
+            try container.encode(true, forKey: .events)
         case .attachRun(let sessionId):
             try container.encode("attach_run", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(true, forKey: .events)
         case .desktop(let sessionId, let action):
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
@@ -124,15 +132,24 @@ public enum Request: Encodable, Sendable {
             try container.encode("run_input", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(input, forKey: .input)
+        case .reply(let sessionId, let requestId, let reply):
+            try container.encode("reply", forKey: .type)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(reply, forKey: .reply)
         case .upload(let name, let data):
             try container.encode("upload", forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encode(data.base64EncodedString(), forKey: .data)
-        case .listCommands(let cwd):
+        case .listAgents:
+            try container.encode("list_agents", forKey: .type)
+        case .listCommands(let cwd, let agent):
             try container.encode("list_commands", forKey: .type)
             try container.encode(cwd, forKey: .cwd)
-        case .listModels:
+            try container.encodeIfPresent(agent, forKey: .agent)
+        case .listModels(let agent):
             try container.encode("list_models", forKey: .type)
+            try container.encodeIfPresent(agent, forKey: .agent)
         case .setPush(let target):
             try container.encode("set_push", forKey: .type)
             try container.encodeIfPresent(target, forKey: .target)

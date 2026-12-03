@@ -1,8 +1,8 @@
 import AeonCore
 import SwiftUI
 
-/// The slash commands of each folder on each Mac, as the Mac last listed them: the composer's menu
-/// has them at once, and the Mac is asked again when a session there opens.
+/// The slash commands of each agent's folder on each Mac, as the Mac last listed them: the
+/// composer's menu has them at once, and the Mac is asked again when a session there opens.
 @MainActor @Observable
 final class CommandCatalog {
     static let shared = CommandCatalog()
@@ -11,18 +11,19 @@ final class CommandCatalog {
     /// When each list was last asked for: a session opened again soon after doesn't ask again.
     @ObservationIgnored private var asked: [String: Date] = [:]
 
-    /// What a session in `cwd` can run; none until the Mac has told.
-    func commands(hostId: String, cwd: String?) -> [SlashCommand] {
-        cwd.flatMap { lists[Self.key(hostId, $0)] } ?? []
+    /// What a session of `agent` (none: the Mac's first) in `cwd` can run; none until the Mac has
+    /// told.
+    func commands(hostId: String, cwd: String?, agent: String? = nil) -> [SlashCommand] {
+        cwd.flatMap { lists[Self.key(hostId, agent, $0)] } ?? []
     }
 
     /// Asks the Mac for the folder's commands, unless it was asked a minute ago.
-    func refresh(hostId: String, cwd: String, host: RemoteHost) async {
-        let key = Self.key(hostId, cwd)
+    func refresh(hostId: String, cwd: String, agent: String? = nil, host: RemoteHost) async {
+        let key = Self.key(hostId, agent, cwd)
         if let last = asked[key], Date.now.timeIntervalSince(last) < 60 { return }
         asked[key] = .now
         do {
-            let list = try await host.commands(cwd: cwd)
+            let list = try await host.commands(cwd: cwd, agent: agent)
             if lists[key] != list { lists[key] = list }
         } catch {
             // Asked again next time.
@@ -30,8 +31,8 @@ final class CommandCatalog {
         }
     }
 
-    private static func key(_ hostId: String, _ cwd: String) -> String {
-        "\(hostId)\n\(cwd)"
+    private static func key(_ hostId: String, _ agent: String?, _ cwd: String) -> String {
+        "\(hostId)\n\(agent ?? "")\n\(cwd)"
     }
 }
 

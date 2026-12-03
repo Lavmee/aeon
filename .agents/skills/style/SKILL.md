@@ -64,6 +64,11 @@ the iOS workflow reads it.
     Chinese and Indonesian one).
 - One key, one translation per language. When the same English needs two different words in some
   language, make the keys differ: "Unsend" for a waiting message beside "Cancel" everywhere else.
+- A text about a session names its agent by the name the Mac gives (`SessionModel.agentName`,
+  `AgentCatalog.name`), not "Claude": the key is `Reply to %@…`. Its translations put the name
+  where it takes no ending, since another agent's name would need another one: Polish
+  `agenta %@`, Turkish `%@ ajanının`. What only Claude Code has (its sign-in, the mod, Claude Sync,
+  the subscription's limits) names Claude.
 - `AeonCore` and `AeonChat` have their own catalogs in `Sources/*/Resources`, used through
   `String(localized: ..., bundle: .module)`.
 - The menu bar app: `mac/Resources/<language>.lproj/Localizable.strings` (and `InfoPlist.strings`),

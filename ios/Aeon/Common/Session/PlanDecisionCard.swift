@@ -8,16 +8,30 @@ import SwiftUI
 struct PlanDecisionCard: View {
     @Environment(SessionModel.self) private var model
     let request: PermissionRequest
-    @State private var mode = PermissionMode.standard
+    /// The mode picked to go on in; the first the agent offers until one is.
+    @State private var picked: String?
     @State private var isRefining = false
     @State private var note = ""
     @FocusState private var isNoteFocused: Bool
 
-    /// The modes a plan goes on in, and what each means once it is approved.
-    private static let modes: [(mode: PermissionMode, meaning: String)] = [
-        (.standard, String(localized: "Asks before each edit")),
-        (.acceptEdits, String(localized: "Commands still ask first")),
-    ]
+    /// The modes the agent lets a plan go on in, as it names them.
+    private var modes: [String] { request.ask.approvalModes ?? [] }
+
+    private var mode: String? { picked ?? modes.first }
+
+    private func name(_ mode: String) -> String {
+        model.agentInfo?.modeName(mode) ?? mode
+    }
+
+    /// What a mode means once the plan is approved in it.
+    private func meaning(_ mode: String) -> String? {
+        let known = model.agentInfo?.mode(mode)
+        return switch known?.kind {
+        case .ask: String(localized: "Asks before each edit")
+        case .acceptEdits: String(localized: "Commands still ask first")
+        default: known?.meaning
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -52,7 +66,7 @@ struct PlanDecisionCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 } else if model.turnChanges() == nil {
-                    Text("Claude hasn't changed anything yet")
+                    Text("\(model.agentName) hasn't changed anything yet")
                         .font(.subheadline)
                         .foregroundStyle(.inkSecondary)
                 }
@@ -61,8 +75,8 @@ struct PlanDecisionCard: View {
         }
         .accessibilityElement(children: .combine)
 
-        if !onMac {
-            modeMenu
+        if !onMac, let mode {
+            modeMenu(mode)
         }
 
         HStack(spacing: 10) {
@@ -83,7 +97,7 @@ struct PlanDecisionCard: View {
                 if onMac {
                     model.passToMac(request)
                 } else {
-                    model.answer(request, allow: true, mode: mode)
+                    model.answer(request, .approve(mode: mode))
                 }
             } label: {
                 (onMac ? Text("Decide on \(model.hostWord)") : Text("Start"))
@@ -99,12 +113,12 @@ struct PlanDecisionCard: View {
     }
 
     /// The mode the plan goes on in.
-    private var modeMenu: some View {
+    private func modeMenu(_ mode: String) -> some View {
         Menu {
-            ForEach(Self.modes, id: \.mode) { option in
-                Toggle(isOn: Binding(get: { mode == option.mode }, set: { if $0 { mode = option.mode } })) {
-                    Text(option.mode.title)
-                    Text(option.meaning)
+            ForEach(modes, id: \.self) { option in
+                Toggle(isOn: Binding(get: { mode == option }, set: { if $0 { picked = option } })) {
+                    Text(name(option))
+                    if let meaning = meaning(option) { Text(meaning) }
                 }
             }
         } label: {
@@ -113,7 +127,7 @@ struct PlanDecisionCard: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(mode.title)
+                Text(name(mode))
                     .fontWeight(.medium)
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
@@ -133,7 +147,7 @@ struct PlanDecisionCard: View {
         // As listed, though it opens upward from the bottom of the screen.
         .menuOrder(.fixed)
         .accessibilityLabel("Mode after the plan")
-        .accessibilityValue(mode.title)
+        .accessibilityValue(name(mode))
     }
 
     @ViewBuilder
@@ -166,7 +180,7 @@ struct PlanDecisionCard: View {
             }
             .buttonStyle(.plain)
             Button {
-                model.answer(request, allow: false, note: note)
+                model.answer(request, SessionModel.revision(note))
             } label: {
                 Text("Send")
                     .font(.body.weight(.semibold))

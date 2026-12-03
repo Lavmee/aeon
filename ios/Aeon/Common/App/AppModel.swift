@@ -527,8 +527,9 @@ final class AppModel {
         }
     }
 
-    /// Starts Claude in `folder` on the Mac shown and returns once it reports the new session's id.
-    func startSession(in folder: String, prompt: String, mode: PermissionMode, choice: RunChoice) async throws -> SessionRoute {
+    /// Starts the Mac's first agent in `folder` on the Mac shown and returns once it reports the new
+    /// session's id.
+    func startSession(in folder: String, prompt: String, mode: String?, choice: RunChoice) async throws -> SessionRoute {
         guard let hostId = currentHostId, let remote = remote(for: hostId) else { throw RemoteError(String(localized: "\(host?.word ?? "Mac") isn't connected")) }
         let asked = choice.request(in: ModelCatalog.shared.models(hostId: hostId))
         let run = try await remote.run(RunRequest(cwd: folder, prompt: prompt, permissionMode: mode, model: asked.model,
@@ -556,7 +557,7 @@ final class AppModel {
                     }
                     relay.finish()
                     if waiting {
-                        continuation.resume(throwing: RemoteError(String(localized: "Claude didn't start")))
+                        continuation.resume(throwing: RemoteError(String(localized: "\(AgentCatalog.shared.name(nil, hostId: hostId)) didn't start")))
                     }
                 } catch {
                     relay.finish(throwing: error)

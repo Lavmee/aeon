@@ -20,11 +20,11 @@ struct ChangesView: View {
         var place: String { number.map { "\(path):\($0)" } ?? path }
     }
 
-    private static var hint: LocalizedStringKey {
+    private var hint: LocalizedStringKey {
         #if os(macOS)
-        "Click a line to comment on it: Claude gets it as a message with the file and line number."
+        "Click a line to comment on it: \(model.agentName) gets it as a message with the file and line number."
         #else
-        "Tap a line to comment on it: Claude gets it as a message with the file and line number."
+        "Tap a line to comment on it: \(model.agentName) gets it as a message with the file and line number."
         #endif
     }
 
@@ -40,7 +40,7 @@ struct ChangesView: View {
                     }
                 }
                 if !files.isEmpty {
-                    Label(Self.hint, systemImage: "text.bubble")
+                    Label(hint, systemImage: "text.bubble")
                         .font(.footnote)
                         .foregroundStyle(.inkSecondary)
                         .padding(.horizontal, 4)
@@ -52,7 +52,7 @@ struct ChangesView: View {
         .background(.chatPage)
         .overlay {
             if files.isEmpty {
-                ContentUnavailableView("No Changes", systemImage: "doc.text", description: Text("Claude's edits to files will show up here."))
+                ContentUnavailableView("No Changes", systemImage: "doc.text", description: Text("\(model.agentName)'s edits to files will show up here."))
             }
         }
         .navigationTitle("Changes")

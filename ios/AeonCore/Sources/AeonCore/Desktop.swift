@@ -115,11 +115,6 @@ public enum DesktopAction: Encodable, Sendable {
     /// Compacts the conversation, as `/compact` there does: only between turns. How it went comes
     /// on the session's subscription.
     case compact
-    /// Answers a permission request that came on the session's subscription. When allowing, the
-    /// tool may run with `updatedInput` (the answers to Claude's questions) and the session take
-    /// `updatedPermissions` (the mode a plan goes on in).
-    case decide(requestId: String, decision: DesktopDecision, message: String?,
-                updatedInput: JSONValue? = nil, updatedPermissions: JSONValue? = nil)
     /// Puts the session in a lower permission mode at once, as its menu on the Mac would; a
     /// higher one the desktop app puts to the person at the Mac. Only where
     /// `DesktopSettings.setsMode`. A refusal comes on the subscription as `desktopRefused`.
@@ -130,10 +125,7 @@ public enum DesktopAction: Encodable, Sendable {
     case override(model: String?, effort: String?, title: String?)
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, decision, message, id, mode, model, effort, title
-        case requestId = "request_id"
-        case updatedInput = "updated_input"
-        case updatedPermissions = "updated_permissions"
+        case type, text, id, mode, model, effort, title
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -147,13 +139,6 @@ public enum DesktopAction: Encodable, Sendable {
             try container.encode("interrupt", forKey: .type)
         case .compact:
             try container.encode("compact", forKey: .type)
-        case .decide(let requestId, let decision, let message, let updatedInput, let updatedPermissions):
-            try container.encode("decide", forKey: .type)
-            try container.encode(requestId, forKey: .requestId)
-            try container.encode(decision, forKey: .decision)
-            try container.encodeIfPresent(message, forKey: .message)
-            try container.encodeIfPresent(updatedInput, forKey: .updatedInput)
-            try container.encodeIfPresent(updatedPermissions, forKey: .updatedPermissions)
         case .setMode(let mode):
             try container.encode("set_mode", forKey: .type)
             try container.encode(mode, forKey: .mode)
@@ -228,11 +213,4 @@ public enum DecisionRoute: String, Codable, Sendable, CaseIterable {
     case phone
     /// To the Mac's own dialog alone.
     case mac
-}
-
-public enum DesktopDecision: String, Encodable, Sendable {
-    case allow
-    case deny
-    /// Leave it to the person at the Mac: the session shows its own dialog.
-    case ask
 }

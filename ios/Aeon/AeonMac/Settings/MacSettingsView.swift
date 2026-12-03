@@ -25,10 +25,11 @@ struct MacSettingsView: View {
 /// Whether the app opens at login and stays in the menu bar, how the chat shows Claude's steps, and
 /// the mode new sessions start in.
 private struct GeneralSettings: View {
+    @Environment(AppModel.self) private var app
     @AppStorage(MacPreferences.showsMenuBarIcon) private var showsMenuBarIcon = true
     @AppStorage(SessionModel.detailedKey) private var isDetailed = false
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var mode = PermissionMode.lastPicked
+    @State private var mode = AgentMode.lastPicked
     @State private var loginError: String?
 
     var body: some View {
@@ -49,9 +50,15 @@ private struct GeneralSettings: View {
                     Text("Compact View").tag(false)
                     Text("Detailed View").tag(true)
                 }
-                Picker("Permission Mode", selection: Binding(get: { mode }, set: { mode = $0; PermissionMode.lastPicked = $0 })) {
-                    ForEach(PermissionMode.ordered, id: \.self) { option in
-                        Text(option.title).tag(option)
+                // The modes of the shown Mac's first agent, which new sessions are of.
+                if let agent = AgentCatalog.shared.agent(nil, hostId: app.currentHostId) {
+                    Picker("Permission Mode", selection: Binding(get: { AgentMode.starting(from: mode, of: agent) }, set: {
+                        mode = $0
+                        AgentMode.lastPicked = $0
+                    })) {
+                        ForEach(agent.offeredModes) { option in
+                            Text(option.name).tag(Optional(option.id))
+                        }
                     }
                 }
             } footer: {

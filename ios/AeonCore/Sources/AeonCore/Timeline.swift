@@ -338,6 +338,14 @@ public enum Subject: Decodable, Sendable, Hashable {
         case path, text
     }
 
+    /// The path or the text, as the agent gave it.
+    public var line: String {
+        switch self {
+        case .path(let path): path
+        case .text(let text): text
+        }
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let path = try c.decodeIfPresent(String.self, forKey: .path) {

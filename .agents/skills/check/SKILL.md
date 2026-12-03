@@ -27,8 +27,11 @@ scripts/check-linux.sh             # on a Mac, after a change to code under cfg(
 - The daemon and the protocol are tested against `scripts/fake-claude.py`, never the real Claude:
   it would spend the owner's limits and write into their sessions. The message
   "background [seconds]" makes the stand-in leave work in the background, "agents [count]"
-  makes it ask that many permissions at once, and "compacting [seconds]" has it compact the
-  conversation that long before it answers.
+  makes it ask that many permissions at once, "ask", "plan" and "edit" make it ask questions,
+  a plan to approve or an edit, "compacting [seconds]" has it compact the conversation that
+  long before it answers, and "think" has it think aloud first. Each turn moves its five-hour
+  limit by 0.4% (`fake-claude-limits.json` in the temporary folder), so a turn's end shows a
+  share of the limit.
 - A change to the protocol is a change in its three places (AGENTS.md, "What it is made of"). New
   fields are optional: check that the other side, at its old version, still reads the new frames.
 - After a change to `Cargo.lock`, run `scripts/licenses.py`: it writes the app's Licenses screen

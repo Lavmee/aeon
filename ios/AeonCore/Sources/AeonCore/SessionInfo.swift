@@ -1,8 +1,10 @@
 import Foundation
 
-/// A Claude Code session on the Mac, as listed by `list_sessions`.
+/// A session of an agent on the Mac, as listed by `list_sessions`.
 public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     public let id: String
+    /// The agent's id (`AgentInfo.id`); none for the Mac's first, Claude Code.
+    public let agent: String?
     public let project: String
     public let cwd: String?
     public let title: String?
@@ -30,7 +32,7 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     public let inSidebar: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case id, project, cwd, title, running, entrypoint, desktop
+        case id, agent, project, cwd, title, running, entrypoint, desktop
         case lastPrompt = "last_prompt"
         case gitBranch = "git_branch"
         case updatedAtMs = "updated_at_ms"

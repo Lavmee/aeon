@@ -196,7 +196,9 @@ struct ComposerMenuLabel: View {
 /// The permission mode as the composer's menu, and the chip with the model and how hard it works,
 /// which opens the card over the chat (`RunSettingsCard`), as in the desktop app.
 struct RunSettingsButtons: View {
-    @Binding var mode: PermissionMode
+    /// Whose modes the menu offers; none until the Mac has listed them, and then no menu.
+    let agent: AgentInfo?
+    @Binding var mode: String?
     let choice: RunChoice
     let models: [ModelOption]
     /// While the card is open over the chip: the chip's place across, from the composer's top
@@ -208,15 +210,18 @@ struct RunSettingsButtons: View {
     @Environment(\.composerFrame) private var composer
 
     var body: some View {
-        Menu {
-            PermissionModePicker(mode: $mode)
-            Text(note)
-        } label: {
-            ComposerMenuLabel(title: mode.title)
+        if let agent {
+            let title = mode.map(agent.modeName) ?? ""
+            Menu {
+                PermissionModePicker(agent: agent, mode: $mode)
+                Text(note)
+            } label: {
+                ComposerMenuLabel(title: title)
+            }
+            .menuOrder(.fixed)
+            .composerMenu()
+            .accessibilityLabel("Permission Mode: \(title)")
         }
-        .menuOrder(.fixed)
-        .composerMenu()
-        .accessibilityLabel("Permission Mode: \(mode.title)")
         Button {
             // The card grows out of the chip and stands above the whole composer, whatever is
             // written in it: the chip's place across, the composer's top edge down.
@@ -257,24 +262,33 @@ struct MacSettingsButtons: View {
     @Environment(\.composerFrame) private var composer
 
     var body: some View {
-        if let mode = model.macMode {
+        if let mode = model.macMode, let agent = model.agentInfo {
+            let title = agent.modeName(mode)
             Menu {
-                ForEach(PermissionMode.ordered, id: \.self) { option in
-                    let isOn = mode == option.rawValue
-                    let lowers = settings.setsMode && MacMode.canLower(from: mode, to: option.rawValue)
-                    Toggle(isOn: Binding(get: { isOn }, set: { if $0 { model.setMacMode(option) } })) {
-                        Text(option.title)
-                        Text(isOn || lowers ? option.meaning : String(localized: "Only on \(model.hostWord)"))
+                ForEach(agent.offeredModes) { option in
+                    let isOn = mode == option.id
+                    let moves = settings.setsMode && agent.canMoveOpen(from: mode, to: option.id)
+                    Toggle(isOn: Binding(get: { isOn }, set: { if $0 { model.setMacMode(option.id) } })) {
+                        Text(option.name)
+                        if isOn || moves {
+                            if let meaning = option.meaning { Text(meaning) }
+                        } else {
+                            Text("Only on \(model.hostWord)")
+                        }
                     }
-                    .disabled(!isOn && !lowers)
+                    .disabled(!isOn && !moves)
                 }
-                settings.setsMode ? Text("Lower it here, raise it on \(model.hostWord)") : Text("Change the mode on \(model.hostWord)")
+                if !settings.setsMode {
+                    Text("Change the mode on \(model.hostWord)")
+                } else if !agent.raisesOpen {
+                    Text("Lower it here, raise it on \(model.hostWord)")
+                }
             } label: {
-                ComposerMenuLabel(title: MacMode.title(mode))
+                ComposerMenuLabel(title: title)
             }
             .menuOrder(.fixed)
             .composerMenu()
-            .accessibilityLabel("Permission Mode on \(model.hostWord): \(MacMode.title(mode))")
+            .accessibilityLabel("Permission Mode on \(model.hostWord): \(title)")
         }
         let choice = model.macChoice
         let title = ModelChoice.shortTitle(choice.model, in: models)

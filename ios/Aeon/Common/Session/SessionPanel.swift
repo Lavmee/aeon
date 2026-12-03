@@ -44,7 +44,7 @@ struct SessionPanel: View {
         }
         .overlay {
             if model.plan.isEmpty, files.isEmpty, model.background.isEmpty {
-                EmptyPanel()
+                EmptyPanel(agentName: model.agentName)
             }
         }
         .navigationTitle("Session")
@@ -127,7 +127,7 @@ private struct ContextSection: View {
                         }
                         caption(compacting: compacting, canOpen: breakdown != nil, isOpen: isOpen)
                         if hot {
-                            Text("Claude will compact the conversation soon")
+                            Text("\(model.agentName) will compact the conversation soon")
                                 .font(.footnote)
                                 .foregroundStyle(.waitingInk)
                                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -225,7 +225,7 @@ private struct ContextSection: View {
                     .opacity(canOpen ? 1 : 0)
             }
         } else {
-            Text("Shows up once Claude answers")
+            Text("Shows up once \(model.agentName) answers")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
         }
@@ -270,15 +270,15 @@ private struct ContextSection: View {
             .tint(.accent)
             // Claude Code compacts between turns only.
             .disabled(model.desktop?.busy == true)
-            .accessibilityHint(model.desktop?.busy == true ? String(localized: "Available once Claude finishes the turn") : String(localized: "Like /compact on \(model.hostWord)"))
+            .accessibilityHint(model.desktop?.busy == true ? String(localized: "Available once \(model.agentName) finishes the turn") : String(localized: "Like /compact on \(model.hostWord)"))
         }
     }
 
     private func spokenLabel(compacting: Bool) -> String {
         if compacting { return String(localized: "Compacting the conversation. Usually 1–2 minutes") }
-        guard let percent = fill.percent, let used = fill.usedText else { return String(localized: "Shows up once Claude answers") }
+        guard let percent = fill.percent, let used = fill.usedText else { return String(localized: "Shows up once \(model.agentName) answers") }
         let label = fill.isNearlyFull
-            ? String(localized: "\(percent) percent full, \(used). Claude will compact the conversation soon")
+            ? String(localized: "\(percent) percent full, \(used). \(model.agentName) will compact the conversation soon")
             : String(localized: "\(percent) percent full, \(used)")
         return [label, fill.compactsText].compactMap(\.self).joined(separator: ". ")
     }
@@ -555,6 +555,8 @@ private struct TaskRows: View {
 
 /// Nothing to show yet: what the panel will hold.
 private struct EmptyPanel: View {
+    let agentName: String
+
     var body: some View {
         VStack(spacing: 0) {
             Image(systemName: "sidebar.right")
@@ -567,7 +569,7 @@ private struct EmptyPanel: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
-            Text("Claude's tasks, changed files, background commands and agents will show up here.")
+            Text("\(agentName)'s tasks, changed files, background commands and agents will show up here.")
                 .font(.subheadline)
                 .foregroundStyle(.inkSecondary)
                 .multilineTextAlignment(.center)

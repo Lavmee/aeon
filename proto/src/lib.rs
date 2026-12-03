@@ -7,13 +7,15 @@
 //! [`RunInput`] frames (permission decisions, follow-up messages, interrupt).
 //! Closing the client's send side ends the stream. A run outlives its stream: a phone
 //! that lost it (the app was in the background) takes the run over with `AttachRun`.
+//! A run tells of the agent at work in the same terms for every agent (see [`run`]).
 //!
 //! A `Subscribe` stream of any session also says what Claude's requests carry
 //! besides the conversation (`ContextBase`), as the transcript records it.
 //!
-//! `ListCommands` gives the slash commands a session in a folder can run, for the
-//! phone's composer: a message that starts with `/name` runs that command. `ListModels`
-//! gives the models Claude on the Mac offers, as its own model picker lists them.
+//! `ListAgents` gives the agents the daemon serves sessions of, each with its permission modes
+//! (see [`agent`]). `ListCommands` gives the slash commands an agent's session in a folder can
+//! run, for the phone's composer: a message that starts with `/name` runs that command.
+//! `ListModels` gives the models an agent on the Mac offers, as its own model picker lists them.
 //!
 //! `SetPush` gives the daemon where to send this phone's push notifications: a session
 //! on the Mac that waits for a decision while nobody uses the Mac. An app the developer built
@@ -22,14 +24,18 @@
 //! `DecisionRoute` says, and changes, whether those decisions go to a phone or to the Mac's own
 //! dialog.
 //!
+//! A decision an agent waits on (a permission, its questions, a plan) says what it is and which
+//! replies the agent takes (see [`decision`]), on the stream that follows the session or run and in
+//! `Decisions`; a client answers any of them with `Reply`, whoever holds it.
+//!
 //! Transcript lines reach a phone without their pictures' bytes; `Image` gives one picture
 //! when the phone shows it: of a line, by its place there, or a file a phone sent.
 //!
 //! Sessions open in Claude Code on the Mac (the desktop app, a terminal) are
 //! reached through the `aeon` mod inside them instead of a second Claude:
 //! a `Subscribe` stream also carries their state, how full their context is and
-//! their permission requests, and `Request::Desktop` sends messages, stops turns,
-//! compacts and answers permissions. `Pin` pins a session in the desktop app's sidebar, or
+//! their permission requests, and `Request::Desktop` sends messages, stops turns and
+//! compacts. `Pin` pins a session in the desktop app's sidebar, or
 //! unpins it, through the mod of any session open in that app.
 
 use anyhow::{Context, Result};
@@ -39,7 +45,10 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+pub mod agent;
+pub mod decision;
 pub mod push;
+pub mod run;
 pub mod timeline;
 
 pub const ALPN: &[u8] = b"aeon/0";
@@ -140,13 +149,23 @@ pub enum Request {
         /// denied at once, as a client from before `AttachRun` would never answer them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rejoins: Option<bool>,
+        /// The run tells of the agent at work with `RunEvent` frames rather than Claude Code's
+        /// own `stream-json` (`Claude`). An older daemon sends `Claude` frames whatever this
+        /// says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        events: Option<bool>,
     },
     /// Takes over the run this daemon has in the session, as the `Run` stream it began on:
     /// answered with `RunAttached`, the permission requests Claude still waits on, then the
     /// run's frames; or at once with `RunFinished` when nothing runs there. The stream the run
     /// had until then ends: one client follows a run at a time. An older daemon closes the
     /// stream without an answer.
-    AttachRun { session_id: String },
+    AttachRun {
+        session_id: String,
+        /// As `Run::events`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        events: Option<bool>,
+    },
     /// Acts on a session that is open in an interactive Claude Code on the Mac
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
@@ -177,6 +196,12 @@ pub enum Request {
     /// `Error` when nothing runs there or the request no longer waits. The client that follows
     /// the run hears `PermissionResolved` for a decision. An older daemon closes the stream.
     RunInput { session_id: String, input: RunInput },
+    /// Answers a decision the session waits on (`Response::PermissionRequest`, `Decision`), with
+    /// one of the replies its `ask` offers, wherever it waits: the session open on the Mac, or
+    /// the daemon's run, followed by this client or another. Answered with `Done`, or `Error` when
+    /// it no longer waits or its agent doesn't take that reply. The stream that follows the
+    /// session or run hears `PermissionResolved`. An older daemon closes the stream.
+    Reply { session_id: String, request_id: String, reply: decision::Reply },
     /// Puts a file from the phone on the Mac, for a message to name: Claude
     /// reads it from there, images and PDFs included. Answered with `Uploaded`.
     /// A message names each file on a line of its own, `[Attached: <path>]`.
@@ -186,13 +211,24 @@ pub enum Request {
         /// The bytes, base64; at most `MAX_UPLOAD_BYTES` of them.
         data: String,
     },
-    /// The slash commands a session in `cwd` can run from a phone, as Claude Code on the Mac
-    /// last listed them for that folder (or for another, when it hasn't yet). Answered with
-    /// `Commands`; an empty list when none was seen yet.
-    ListCommands { cwd: String },
-    /// The models a run can start with, as Claude Code on the Mac lists them for its own picker
-    /// (the desktop app's too). Answered with `Models`; an empty list when Claude couldn't say.
-    ListModels,
+    /// The agents the daemon serves sessions of, with their permission modes. Answered with
+    /// `Agents`.
+    ListAgents,
+    /// The slash commands a session of `agent` (none: the first of `Agents`) in `cwd` can run
+    /// from a phone, as the agent on the Mac last listed them for that folder (or for another,
+    /// when it hasn't yet). Answered with `Commands`; an empty list when none was seen yet, or the
+    /// daemon serves no such agent.
+    ListCommands {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
+    /// The models a run of `agent` (none: the first of `Agents`) can start with, as the agent on
+    /// the Mac lists them for its own picker (Claude's desktop app's too). Answered with `Models`.
+    ListModels {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
     /// Where this phone takes push notifications, or none to stop them. Answered with `Done`.
     SetPush {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -549,11 +585,16 @@ pub enum Response {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         first_line: Option<u64>,
     },
-    /// One raw `stream-json` message from the Claude Code CLI (`Run`). A `result` also carries
-    /// `aeon_transcript_lines`, how many complete lines the session's transcript had as it came:
-    /// the turn's end goes after them, which the transcript's stream may bring after the result.
+    /// One raw `stream-json` message from the Claude Code CLI (`Run` without `events`). A
+    /// `result` also carries `aeon_transcript_lines`, how many complete lines the session's
+    /// transcript had as it came: the turn's end goes after them, which the transcript's stream
+    /// may bring after the result.
     Claude {
         event: Value,
+    },
+    /// What the agent in a run is at (`Run` with `events`).
+    RunEvent {
+        event: run::RunEvent,
     },
     /// Claude wants to use a tool and is waiting for an answer: a
     /// `PermissionDecision` on a `Run` stream, or `DesktopAction::Decide` for
@@ -568,6 +609,13 @@ pub enum Response {
         /// The call, as the timeline tells of it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<timeline::Tool>,
+        /// What the decision is, and the replies its agent takes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<decision::Ask>,
+        /// The call the asking call is made under: for a subagent's, the call that started the
+        /// subagent (a `Tool` of kind `agent`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_call: Option<String>,
     },
     RunFinished {
         session_id: Option<String>,
@@ -575,7 +623,8 @@ pub enum Response {
     },
     /// `AttachRun` reached the run: when it started, in ms since the epoch, and whether Claude is
     /// in a turn; between turns it waits for a message, or for its work in the background
-    /// (`system` events `task_started` without `task_notification`, told again after this).
+    /// (told again after this: `RunEvent::Tasks`, or `system` events `task_started` without
+    /// `task_notification`).
     RunAttached {
         started_at_ms: u64,
         in_turn: bool,
@@ -680,11 +729,16 @@ pub enum Response {
     Uploaded {
         path: String,
     },
-    /// The slash commands of `Request::ListCommands`, in the order Claude Code lists them.
+    /// The agents of `Request::ListAgents`; the first is the one a session or request without
+    /// `agent` is of.
+    Agents {
+        agents: Vec<agent::AgentInfo>,
+    },
+    /// The slash commands of `Request::ListCommands`, in the order the agent lists them.
     Commands {
         commands: Vec<SlashCommand>,
     },
-    /// The models of `Request::ListModels`, in Claude Code's order: its default first.
+    /// The models of `Request::ListModels`, in the agent's order: its default first.
     Models {
         models: Vec<ModelOption>,
     },
@@ -729,6 +783,9 @@ pub struct Decision {
     /// The call, as the timeline tells of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<timeline::Tool>,
+    /// What the decision is, and the replies its agent takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<decision::Ask>,
     /// The session's name, as a push titles it: a notification needs no list for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -785,6 +842,9 @@ pub struct LimitWindow {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SessionInfo {
     pub id: String,
+    /// The agent's id (`Response::Agents`); none for Claude Code, the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// Folder name under `~/.claude/projects`.
     pub project: String,
     pub cwd: Option<String>,
@@ -835,12 +895,18 @@ pub struct SlashCommand {
     pub argument_hint: Option<String>,
 }
 
-/// A model a run can start with, as Claude Code lists it.
+/// A model a run can start with, as its agent lists it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ModelOption {
-    /// What `claude --model` takes: an alias (`opus`), a full id (`claude-opus-4-6`), or
-    /// `default`, the account's default, which a run gets without `--model`.
+    /// What the agent takes: for Claude Code, what `claude --model` takes: an alias (`opus`), a
+    /// full id (`claude-opus-4-6`), or `default`.
     pub value: String,
+    /// It stands for the account's default, which a run gets without `model`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_default: bool,
+    /// The agent's picker keeps it under "More models", past the ones it shows first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// `Opus 5.5`; `Default (recommended)` for `default`.
     pub display_name: String,
     /// Claude Code's line on what it is good for.
@@ -1135,6 +1201,7 @@ mod tests {
             effort: effort.map(str::to_string),
             fast,
             rejoins: None,
+            events: None,
         };
         let plain = serde_json::to_string(&run(None, None, None)).unwrap();
         assert!(!plain.contains("thinking") && !plain.contains("effort") && !plain.contains("fast"));
@@ -1145,18 +1212,30 @@ mod tests {
             r#"{"type":"run","session_id":"s","cwd":null,"prompt":"p","permission_mode":null,"model":null}"#,
         )
         .unwrap();
-        assert!(matches!(old, Request::Run { thinking: None, effort: None, fast: None, rejoins: None, .. }));
+        assert!(matches!(
+            old,
+            Request::Run { thinking: None, effort: None, fast: None, rejoins: None, events: None, .. }
+        ));
     }
 
     #[test]
     fn attach_run_json_shape() {
-        let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into() }).unwrap();
+        let json = serde_json::to_string(&Request::AttachRun { session_id: "s".into(), events: None }).unwrap();
         assert_eq!(json, r#"{"type":"attach_run","session_id":"s"}"#);
+        let events: Request = serde_json::from_str(r#"{"type":"attach_run","session_id":"s","events":true}"#).unwrap();
+        assert!(matches!(events, Request::AttachRun { events: Some(true), .. }));
         let attached: Response =
             serde_json::from_str(r#"{"type":"run_attached","started_at_ms":5,"in_turn":false}"#).unwrap();
         assert!(matches!(attached, Response::RunAttached { started_at_ms: 5, in_turn: false }));
         let sent = serde_json::to_string(&Response::MessageSent { id: "m2".into() }).unwrap();
         assert_eq!(sent, r#"{"type":"message_sent","id":"m2"}"#);
+        let tasks = Response::RunEvent {
+            event: run::RunEvent::Tasks { tasks: vec![run::RunTask { id: "b1".into(), title: None }] },
+        };
+        assert_eq!(
+            serde_json::to_string(&tasks).unwrap(),
+            r#"{"type":"run_event","event":{"type":"tasks","tasks":[{"id":"b1"}]}}"#
+        );
     }
 
     #[test]
@@ -1285,7 +1364,9 @@ mod tests {
     #[test]
     fn commands_json_shape() {
         let req: Request = serde_json::from_str(r#"{"type":"list_commands","cwd":"/Users/me/app"}"#).unwrap();
-        assert!(matches!(req, Request::ListCommands { cwd } if cwd == "/Users/me/app"));
+        assert!(matches!(req, Request::ListCommands { cwd, agent: None } if cwd == "/Users/me/app"));
+        let of: Request = serde_json::from_str(r#"{"type":"list_commands","cwd":"/a","agent":"dsh"}"#).unwrap();
+        assert!(matches!(of, Request::ListCommands { agent: Some(agent), .. } if agent == "dsh"));
         let reply = Response::Commands {
             commands: vec![
                 SlashCommand { name: "compact".into(), description: "Clear history".into(), argument_hint: None },
@@ -1325,11 +1406,17 @@ mod tests {
     #[test]
     fn models_json_shape() {
         let req: Request = serde_json::from_str(r#"{"type":"list_models"}"#).unwrap();
-        assert!(matches!(req, Request::ListModels));
+        assert!(matches!(req, Request::ListModels { agent: None }), "a client from before agents asks for Claude's");
+        assert_eq!(
+            serde_json::to_string(&Request::ListModels { agent: Some("dsh".into()) }).unwrap(),
+            r#"{"type":"list_models","agent":"dsh"}"#
+        );
         let reply = Response::Models {
             models: vec![
                 ModelOption {
                     value: "default".into(),
+                    is_default: true,
+                    more: false,
                     display_name: "Default (recommended)".into(),
                     description: "Opus 5.5 · Best for everyday tasks".into(),
                     resolved_model: Some("claude-opus-5-5".into()),
@@ -1339,6 +1426,8 @@ mod tests {
                 },
                 ModelOption {
                     value: "claude-haiku-4-5".into(),
+                    is_default: false,
+                    more: true,
                     display_name: "Haiku 4.5".into(),
                     description: String::new(),
                     resolved_model: None,
@@ -1351,10 +1440,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&reply).unwrap(),
             serde_json::json!({"type": "models", "models": [
-                {"value": "default", "display_name": "Default (recommended)", "description": "Opus 5.5 · Best for everyday tasks",
+                {"value": "default", "is_default": true, "display_name": "Default (recommended)", "description": "Opus 5.5 · Best for everyday tasks",
                  "resolved_model": "claude-opus-5-5", "effort_levels": ["low", "medium", "high", "xhigh", "max"],
                  "default_effort": "medium", "fast_mode": true},
-                {"value": "claude-haiku-4-5", "display_name": "Haiku 4.5", "description": ""},
+                {"value": "claude-haiku-4-5", "more": true, "display_name": "Haiku 4.5", "description": ""},
             ]})
         );
         // As the daemon before effort sent it.

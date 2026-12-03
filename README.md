@@ -449,8 +449,10 @@ is in [llms.txt](llms.txt).
 | `watch_sessions {limit}` | `sessions {sessions, more}`, `limits {windows, observed_at_ms}`, then `sessions_changed {sessions, removed}` and new `limits` on every change |
 | `subscribe {session_id, from_line \| tail, timeline}` | `record {line, time, items, meta}` × N, `caught_up {next_line, first_line}`, then new `record` live; without `timeline`, `entry {line, entry}` |
 | `history {session_id, before_line, limit, timeline}` | `record` × N (the lines before `before_line`), `history_end {from_line}` |
-| `run {session_id \| cwd, prompt, permission_mode, model}` | `claude {event}` (raw stream-json), `permission_request`, `run_finished` |
-| `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `decide {request_id, decision: allow\|deny\|ask, message, updated_permissions?}`, `set_mode {mode}` (only below the current one), `override {model?, effort?, title?}` (the model and effort over the Mac's menu; neither, to lift it). A message during a turn waits for its end |
+| `list_agents` | `agents {agents}`: the agents whose sessions the daemon serves (Claude Code first), each with its permission modes in its own menu's order; `list_models {agent}` and `list_commands {cwd, agent}` give its models and slash commands |
+| `run {session_id \| cwd, prompt, permission_mode, model, events}` | `run_event {event}` (a turn begins and ends, the agent thinks, compacts, leaves work in the background), `permission_request`, `run_finished`; without `events`, `claude {event}` (raw stream-json) in place of `run_event` |
+| `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `set_mode {mode}` (only below the current one), `override {model?, effort?, title?}` (the model and effort over the Mac's menu; neither, to lift it). A message during a turn waits for its end |
+| `reply {session_id, request_id, reply}` | `done` or `error`: answers a `permission_request` with one of the replies its `ask` offers (`allow`, `allow_always`, `deny`, `answers`, `approve`, `revise`), or `pass` to leave it to the Mac |
 | `upload {name, data}` | `uploaded {path}`; `data` is base64, up to 20 MB |
 | `withdraw_message {session_id, id}` | `done`, or `error` if Claude has already taken it: takes back a message waiting for the turn to end |
 | `edit_message {session_id, id, text}` | `done` or `error`: other words for a message waiting for the turn to end |
@@ -471,8 +473,8 @@ for a session open nowhere, and `settings` (`mode`, `model`, `effort`, `override
 `permission_resolved {request_id}`, and `list_sessions` gives the field
 `desktop {surface, busy, …}`. The daemon refuses `run` in a session open on the Mac.
 
-During a `run` the client sends `permission_decision`, `message` (the next message) or `interrupt`
-on the same stream. When the client closes its side of the stream, Claude finishes the turn under
+During a `run` the client sends `message` (the next message) or `interrupt` on the same stream,
+and answers its `permission_request` frames with `reply`. When the client closes its side of the stream, Claude finishes the turn under
 way and exits.
 
 ## Security

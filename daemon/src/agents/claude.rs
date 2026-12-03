@@ -20,6 +20,12 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+mod decision;
+pub mod events;
+mod info;
+pub use decision::{ask, verdict};
+pub use info::{ID, info};
+
 /// What Claude Code records when someone stops a turn.
 const INTERRUPTED: &str = "[Request interrupted";
 /// Wrappers Claude Code adds around user turns that nobody typed.
