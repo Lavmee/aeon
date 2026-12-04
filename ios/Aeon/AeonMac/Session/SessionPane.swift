@@ -216,13 +216,16 @@ enum SessionPlace {
     }
 }
 
-/// A window's title in its toolbar: the session's, with a chevron for its menu, and under it whose
-/// it is and where: the agent's tag, the computer, the folder, the branch.
+/// A window's title in its toolbar: the session's, with a chevron for its menu, or a new one's; under
+/// it whose it is and where: the agent's tag, the computer, the folder, the branch.
 struct WindowTitle: View {
     let title: String
     let agent: String?
     let hostId: String?
     let place: String
+    /// A menu opens from it: a session's, not a new one's.
+    var hasMenu = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -231,17 +234,23 @@ struct WindowTitle: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.inkSecondary)
+                if hasMenu {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.inkSecondary)
+                }
             }
             HStack(spacing: 5) {
+                // A new session's agent, picked in the sidebar, comes in from its chip's side.
                 AgentTag(agent: agent, name: AgentCatalog.shared.product(agent, hostId: hostId), size: .title)
+                    .id(agent)
+                    .transition(AgentSide.transition(AgentSide.of(agent, in: AgentCatalog.shared.agents(hostId: hostId).map(\.id))))
                 Text(verbatim: place)
                     .font(.system(size: 11))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: agent)
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 8)

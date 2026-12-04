@@ -898,6 +898,7 @@ mod tests {
             short: Some("DSH".into()),
             modes: Vec::new(),
             raises_open: true,
+            workspaces: true,
             default_mode: None,
         }
     }

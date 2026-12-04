@@ -433,8 +433,9 @@ async fn main() -> Result<()> {
                 Some(Response::Agents { agents }) => {
                     for agent in agents {
                         let raises = if agent.raises_open { "" } else { ", open sessions only lower their mode" };
+                        let places = if agent.workspaces { ", works in its workspaces" } else { "" };
                         let product = agent.product.as_ref().map_or(String::new(), |p| format!(" ({p})"));
-                        println!("{}  {}{product}{raises}", agent.id, agent.name);
+                        println!("{}  {}{product}{raises}{places}", agent.id, agent.name);
                         for mode in agent.modes {
                             let rank = mode.rank.map_or("-".to_string(), |r| r.to_string());
                             let offered = if mode.offered { "" } else { "  (not offered)" };

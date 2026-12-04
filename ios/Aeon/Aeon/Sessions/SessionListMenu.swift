@@ -2,9 +2,10 @@ import AeonCore
 import SwiftUI
 
 /// The list of sessions: which Mac and, where it serves several agents, whose sessions, search, the
-/// sessions that need you, those that work now, and those of each folder, a page at a time; at the
+/// sessions that need you, the pinned ones, and those of each folder, a page at a time; at the
 /// bottom a new session, Claude Code's limit when it is near, and the settings. In a navigation
-/// stack of the drawer's, or in the iPad's sidebar.
+/// stack of the drawer's, or in the iPad's sidebar. Each agent's sessions are a page of their own,
+/// and picking another agent in the computer's chip slides to its page.
 ///
 /// While the app is in front, the Mac sends each change of the list, the drawer out or not: a
 /// session started meanwhile is in the list by the time the drawer comes out. In the background it
@@ -18,7 +19,6 @@ struct SessionListMenu: View {
     var isVisible = true
     @State private var isSearching = false
     @State private var showsSettings = false
-    @State private var isAddingMac = false
 
     /// What the list watches: it starts over when any of it changes.
     private struct Watch: Equatable {
@@ -27,79 +27,21 @@ struct SessionListMenu: View {
     }
 
     var body: some View {
-        // Worked out once per drawing, not per row and per comparison.
-        let attention = Dictionary(model.sessions.map { ($0.id, model.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
-        let shown = model.sessions.filter(model.isShown)
-        List {
-            hostRow
-            if case .failed(let message) = model.connection {
-                OfflineNotice(message: model.isUnreachable ? nil : message)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-            }
-            // A pinned session stays where the desktop app's sidebar has it, its mark saying what
-            // it waits for or does, rather than moving up and back as it works.
-            let waiting = shown.filter { !$0.isPinned && attention[$0.id] == .waiting }
-            let running = shown.filter { !$0.isPinned && attention[$0.id] == .running }
-            let pinned = shown.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
-            // Sections' own headers stand far apart and stick; these are rows, close to theirs.
-            if !waiting.isEmpty {
-                header(String(localized: "Needs You"))
-                ForEach(waiting) { session in
-                    row(session, attention: .waiting, showsFolder: true)
-                }
-            }
-            if !running.isEmpty {
-                header(String(localized: "In Progress"))
-                ForEach(running) { session in
-                    row(session, attention: .running, showsFolder: true)
-                }
-            }
-            if !pinned.isEmpty {
-                // As in the desktop's section: a session started from a pinned one, under it.
-                let depths = pinned.pinnedDepths()
-                header(String(localized: "Pinned"))
-                ForEach(pinned) { session in
-                    row(session, attention: attention[session.id] ?? .none, showsFolder: true, depth: depths[session.id] ?? 0)
-                }
-            }
-            ForEach(model.shownGroups) { group in
-                // A session that needs you, runs or is pinned is in its section above, not twice.
-                let resting = group.sessions.filter { !$0.isPinned && (attention[$0.id] ?? SessionAttention.none) == SessionAttention.none }
-                if !resting.isEmpty {
-                    header(group.name)
-                    ForEach(resting) { session in
-                        row(session, attention: .none)
-                    }
-                }
-            }
-            if model.hasMoreSessions {
-                // Seen when the end comes into view: the next page is asked for then.
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .task(id: model.sessions.count) { await model.loadMoreSessions() }
-            }
+        AgentPager(agents: model.listedAgents, shown: model.shownAgent) { agent in
+            SessionPage(agent: agent, current: current, open: open, isVisible: isVisible)
         }
-        .listStyle(.plain)
-        // iOS 26 makes a row at least 52 points; the drawer's are 44, two apart, as designed.
-        .environment(\.defaultMinListRowHeight, 0)
-        .tint(.primary)
-        .animation(.easeOut(duration: 0.25), value: model.shownAgent)
-        .overlay {
-            if shown.isEmpty, !model.hasMoreSessions || model.sessions.isEmpty {
-                if model.connection == .connecting {
-                    ProgressView("Connecting to \(model.host?.word ?? "Mac")…")
-                } else if model.connection == .connected {
-                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac",
-                               hostedAgent: hostedAgentName) { open(.new(folder: nil)) }
+        // What is the same for every agent stays put as the pages slide.
+        .safeAreaBar(edge: .top, spacing: 0) {
+            VStack(spacing: 12) {
+                ComputerChip()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if case .failed(let message) = model.connection {
+                    OfflineNotice(message: model.isUnreachable ? nil : message)
                 }
             }
-        }
-        .refreshable {
-            await model.refresh()
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
         }
         .pinFailureAlert()
         .navigationTitle("Sessions")
@@ -154,14 +96,6 @@ struct SessionListMenu: View {
         .fullScreenCover(isPresented: $showsSettings) {
             SettingsView()
         }
-        .sheet(isPresented: $isAddingMac) {
-            NavigationStack {
-                PairingView { isAddingMac = false }
-                    .toolbar {
-                        Button(role: .close) { isAddingMac = false }
-                    }
-            }
-        }
         .task(id: Watch(active: scenePhase == .active, host: model.currentHostId)) {
             guard scenePhase == .active else { return }
             await model.watchSessions()
@@ -179,84 +113,90 @@ struct SessionListMenu: View {
         return AgentCatalog.shared.product(shown, hostId: model.currentHostId)
     }
 
-    /// Which Mac's sessions these are, and the others to switch to: a chip with a dot for the link.
-    /// Where the Mac serves several agents, the chip goes on with a segment for each, and the list
-    /// shows the picked one's sessions.
-    @ViewBuilder
-    private var hostRow: some View {
-        let agents = AgentCatalog.shared.agents(hostId: model.currentHostId)
-        Group {
-            if agents.count > 1 {
-                HStack(spacing: 0) {
-                    hostMenu(height: 32, leading: 11, trailing: 10)
-                    Rectangle()
-                        .fill(Color.line)
-                        .frame(width: 1, height: 18)
-                        .padding(.horizontal, 3)
-                        .accessibilityHidden(true)
-                    ForEach(agents) { agent in
-                        AgentSegment(agent: agent, isPicked: model.shownAgent == agent.id,
-                                     waiting: model.waitingSessions(of: agent.id)) {
-                            model.show(agent: agent.id)
-                        }
-                    }
-                }
-                .padding(2)
-                .background(.fillMuted, in: .capsule)
-            } else {
-                hostMenu(height: 32, leading: 12, trailing: 12)
-                    .background(.fillMuted, in: .capsule)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-    }
-
-    private func hostMenu(height: CGFloat, leading: CGFloat, trailing: CGFloat) -> some View {
-        Menu {
-            Picker("Computer", selection: Binding(get: { model.currentHostId ?? "" }, set: { model.select(hostId: $0) })) {
-                ForEach(model.hosts) { host in
-                    Label(host.name, systemImage: host.isMac ? "laptopcomputer" : "server.rack").tag(host.id)
-                }
-            }
-            Button("Connect Another Mac or Server", systemImage: "plus") { isAddingMac = true }
-        } label: {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(model.connection == .connected ? Color.success : model.connection == .connecting ? Color.waiting : Color.inkSecondary)
-                    .frame(width: 7, height: 7)
-                    .accessibilityHidden(true)
-                Text(model.host?.name ?? "Mac")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.inkSecondary)
-            }
-            .padding(.leading, leading)
-            .padding(.trailing, trailing)
-            .frame(height: height)
-            .contentShape(.capsule)
-        }
-        .menuOrder(.fixed)
-        .buttonStyle(.borderless)
-        .accessibilityLabel("\(model.host?.name ?? ""), \(connectionWord). Switch or add a Mac or server")
-    }
-
     private var isOffline: Bool {
         if case .failed = model.connection { return true }
         return false
     }
+}
 
-    private var connectionWord: String {
-        switch model.connection {
-        case .connected: String(localized: "connected")
-        case .connecting: String(localized: "connecting")
-        case .idle, .failed: String(localized: "offline")
+/// One agent's sessions, or every session on a Mac of one agent: those that need you, the pinned
+/// ones, then each folder's others. A session at work stays in its folder, its dot breathing, and a
+/// pinned one stays pinned, its mark saying what it waits for or does, rather than moving up and
+/// back as it works.
+private struct SessionPage: View {
+    @Environment(AppModel.self) private var model
+    /// Whose sessions; none on a Mac of one agent.
+    let agent: String?
+    let current: OpenChat
+    let open: (OpenChat) -> Void
+    let isVisible: Bool
+
+    var body: some View {
+        // Worked out once per drawing, not per row and per comparison.
+        let attention = Dictionary(model.sessions.map { ($0.id, model.attention(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        let shown = model.sessions.filter { model.isOf(agent, $0) }
+        List {
+            let waiting = shown.filter { !$0.isPinned && attention[$0.id] == .waiting }
+            let pinned = shown.filter(\.isPinned).sorted { ($0.pinned ?? .max) < ($1.pinned ?? .max) }
+            // Sections' own headers stand far apart and stick; these are rows, close to theirs.
+            if !waiting.isEmpty {
+                header(String(localized: "Needs You"))
+                ForEach(waiting) { session in
+                    row(session, attention: .waiting, showsFolder: true)
+                }
+            }
+            if !pinned.isEmpty {
+                // As in the desktop's section: a session started from a pinned one, under it.
+                let depths = pinned.pinnedDepths()
+                header(String(localized: "Pinned"))
+                ForEach(pinned) { session in
+                    row(session, attention: attention[session.id] ?? .none, showsFolder: true, depth: depths[session.id] ?? 0)
+                }
+            }
+            ForEach(model.groups(of: agent)) { group in
+                // A session that needs you or is pinned is in its section above, not twice.
+                let rest = group.sessions.filter { !$0.isPinned && attention[$0.id] != .waiting }
+                if !rest.isEmpty {
+                    header(group.name)
+                    ForEach(rest) { session in
+                        row(session, attention: attention[session.id] ?? .none)
+                    }
+                }
+            }
+            if model.hasMoreSessions {
+                // Seen when the end comes into view: the next page is asked for then.
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .task(id: model.sessions.count) { await model.loadMoreSessions() }
+            }
         }
+        .listStyle(.plain)
+        // iOS 26 makes a row at least 52 points; the drawer's are 44, two apart, as designed.
+        .environment(\.defaultMinListRowHeight, 0)
+        .tint(.primary)
+        .overlay {
+            if shown.isEmpty, !model.hasMoreSessions || model.sessions.isEmpty {
+                if model.connection == .connecting {
+                    ProgressView("Connecting to \(model.host?.word ?? "Mac")…")
+                } else if model.connection == .connected {
+                    NoSessions(hostName: model.host?.name ?? "Mac", hostWord: model.host?.word ?? "Mac",
+                               hostedAgent: hostedAgent, inWorkspaces: info?.workspaces == true) { open(.new(folder: nil)) }
+                }
+            }
+        }
+        .refreshable {
+            await model.refresh()
+        }
+    }
+
+    private var info: AgentInfo? { AgentCatalog.shared.agent(agent, hostId: model.currentHostId) }
+
+    /// The agent's product where it isn't the Mac's first.
+    private var hostedAgent: String? {
+        guard let agent, agent != AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id else { return nil }
+        return AgentCatalog.shared.product(agent, hostId: model.currentHostId)
     }
 
     /// - Parameter depth: how many sessions up the one it was started from is, in the Pinned section.
@@ -363,6 +303,8 @@ private struct NoSessions: View {
     let hostWord: String
     /// The product of the agent whose sessions the list shows, where it isn't the Mac's first.
     var hostedAgent: String?
+    /// That agent's sessions run in its workspaces.
+    var inWorkspaces = false
     let start: () -> Void
 
     var body: some View {
@@ -378,7 +320,9 @@ private struct NoSessions: View {
                 .foregroundStyle(.ink)
                 .padding(.top, 20)
             Group {
-                if let hostedAgent {
+                if let hostedAgent, inWorkspaces {
+                    Text("Pick a workspace on \(hostName) and write a task. \(hostedAgent) starts there, and its decisions come here.")
+                } else if let hostedAgent {
                     Text("Pick a folder on \(hostName) and write a task. \(hostedAgent) starts there, and its decisions come here.")
                 } else {
                     Text("Sessions from \(hostName) will show up here: those started from the iPhone and those open in Terminal on \(hostWord).")
@@ -402,47 +346,5 @@ private struct NoSessions: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: 360)
-    }
-}
-
-/// An agent's segment in the computer's chip: its short name, filled with its color when its
-/// sessions are the list's, and a dot when another agent's sessions need you.
-private struct AgentSegment: View {
-    let agent: AgentInfo
-    let isPicked: Bool
-    let waiting: Int
-    let pick: () -> Void
-
-    var body: some View {
-        let style = AgentStyle(agent.id)
-        Button(action: pick) {
-            Text(verbatim: agent.shortName)
-                .font(.system(size: 13, weight: .bold))
-                .tracking(0.26)
-                .foregroundStyle(isPicked ? style.onFill : Color.inkSecondary)
-                .padding(.horizontal, 10)
-                .frame(minWidth: 44, minHeight: 32)
-                .background(isPicked ? style.fill : .clear, in: .capsule)
-                .overlay(alignment: .topTrailing) {
-                    if !isPicked, waiting > 0 {
-                        Circle()
-                            .fill(.waiting)
-                            .frame(width: 9, height: 9)
-                            .overlay { Circle().strokeBorder(Color.canvas, lineWidth: 1.5) }
-                            .offset(x: -3, y: 3)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                // A thumb's height, the chip as it is drawn.
-                .padding(.vertical, 6)
-                .contentShape(.rect)
-                .padding(.vertical, -6)
-        }
-        .buttonStyle(.borderless)
-        .animation(.easeInOut(duration: 0.2), value: isPicked)
-        .animation(.smooth(duration: 0.25), value: waiting > 0)
-        .accessibilityLabel(Text(verbatim: agent.productName))
-        .accessibilityValue(waiting > 0 ? Text("\(waiting) need you") : Text(verbatim: ""))
-        .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 }

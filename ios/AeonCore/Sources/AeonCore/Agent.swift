@@ -17,6 +17,9 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
     /// A session open in the agent's own window can be put in a mode of higher rank from here;
     /// otherwise only in a lower one, and a higher one is picked at the Mac.
     public let raisesOpen: Bool
+    /// Its sessions run in workspaces of its own rather than in any folder, and the apps call them
+    /// so where they would say folders.
+    public let workspaces: Bool
     /// The mode a new session starts in when it names none, as the agent is set up; none when the
     /// agent doesn't say.
     public let defaultMode: String?
@@ -29,7 +32,7 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
 
     public init(
         id: String, name: String, product: String? = nil, short: String? = nil, modes: [AgentMode],
-        raisesOpen: Bool = false, defaultMode: String? = nil
+        raisesOpen: Bool = false, workspaces: Bool = false, defaultMode: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -37,6 +40,7 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
         self.short = short
         self.modes = modes
         self.raisesOpen = raisesOpen
+        self.workspaces = workspaces
         self.defaultMode = defaultMode
     }
 
@@ -48,11 +52,12 @@ public struct AgentInfo: Codable, Sendable, Hashable, Identifiable {
         short = try c.decodeIfPresent(String.self, forKey: .short)
         modes = try c.decodeIfPresent([AgentMode].self, forKey: .modes) ?? []
         raisesOpen = try c.decodeIfPresent(Bool.self, forKey: .raisesOpen) ?? false
+        workspaces = try c.decodeIfPresent(Bool.self, forKey: .workspaces) ?? false
         defaultMode = try c.decodeIfPresent(String.self, forKey: .defaultMode)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, product, short, modes
+        case id, name, product, short, modes, workspaces
         case raisesOpen = "raises_open"
         case defaultMode = "default_mode"
     }
