@@ -1,5 +1,5 @@
 import type { ContextCategory, EngineInterface, ModelEffort, PermissionRequestDecision, Register } from 'claude-code'
-import { atom, read, update } from 'claude-code'
+import { atom, read } from 'claude-code'
 import type { Override } from '../types'
 
 // Talks to aeond, the Aeon daemon, over bridge.sock in its home
@@ -7,9 +7,8 @@ import type { Override } from '../types'
 // Every call fails quietly when the daemon is not running: the session then
 // behaves exactly as without this mod.
 //
-// An engine refuses a module that hooks an event it doesn't have, so the module hooks only events
-// that Claude Code 2.1.331 has too; what later engines added it calls, and an older engine's
-// refusal leaves things as before. It type-checks against the types of either.
+// It hooks events Claude Code has from 2.1.333 (`session.load`, `session.state`), which an older
+// engine would refuse the whole module for: plugin.json asks for 2.1.333 or later.
 
 /** How long the daemon may hold a poll before answering that nothing happened. */
 const POLL_WAIT_MS = 25_000
@@ -36,12 +35,6 @@ const PERMISSION_WAIT_MS = PERMISSION_TIMEOUT_MS - 60_000
 const PERMISSION_HOLD_MS = 20_000
 /** A report must never hold the session up. */
 const REPORT_BUDGET_MS = 300
-/** How often the mod looks at what the session waits on while a turn runs. */
-const STATE_EVERY_MS = 1500
-/** After the session ends, when the mod looks for the conversation /clear or a resume put in. */
-const FOLLOW_MS = 1000
-/** The first engine that puts a prompt into the turn under way (`wait: false`). */
-const STEERS_FROM = [2, 1, 333]
 
 type Command =
   /** `now`: into the turn under way, rather than after it. */
@@ -87,14 +80,10 @@ let failures = 0
 let reportedCommands: string | undefined
 /** The mode, model and effort as the daemon last heard them, to tell it only of a change. */
 let reportedSettings: string | undefined
-/** The engine puts a phone's message into the turn under way. */
-let steers = false
 /** A person is at the session's prompt: false for a `-p` run or the SDK, as the desktop app runs its sessions. */
 let interactive = true
-/** What the session waits on at the Mac (a dialog, a permission), as the engine said last. */
+/** What the turn waits on at the Mac (a dialog, a permission), as the engine said last. */
 let waitingFor: string | undefined
-/** The mod looks at what the session waits on, while a turn runs. */
-let watchingState = false
 /** Polls of an earlier generation stop: a session swapped in starts polling anew. */
 let pollGeneration = 0
 /** Claude's questions also put to the phones, by call: their card on the Mac says so. */
@@ -181,7 +170,7 @@ async function poll($: EngineInterface, generation = pollGeneration): Promise<vo
         wait_ms: POLL_WAIT_MS,
         compacts: true,
         pins: surface === 'desktop',
-        steers,
+        steers: true,
         waiting_for: waitingFor,
       },
       POLL_WAIT_MS + POLL_GRACE_MS,
@@ -265,8 +254,7 @@ async function submit($: EngineInterface, text: string, now = false): Promise<vo
   }
   if (now) {
     // Refused, it goes after the turn, as without `now`.
-    const intoTurn = { text, asUser: true as const, wait: false }
-    if (await $.prompt.submit(intoTurn).then(() => true, () => false)) {
+    if (await $.prompt.submit({ text, asUser: true, wait: false }).then(() => true, () => false)) {
       return
     }
   }
@@ -365,8 +353,8 @@ type Settings = {
 /**
  * The session's mode, model and effort as its menus show them, and what a phone put over them.
  * The desktop app tells them (`get_session` of "self"); a terminal has no such tools, and there
- * the engine tells the model and, from 2.1.333, the mode. The engine's mode is the one the
- * session works in, which the desktop's menu follows.
+ * the engine tells the model and the mode. The engine's mode is the one the session works in,
+ * which the desktop's menu follows.
  */
 async function readSettings($: EngineInterface): Promise<Settings> {
   const settings: Settings = { sets_mode: false }
@@ -387,9 +375,9 @@ async function readSettings($: EngineInterface): Promise<Settings> {
     }
   }
   settings.model ??= await $.session.model().catch(() => undefined)
-  const mode: unknown = await $.state.get({ plugin: 'engine', key: 'mode' } as never).catch(() => undefined)
-  if (typeof mode === 'string' && mode !== '') {
-    settings.mode = mode
+  const mode = await $.state.get({ plugin: 'engine', key: 'mode' }).catch(() => undefined)
+  if (mode !== undefined && mode.value !== undefined && mode.value !== '') {
+    settings.mode = mode.value
   }
   const override = await read($, overridden)
   if (override !== null) {
@@ -421,18 +409,16 @@ async function reportSettings($: EngineInterface): Promise<void> {
 }
 
 /**
- * Moves the mod to the conversation /clear or a resume put in this process, if they did: the
- * daemon hears of it now, rather than after the poll under way. Both end the session
- * (`session.end`) and go on in the same process; `session.load`, which tells the new id, would
- * keep the module from loading on Claude Code before 2.1.333.
+ * Moves the mod to the conversation /clear, a resume or a branch put in this process: the daemon
+ * hears of it now, rather than after the poll under way.
  */
-async function follow($: EngineInterface): Promise<void> {
-  const id = await $.session.id().catch(() => sessionId)
+function follow($: EngineInterface, id: string): void {
   if (socket === undefined || id === sessionId) {
     return
   }
   sessionId = id
   reportedSettings = undefined
+  waitingFor = undefined
   pollGeneration += 1
   void poll($, pollGeneration)
   void reportContext($)
@@ -441,37 +427,13 @@ async function follow($: EngineInterface): Promise<void> {
   })
 }
 
-/**
- * Tells the phones what the session waits on at the Mac (a permission, a dialog), looking while a
- * turn runs. The engine says it from 2.1.333 (`state` of `$.session.info()`), and nothing before;
- * its `session.state` event would keep the module from loading on an older one.
- */
-async function watchState($: EngineInterface): Promise<void> {
-  const info = (await $.session.info().catch(() => undefined)) as { state?: { status?: string; waitingFor?: string } } | undefined
-  const now = info?.state?.status === 'waiting' ? info.state.waitingFor : undefined
-  if (now !== waitingFor && sessionId !== '') {
-    waitingFor = now
-    void call($, '/v1/event', { session: sessionId, kind: 'state', waiting_for: now ?? null }).catch(() => undefined)
+/** Tells the phones what the turn waits on at the Mac, if that changed. */
+function tellWaiting($: EngineInterface, now: string | undefined): void {
+  if (now === waitingFor || sessionId === '') {
+    return
   }
-  if (busy) {
-    $.clock.after(STATE_EVERY_MS, () => {
-      void watchState($)
-    })
-  } else {
-    watchingState = false
-  }
-}
-
-/** The engine is that version or later, by its `major.minor.patch`. */
-function engineFrom(version: string, from: readonly number[]): boolean {
-  const parts = version.split(/[.-]/).slice(0, from.length).map(Number)
-  for (const [i, least] of from.entries()) {
-    const part = parts[i] ?? 0
-    if (part !== least) {
-      return part > least
-    }
-  }
-  return true
+  waitingFor = now
+  void call($, '/v1/event', { session: sessionId, kind: 'state', waiting_for: now ?? null }).catch(() => undefined)
 }
 
 /**
@@ -543,8 +505,7 @@ async function setMode($: EngineInterface, mode: string): Promise<void> {
 /** Puts a phone's model and effort over the Mac's, or takes them off (neither given). */
 async function setOverride($: EngineInterface, override: Override): Promise<void> {
   const value = override.model === undefined && override.effort === undefined ? null : override
-  // An engine that keeps nothing with the conversation keeps it for the process.
-  await $.state.set(OVERRIDE, value, { lasts: 'transcript' } as never).catch(() => update($, overridden, () => value))
+  await $.state.set(OVERRIDE, value, { lasts: 'transcript' })
   const picked = value === null ? '' : (value.title ?? value.model ?? value.effort)
   $.ui.toast(value === null
     ? say('model_back')
@@ -632,7 +593,6 @@ async function activate($: EngineInterface): Promise<void> {
   surface = surfaces[0] ?? null
   cwd = await $.session.cwd()
   sessionId = await $.session.id()
-  steers = engineFrom((await $.session.version().catch(() => undefined))?.version ?? '', STEERS_FROM)
   void poll($)
   void $.session
     .usage()
@@ -673,18 +633,23 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The process ends with it, or goes on in the conversation /clear or a resume put in.
+  // The process ends with it, or goes on in the conversation /clear or a resume puts in.
   on('session.end', async ($, e, next) => {
     await report($, 'end')
-    const ended = await next(e)
-    $.clock.after(FOLLOW_MS, () => {
-      void follow($)
-    })
-    return ended
+    return next(e)
   })
 
+  // /clear, a resume, a branch or a rewind put another conversation in this process.
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if (loaded.skip === undefined) {
+      follow($, loaded.id)
+    }
+    return loaded
+  }).catch(($, e, next) => next(e))
+
   // The mode changed, in the menu here, by Shift+Tab or by an answer: a phone sees it at once.
-  on('state.set', { plugin: 'engine', key: 'mode' } as never, async ($, e, next) => {
+  on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
     const set = await next(e)
     void reportSettings($)
     return set
@@ -714,12 +679,15 @@ export const register: Register = on => {
       turnId = e.turnId
       // Not awaited: the turn goes on whatever the daemon is doing.
       void report($, 'turn_start')
-      if (!watchingState && socket !== undefined) {
-        watchingState = true
-        void watchState($)
-      }
     }
     return started
+  })
+
+  // What the turn waits on at the Mac's own window (a permission, a dialog): the phones say so.
+  // Only within a main turn, which clears it as it ends: the apps show it as the turn's.
+  on('session.state', async ($, e, next) => {
+    tellWaiting($, busy && e.status === 'waiting' ? e.waitingFor : undefined)
+    return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -727,6 +695,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       busy = false
       turnId = undefined
+      tellWaiting($, undefined)
       void report($, 'turn_complete')
       void reportCommands($)
       void reportSettings($)
@@ -765,7 +734,7 @@ export const register: Register = on => {
 
   // Over the Mac's card for Claude's questions, when the phones were asked them too.
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
-    const id = (e.props as { tool_use_id?: string }).tool_use_id
+    const id = e.props.tool_use_id
     if (id === undefined || !besidePhones.has(id) || failures > 0) {
       return next(e)
     }

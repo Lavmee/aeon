@@ -9,13 +9,14 @@ What it does in each interactive session:
 - keeps a request open to the daemon (each held up to 25 s), telling it that the session is open
   and whether a turn is running, and takes the phone's commands from the answers;
 - submits messages sent from the phone, as if typed in the session, and stops a turn on request;
-  a message sent with Send Now enters the turn under way (Claude Code 2.1.333 or later);
+  a message sent with Send Now enters the turn under way;
 - while the phone has the session open, sends permission prompts to the phone and applies its
   answer; the phone can also hand a prompt back, and then the session shows its usual dialog;
 - tells the phone what the session waits on here (a permission, a dialog), how full its context
   is and where Claude compacts it, and its mode, model and effort.
 
-It loads in Claude Code 2.1.331 and later. Its tests fake the daemon beneath it:
+It needs Claude Code 2.1.333 or later; an older one installs the mod's 0.3.0. Its tests fake the
+daemon beneath it:
 
 ```
 claude plugin test plugin

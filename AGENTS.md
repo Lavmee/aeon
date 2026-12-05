@@ -109,14 +109,15 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   messages, Stop and permissions go through `bridge.sock`. The daemon makes its own run (`claude -p
   --resume`) only for sessions open nowhere.
 - One mod serves every Claude Code on the machine: the desktop's own, often newer, and the
-  terminal's. An engine refuses the whole module if it hooks an event that engine doesn't have, so
-  the mod hooks only events Claude Code 2.1.331 has (not `session.state`, not `session.load`),
-  reaches newer things by calls that fail quietly, and gates on `$.session.version()`. Check it
-  with both `claude plugin validate plugin` and the desktop's bundled `claude` (`~/Library/Application
-  Support/Claude/claude-code/<version>/…/claude`), and run its tests with `claude plugin test
-  plugin`. From 2.1.333 Claude Code ends a mod's `$.http.fetch` after 30 s: a permission waits for
-  the phone a 20 s request at a time (`hold_ms`, then `resume` of the `pending` id), and the daemon
-  keeps it between them.
+  terminal's. An engine refuses the whole module if it hooks an event that engine doesn't have, and
+  the mod hooks `session.load` and `session.state`: it needs Claude Code 2.1.333 or later
+  (`engines` in `plugin/.claude-plugin/plugin.json`), and an older one installs the last version
+  that fits it, tagged `aeon--v<version>` (the `release` skill). Newer things it reaches by calls
+  that fail quietly. Check it with both `claude plugin validate plugin` and the desktop's bundled
+  `claude` (`~/Library/Application Support/Claude/claude-code/<version>/…/claude`), and run its
+  tests with `claude plugin test plugin`. Claude Code ends a mod's `$.http.fetch` after 30 s: a
+  permission waits for the phone a 20 s request at a time (`hold_ms`, then `resume` of the
+  `pending` id), and the daemon keeps it between them.
 - Claude's questions (`AskUserQuestion`) and a plan to approve (`ExitPlanMode`) the desktop shows in
   a card of its own, and an answer to the `PermissionRequest` hook doesn't close it. The mod answers
   them earlier, in `tool.call`: answers to questions as the tool's result, "Revise" as a refusal. A
@@ -174,8 +175,7 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   in every request of the main loop (`turn.step`), keeps the phone's choice in `$.state`
   (`plugin/types/index.d.ts`), and over the field on the Mac draws "📱 From the phone: …" with an
   "As in the Menu" button. The desktop's menu meanwhile shows its own. The choice is kept with the
-  conversation (`lasts: "transcript"`), so a resumed session keeps it; Claude Code before 2.1.333
-  loses it with the process. A model with a window smaller than the current context won't
+  conversation (`lasts: "transcript"`), so a resumed session keeps it. A model with a window smaller than the current context won't
   take the request: the phone doesn't check that yet. An old mod takes any command it doesn't know
   for Stop, so the daemon sends `override` and `set_mode` only to sessions whose mod has sent its
   settings; a new mod skips what it doesn't know.
@@ -271,8 +271,8 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   Mac, the mod says `settled` and the phones' card goes, and over the Mac's card the mod writes
   that the phone can answer too. Questions from a mod without this the phone shows with "Answer on
   Mac" (`ToolCall.waitsElsewhere`). What the session waits on at the Mac's own window (a permission,
-  a dialog) the mod reads from `$.session.info().state` while a turn runs (`waiting_for`); the
-  phone says "Waiting for you on Mac" and lists the session as needing you.
+  a dialog) the engine tells the mod with `session.state`, which it passes on while a turn runs
+  (`waiting_for`); the phone says "Waiting for you on Mac" and lists the session as needing you.
 - Notifications (`daemon/src/push.rs`): every 10 s the daemon looks at how long the Mac has had no
   input (`ioreg … HIDIdleTime`). Two minutes of that and a phone that can get pushes (`set_push`
   with a relay address, or a token and the key here: `Pusher::ready`) make the Mac "nobody uses

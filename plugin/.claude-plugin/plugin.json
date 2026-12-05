@@ -1,10 +1,13 @@
 {
   "name": "aeon",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Lets the Aeon iPhone app reach Claude Code sessions open on this Mac: messages, Stop, permission answers, mode and model from the phone.",
   "author": {
     "name": "Samuel Gagarin"
   },
   "license": "MIT OR Apache-2.0",
+  "engines": {
+    "claude-code": ">=2.1.333"
+  },
   "types": "./types/index.d.ts"
 }

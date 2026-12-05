@@ -47,6 +47,12 @@ starting.
 - A session that has loaded the plugin-authoring skill even once also loads
   `~/.claude/dev-mods/<session id>/`. A mod of the same name there overrides the installed one, in
   that session only.
+- It needs the Claude Code that `engines` in `plugin/.claude-plugin/plugin.json` names. When that
+  range rises, tag the last commit whose mod fits the older engines `aeon--v<its version>` and push
+  the tag: Claude Code installing from the `Lavmee/aeon` marketplace takes the newest version that
+  fits, up to five such tags back (`aeon--v0.3.0` is the mod for 2.1.331 and 2.1.332). A folder
+  marketplace has no tags, and a mod outside the engine's range is off there: on the owner's
+  servers, update `claude` (`claude update`) before the copy gets a mod that needs a newer one.
 - The daemon's log shows which mod talks to it: "desktop session opened … compacts=false" is a mod
   older than 0.2.0.
 
