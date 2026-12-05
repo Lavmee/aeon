@@ -90,3 +90,23 @@ test('an engine that waits for the turn is not said to steer', async ($, on) => 
   const { steers } = await sentNow($, on, '2.1.331')
   expect(steers).toBe(false)
 })
+
+test('a session nobody is at the prompt of compacts as the /compact command', async ($, on) => {
+  const clock = mock.clock(on)
+  // The desktop app runs its sessions through the SDK, with nobody at the prompt.
+  const ran: unknown[] = []
+  on('command.run', (_, e) => {
+    ran.push(e)
+    return {}
+  })
+  let polls = 0
+  const asked = session(on, path => (path === '/v1/poll' && polls++ === 0 ? { commands: [{ kind: 'compact', id: 'c1' }] } : {}))
+
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: false })
+  await clock.settle()
+
+  expect(ran[0]).toMatchObject({ command: 'compact' })
+  const told = asked.find(a => a.path === '/v1/event' && a.body.kind === 'compacted')
+  expect(told?.body).toMatchObject({ session: 's', kind: 'compacted' })
+  expect(told?.body.error).toBeUndefined()
+})

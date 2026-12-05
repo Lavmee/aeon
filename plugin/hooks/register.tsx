@@ -89,6 +89,8 @@ let reportedCommands: string | undefined
 let reportedSettings: string | undefined
 /** The engine puts a phone's message into the turn under way. */
 let steers = false
+/** A person is at the session's prompt: false for a `-p` run or the SDK, as the desktop app runs its sessions. */
+let interactive = true
 /** What the session waits on at the Mac (a dialog, a permission), as the engine said last. */
 let waitingFor: string | undefined
 /** The mod looks at what the session waits on, while a turn runs. */
@@ -556,12 +558,27 @@ async function setOverride($: EngineInterface, override: Override): Promise<void
  */
 async function compact($: EngineInterface, instructions?: string): Promise<void> {
   $.ui.toast(say('compacting'))
+  // A session nobody is at the prompt of has no call for it: it compacts in a turn of its own, as
+  // the command `/compact` typed, which its engine says when it refuses the call.
+  const asCommand = () =>
+    $.command.run({ command: 'compact', args: instructions }).then(
+      () => undefined,
+      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+    )
   let error: string | undefined
-  try {
-    const result = await $.session.compact(instructions === undefined ? undefined : { instructions })
-    error = result.skip
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e)
+  if (!interactive) {
+    error = await asCommand()
+  } else {
+    try {
+      const result = await $.session.compact(instructions === undefined ? undefined : { instructions })
+      error = result.skip
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e)
+      // A mod loaded after its session started didn't hear whether anyone is at the prompt.
+      if (/headless/i.test(error)) {
+        error = await asCommand()
+      }
+    }
   }
   await call($, '/v1/event', { session: sessionId, kind: 'compacted', error }).catch(() => undefined)
   void reportContext($)
@@ -632,6 +649,7 @@ async function activate($: EngineInterface): Promise<void> {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    interactive = e.isInteractive
     await activate($)
     return started
   })
