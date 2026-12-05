@@ -132,9 +132,9 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,
-  the recap `recap`, the buttons `actions`) the phone shows as a card over the field while nothing
-  has been said in the session (`Session/NextStep.swift`): an answer button sends its label as a
-  message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
+  the recap `recap`, the buttons `actions`) the phone shows as the chat's last row, after Claude's
+  last words, once the turn is over and while nothing has been said in the session
+  (`Session/NextStep.swift`): an answer button sends its label as a message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
 - The phone counts how full the context is from the `usage` of the transcript's last answer, and
   the window's size isn't in the transcript (a model with a 1M window has the same name). That size,
   and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn), with where

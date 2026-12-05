@@ -10,9 +10,11 @@ struct MacTranscript: View {
     @Binding var focusLine: UInt64?
 
     var body: some View {
-        // Read here so that any change, in place or appended, draws again. What Claude does now
-        // comes last, where its answer will be.
+        // Read here so that any change, in place or appended, draws again. Claude's question once
+        // its turn is over comes after its last words; what Claude does now comes last, where its
+        // answer will be.
         let messages = model.messages
+        let step = model.shownNextStep
         let live = model.liveStatus
         ScrollViewReader { proxy in
             ScrollView {
@@ -20,6 +22,10 @@ struct MacTranscript: View {
                     ForEach(messages) { message in
                         row(message)
                             .id(message.id)
+                    }
+                    if let step {
+                        NextStepRow(step: step)
+                            .id("next-step.\(step.id)")
                     }
                     if let live {
                         LiveStatusView(status: live)

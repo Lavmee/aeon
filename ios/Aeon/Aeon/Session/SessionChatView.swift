@@ -13,11 +13,15 @@ struct SessionChatView: View {
     @State private var hasFollowed = false
 
     var body: some View {
-        // Read the array here so any change, in place or appended, updates the chat. What Claude
-        // does now comes last, as an answer's "typing" row: what arrives takes its place.
+        // Read the array here so any change, in place or appended, updates the chat. Claude's
+        // question once its turn is over comes after its last words; what Claude does now comes
+        // last, as an answer's "typing" row: what arrives takes its place.
         let messages = model.messages
-        let status = model.liveStatus.map { ChatMessage.custom(id: LiveStatus.id, .incoming, $0) }
-        ChatView(messageCount: messages.count + (status == nil ? 0 : 1), message: { messages.indices.contains($0) ? messages[$0] : status! }) {
+        let tail = [
+            model.shownNextStep.map { ChatMessage.custom(id: "next-step.\($0.id)", .incoming, $0) },
+            model.liveStatus.map { ChatMessage.custom(id: LiveStatus.id, .incoming, $0) },
+        ].compactMap(\.self)
+        ChatView(messageCount: messages.count + tail.count, message: { messages.indices.contains($0) ? messages[$0] : tail[$0 - messages.count] }) {
             SessionComposer(model: model)
         }
         // The session opening anew: the chat starts over. Earlier messages go above without it.
@@ -39,6 +43,8 @@ struct SessionChatView: View {
                     EarlierMessagesView(row: row)
                 } else if let status = message.custom?.value(as: LiveStatus.self) {
                     LiveStatusView(status: status)
+                } else if let step = message.custom?.value(as: NextStep.self) {
+                    NextStepRow(step: step)
                 }
             }
         }

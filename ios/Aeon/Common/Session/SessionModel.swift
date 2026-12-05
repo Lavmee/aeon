@@ -947,14 +947,15 @@ final class SessionModel {
         Task { await deliver(text, id: message.id) }
     }
 
-    /// The box's question as the card over the field shows it: none once answered or closed here.
-    var openNextStep: NextStep? {
-        nextStep.flatMap { $0.id == setAsideNextStep ? nil : $0 }
-    }
-
-    /// Closes the card; the question stays answerable in the field.
-    func closeNextStep() {
-        setAsideNextStep = nextStep?.id
+    /// The box's question as the chat's last row shows it: once the turn is over, and none once
+    /// something is said here.
+    var shownNextStep: NextStep? {
+        guard let step = nextStep, step.id != setAsideNextStep else { return nil }
+        if let kind = status(now: .now)?.kind,
+           [.working, .macWorking, .macWaiting, .macBusy, .starting].contains(kind) {
+            return nil
+        }
+        return step
     }
 
     /// "Send Again": now, or once the Mac is back.
