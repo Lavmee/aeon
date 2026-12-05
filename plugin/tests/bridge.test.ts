@@ -60,12 +60,11 @@ test('a daemon that holds a permission until it is answered is asked once', asyn
 })
 
 /**
- * A session on an engine of `version` whose daemon has a message for it, sent now; what the mod
- * told the daemon and what it submitted are returned.
+ * A session whose daemon has a message for it, sent now; what the mod told the daemon and what it
+ * submitted are returned.
  */
-async function sentNow($: Engine, on: On, version: string): Promise<{ steers: unknown; submitted: unknown[] }> {
+async function sentNow($: Engine, on: On): Promise<{ steers: unknown; submitted: unknown[] }> {
   const clock = mock.clock(on)
-  on('session.version', () => ({ value: { version } }))
   const submitted: unknown[] = []
   on('prompt.submit', (_, e) => {
     submitted.push(e)
@@ -81,14 +80,31 @@ async function sentNow($: Engine, on: On, version: string): Promise<{ steers: un
 }
 
 test('a message sent now goes into the turn under way', async ($, on) => {
-  const { steers, submitted } = await sentNow($, on, '2.1.334')
+  const { steers, submitted } = await sentNow($, on)
   expect(steers).toBe(true)
   expect(submitted[0]).toMatchObject({ text: 'Skip the docs', wait: false })
 })
 
-test('an engine that waits for the turn is not said to steer', async ($, on) => {
-  const { steers } = await sentNow($, on, '2.1.331')
-  expect(steers).toBe(false)
+test('what a turn waits on at the Mac reaches the phones, and goes with the turn', async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  const asked = session(on, () => ({}))
+
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  // Between turns a wait is not the turn's.
+  await $.session.state({ status: 'waiting', waitingFor: 'goal proposal' })
+  await $.turn.start({ text: 'Fix it', turnId: 't1' })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  await $.session.state({ status: 'busy' })
+  await $.session.state({ status: 'waiting', waitingFor: 'dialog open' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+
+  const told = asked.filter(a => a.path === '/v1/event' && a.body.kind === 'state').map(a => a.body.waiting_for)
+  expect(told).toEqual(['permission prompt', null, 'dialog open', null])
 })
 
 test('a session nobody is at the prompt of compacts as the /compact command', async ($, on) => {
