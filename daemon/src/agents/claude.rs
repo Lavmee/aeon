@@ -399,6 +399,14 @@ fn task_items(text: &str) -> Vec<Item> {
     static EXIT_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"exit code (\d+)").unwrap());
     // `Background command "Wait for the build" completed (exit code 0)`: what is quoted is its name.
     let summary = tag("summary", text).unwrap_or_default();
+    // An agent that stopped with background work of its own still running notifies each time that
+    // work reports, as `completed`, a score of times at once: nothing ended, and it notifies again
+    // when it does.
+    let waits = summary.ends_with("is waiting on its own background work")
+        || tag("note", text).is_some_and(|note| note.starts_with("This agent stopped with background work of its own"));
+    if waits {
+        return Vec::new();
+    }
     let parts: Vec<&str> = summary.split('"').collect();
     let name = (parts.len() >= 3).then(|| parts[1].to_string());
     let status = match tag("status", text).map(str::to_lowercase).as_deref() {
@@ -843,6 +851,19 @@ mod tests {
         );
         // Without the call, only the notice.
         assert_eq!(user(json!("<task-notification><status>completed</status></task-notification>")).len(), 1);
+        // An agent waiting on background work of its own has ended nothing, its call neither.
+        let waiting = |summary: &str, note: &str| {
+            user(json!(format!(
+                "<task-notification><tool-use-id>t</tool-use-id><status>completed</status><summary>{summary}</summary><note>{note}</note></task-notification>"
+            )))
+        };
+        let note = "This agent stopped with background work of its own still running. It may resume on its own.";
+        assert_eq!(waiting(r#"Agent "Measure" is waiting on its own background work"#, note), vec![]);
+        assert_eq!(waiting(r#"Agent "Measure" is waiting on its own background work"#, ""), vec![]);
+        assert_eq!(
+            waiting(r#"Agent "Measure" completed"#, "A task-notification fires each time this agent stops.")[0],
+            notice(Notice::Task { name: Some("Measure".into()), status: TaskStatus::Finished })
+        );
     }
 
     #[test]

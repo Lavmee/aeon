@@ -226,7 +226,11 @@ struct TranscriptState: Sendable {
                 }
             case .notice(let notice):
                 openGroupIndex = nil
-                messages.append(.custom(id: id, .incoming, Notice(text: Self.words(notice)), date: date))
+                let row = Notice(text: Self.words(notice))
+                // Claude Code tells some things again and again at once (a task that notifies a
+                // score of times): the same line twice in a row says nothing more.
+                if messages.last?.custom?.value(as: Notice.self) == row { break }
+                messages.append(.custom(id: id, .incoming, row, date: date))
                 awaitingClaude = false
                 replyStarted = false
             case .turnEnded(let durationMs):
