@@ -12,6 +12,9 @@ struct UserMessage: Hashable, Sendable {
         /// Sent while Claude works: it waits on the Mac for the turn to end, and may be taken
         /// back or changed until then.
         case waiting
+        /// Sent into the turn under way: Claude reads it after the tool calls running, and it can
+        /// no longer be changed or taken back.
+        case steering
         /// Taken back before Claude read it.
         case withdrawn
         /// Claude's transcript has it.

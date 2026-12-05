@@ -219,8 +219,13 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
   · Edit · Unsend". In a session on the Mac whose mod `steers` (Claude Code 2.1.333 or later) it
   also has "Send Now": `send_message_now`, and the mod submits it with `wait: false`, into the turn
-  under way after the tool calls running, as words typed on the Mac while Claude works. The chat shows the phone's messages on their way to Claude (sending, queued,
-  waiting, sent) last, above only the live row, where they will be once Claude has them
+  under way after the tool calls running, as words typed on the Mac while Claude works; until the
+  transcript has it, the phone says Claude reads it after the current step (`State.steering`).
+  The daemon lists what it holds for a session open with a mod, waiting or taken into the turn
+  until the turn ends, in `desktop_state` (`messages`), so a client that opens the session anew,
+  or another device, shows them too (`SessionModel.showHeld`). The chat shows the phone's messages
+  on their way to Claude (sending, queued, waiting, sent now, sent) last, above only the live row,
+  where they will be once Claude has them
   (`TranscriptState.shownMessages`); the model keeps them where they were written until the
   transcript has them (`settle`), or until they are canceled or fail, when they stay where shown.
 - Transcripts are `~/.claude/projects/<folder>/<session>.jsonl`. Records are written by block, and a

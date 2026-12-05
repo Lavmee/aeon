@@ -316,6 +316,27 @@ struct ProtocolTests {
         #expect(context.compactAt == 400_000)
     }
 
+    @Test func hearsTheMessagesTheMacHolds() throws {
+        // As `desktop_state` in proto's test writes them; a daemon of before says nothing of them,
+        // which is not the same as holding none.
+        let frames = [
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop","steers":true,"messages":[{"id":"m1","text":"and the tests","at":1764700001000},{"id":"m2","text":"stop","now":true,"at":1764700002000}]}"#,
+            #"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","messages":[]}"#,
+            #"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#,
+        ]
+        let decoded = try frames.map { try JSONDecoder().decode(Response.self, from: Data($0.utf8)) }
+        guard case .desktopState(let held?) = decoded[0] else { Issue.record("held"); return }
+        #expect(held.messages == [
+            HeldMessage(id: "m1", text: "and the tests", atMs: 1_764_700_001_000),
+            HeldMessage(id: "m2", text: "stop", now: true, atMs: 1_764_700_002_000),
+        ])
+        #expect(held.messages?.first?.at == Date(timeIntervalSince1970: 1_764_700_001))
+        guard case .desktopState(let none?) = decoded[1] else { Issue.record("none"); return }
+        #expect(none.messages == [])
+        guard case .desktopState(let old?) = decoded[2] else { Issue.record("old"); return }
+        #expect(old.messages == nil)
+    }
+
     @Test func uploadsFiles() throws {
         let request = try JSONEncoder().encode(Request.upload(name: "a.png", data: Data([0, 1, 2])))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

@@ -155,7 +155,8 @@ public enum Response: Decodable, Sendable {
                                   settings: try c.decodeIfPresent(DesktopSettings.self, forKey: .settings),
                                   compactingSinceMs: try c.decodeIfPresent(UInt64.self, forKey: .compactingSince),
                                   steers: try c.decodeIfPresent(Bool.self, forKey: .steers) ?? false,
-                                  waitingFor: try c.decodeIfPresent(String.self, forKey: .waitingFor))
+                                  waitingFor: try c.decodeIfPresent(String.self, forKey: .waitingFor),
+                                  messages: try c.decodeIfPresent([HeldMessage].self, forKey: .messages))
                 : nil)
         case "context":
             self = .context(ContextUsage(
