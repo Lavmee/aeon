@@ -140,7 +140,10 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn), with where
   Claude compacts by itself (`compact_at`), which the panel marks on the bar and warns near. "Compact
   context" is `$.session.compact()` in the mod, only between turns; a `/compact` typed on the phone
-  the mod takes there too (it didn't run through `$.command.run`). A mod from a session opened before
+  the mod takes there too (it didn't run through `$.command.run`). A session nobody is at the
+  prompt of (`isInteractive` false: the desktop app runs its sessions through the SDK) has no such
+  call, and the engine refuses it: there the mod runs the `compact` command (`$.command.run`), a
+  turn of its own, and a mod loaded after the session started does so once refused. A mod from a session opened before
   the update doesn't know the `compact` command: the phone shows the button by `compacts` in the
   session's state, which the daemon sets when the mod says `compacts: true` in its poll or has sent
   the context (context and compaction came to the mod in one commit). `wait_ms` in the poll has been
