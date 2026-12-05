@@ -44,6 +44,17 @@ jobs:
       - name: Build number
         run: echo "BUILD=$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))" >> "$GITHUB_ENV"
 
+      # The app's version is the release's: built from the tag v0.5.0, it is 0.5.0. App Store
+      # Connect takes no suffix, so v0.6.0-rc.1 is 0.6.0. Built from a branch, it is the project's.
+      - name: Version
+        run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%%-*}"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+            || { echo "::error::the tag $GITHUB_REF_NAME names no version"; exit 1; }
+          echo "VERSION_SETTING=MARKETING_VERSION=$version" >> "$GITHUB_ENV"
+
       # The official app, with its chat: the private ForeskoChatSDK, not the open one of ios/AeonChat.
       - name: Archive
         env:
@@ -58,11 +69,12 @@ jobs:
             -derivedDataPath "$DERIVED/release" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
-            CURRENT_PROJECT_VERSION="$BUILD" archive
+            CURRENT_PROJECT_VERSION="$BUILD" ${VERSION_SETTING:+"$VERSION_SETTING"} archive
           grep -rqa ForeskoChatSDK "$ARCHIVE/Products/Applications/Aeon.app" \
             || { echo "::error::the archive has the open chat, not ForeskoChatSDK"; exit 1; }
           # Declared in the project, so that no build waits in TestFlight for the export question.
           plist="$ARCHIVE/Products/Applications/Aeon.app/Info.plist"
+          echo "Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") ($BUILD)"
           echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"
 
       - name: Upload to TestFlight

@@ -113,9 +113,11 @@ starting.
 
 ## Releases
 
-- A release is `aeond`'s version. Raise `version` in `daemon/Cargo.toml`, run `cargo check` so that
-  `Cargo.lock` follows, commit, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`. Tag
-  only when the owner asks for a release in so many words.
+- A release is `aeond`'s version, and the apps' too. Raise `version` in `daemon/Cargo.toml` and
+  `MARKETING_VERSION` in `ios/Aeon/Aeon.xcodeproj/project.pbxproj` (both of the project's
+  configurations) to it, run `cargo check` so that `Cargo.lock` follows, commit, then push a tag:
+  `git tag v0.2.0 && git push origin v0.2.0`. Tag only when the owner asks for a release in so
+  many words. The menu bar app takes the version from `daemon/Cargo.toml` itself (`build-app.sh`).
 - The `Release` workflow (`.github/workflows/release.yml`) builds it on GitHub's runners into a
   draft and publishes it when every file is in: `aeond-<arch>-linux.tar.gz` (static, musl, x86_64
   and aarch64), `Aeon-macos.zip` (universal, Developer ID, notarized and stapled), `install.sh`
@@ -141,6 +143,9 @@ starting.
 - Signing and the upload go through the App Store Connect API key in the secrets `ASC_KEY_ID`,
   `ASC_ISSUER_ID` and `ASC_KEY`. The key has the Admin role: App Manager isn't let near cloud
   distribution certificates, and without them there is no App Store profile.
+- The app's version is the tag's: built from `v0.5.0` it is 0.5.0, and from `v0.6.0-rc.1` 0.6.0,
+  as App Store Connect takes no suffix. Built from a branch, it is the project's
+  `MARKETING_VERSION`.
 - The build number is the time: `YYYYMMDD.HHMM` in UTC.
 - The runner doesn't clean its folder between runs, so the workflow removes
   `Signing.local.xcconfig` before archiving. It also checks that ForeskoChatSDK went into the
