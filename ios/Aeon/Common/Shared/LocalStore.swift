@@ -28,7 +28,7 @@ actor LocalStore {
     private static let keep: TimeInterval = 30 * 24 * 3600
     /// What the Mac's lines carry: its records of them. Lines kept from before are in another form,
     /// or lack something the chat now shows: they are fetched again once.
-    private static let linesFormat: Int32 = 4
+    private static let linesFormat: Int32 = 5
 
     private let db: OpaquePointer?
 
