@@ -7,8 +7,8 @@ Claude Code or the desktop app doesn't let it, and what to look at before trying
 
 The phone sends a plan back with what to change, but doesn't start it: only the plan's card on the
 Mac leaves plan mode. A plan approved on the phone stays on that card, and the mod says so on the
-Mac (`start_plan_here` in `plugin/hooks/register.tsx`). As of Claude Code 2.1.334 and the desktop
-app 18.19841.1, both keep it to the person at the Mac:
+Mac (`start_plan_here` in `plugin/hooks/register.tsx`). As of Claude Code 2.1.337 and the desktop
+app 18.44023.0, both keep it to the person at the Mac:
 
 - For a tool that needs the person (a question, a plan) Claude Code takes a hook's answer only if
   it refuses: an `allow` at `tool.check` or `PermissionRequest` doesn't dismiss the dialog, and the
