@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "aeond"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aeon-apns",
  "aeon-proto",
