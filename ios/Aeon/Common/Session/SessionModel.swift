@@ -658,7 +658,7 @@ final class SessionModel {
             let built = Set(state.messages.map(\.id))
             for message in transcript.messages where !built.contains(message.id) {
                 let index = state.append(message)
-                if let user = message.custom?.value(as: UserMessage.self), user.state == .sending {
+                if let user = message.custom?.value(as: UserMessage.self), TranscriptState.awaitsItsLine(user.state) {
                     state.pendingOutgoing.append((index, user.text))
                 }
             }
@@ -743,9 +743,8 @@ final class SessionModel {
         }
         for message in carried {
             let index = state.append(message)
-            if let text = message.custom?.value(as: UserMessage.self)?.text,
-               message.custom?.value(as: UserMessage.self)?.state == .sending {
-                state.pendingOutgoing.append((index, text))
+            if let user = message.custom?.value(as: UserMessage.self), TranscriptState.awaitsItsLine(user.state) {
+                state.pendingOutgoing.append((index, user.text))
             }
         }
         let waiting = openPrompts
@@ -801,6 +800,9 @@ final class SessionModel {
         }
         if desktop != presence {
             desktop = presence
+        }
+        if let held = presence?.messages {
+            showHeld(held)
         }
         if presence == nil {
             expireDesktopPrompts()
@@ -945,14 +947,15 @@ final class SessionModel {
         Task { await deliver(text, id: message.id) }
     }
 
-    /// The box's question as the card over the field shows it: none once answered or closed here.
-    var openNextStep: NextStep? {
-        nextStep.flatMap { $0.id == setAsideNextStep ? nil : $0 }
-    }
-
-    /// Closes the card; the question stays answerable in the field.
-    func closeNextStep() {
-        setAsideNextStep = nextStep?.id
+    /// The box's question as the chat's last row shows it: once the turn is over, and none once
+    /// something is said here.
+    var shownNextStep: NextStep? {
+        guard let step = nextStep, step.id != setAsideNextStep else { return nil }
+        if let kind = status(now: .now)?.kind,
+           [.working, .macWorking, .macWaiting, .macBusy, .starting].contains(kind) {
+            return nil
+        }
+        return step
     }
 
     /// "Send Again": now, or once the Mac is back.
@@ -997,7 +1000,8 @@ final class SessionModel {
     var sendsNow: Bool { desktop?.steers == true }
 
     /// Sends a message that waits for the turn into the turn under way, as words typed on the Mac
-    /// while Claude works; once Claude has it, says so instead.
+    /// while Claude works: Claude reads it after the tool calls running, and until then the chat
+    /// says so. Once Claude has it, says so instead.
     func sendNow(messageID: String) {
         guard sendsNow, let index = index(of: messageID), waitingText(at: index) != nil, !changingMessages.contains(messageID) else { return }
         changingMessages.insert(messageID)
@@ -1006,10 +1010,50 @@ final class SessionModel {
             do {
                 try await host.sendMessageNow(sessionId: sessionId, id: messageID)
                 guard let index = self.index(of: messageID), waitingText(at: index) != nil else { return }
-                transcript.setUserState(.sent, at: index)
+                transcript.setUserState(.steering, at: index)
             } catch {
                 runError = tooLate(error)
             }
+        }
+    }
+
+    /// Messages the Mac listed as held for the session: one it no longer lists has gone to Claude.
+    /// One it never listed may be on its way to it, the frame that lists it still to come.
+    private var heldOnMac: Set<String> = []
+
+    /// The messages the Mac holds for the session that Claude doesn't have yet. Those the chat
+    /// shows take their state from it; those it doesn't, written on another device or before the
+    /// app was opened anew, come in where messages on their way are, unless the transcript has
+    /// them already. One the Mac held and holds no more went to Claude.
+    private func showHeld(_ held: [HeldMessage]) {
+        let listed = Set(held.map(\.id))
+        for index in transcript.messages.indices {
+            let id = transcript.messages[index].id
+            guard heldOnMac.contains(id), !listed.contains(id),
+                  let user = transcript.messages[index].custom?.value(as: UserMessage.self),
+                  user.state == .waiting || user.state == .steering
+            else { continue }
+            transcript.setUserState(.sent, at: index)
+        }
+        heldOnMac = listed
+        for message in held {
+            let state: UserMessage.State = message.now ? .steering : .waiting
+            if let index = index(of: message.id), let user = transcript.messages[index].custom?.value(as: UserMessage.self) {
+                // Sent now or reworded from another device; one still being sent from here is
+                // marked once the Mac says it took it.
+                guard [.waiting, .steering, .sent].contains(user.state) else { continue }
+                if user.state != state { transcript.setUserState(state, at: index) }
+                if user.text != message.text {
+                    transcript.setUserText(message.text, at: index)
+                    if let pending = transcript.pendingOutgoing.firstIndex(where: { $0.index == index }) {
+                        transcript.pendingOutgoing[pending].text = message.text
+                    }
+                }
+                continue
+            }
+            guard !transcript.hasDelivered(message.text, since: message.at) else { continue }
+            let index = transcript.append(.custom(id: message.id, .outgoing, UserMessage(text: message.text, state: state), date: message.at))
+            transcript.pendingOutgoing.append((index, message.text))
         }
     }
 

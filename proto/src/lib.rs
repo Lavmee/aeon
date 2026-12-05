@@ -689,6 +689,12 @@ pub enum Response {
         /// What it waits on at the Mac (`DesktopPresence::waiting_for`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         waiting_for: Option<String>,
+        /// The clients' messages held for it that Claude doesn't have yet, oldest first: a client
+        /// that opens the session shows them where it shows its own on their way. None for a
+        /// session whose messages the daemon doesn't hold: one of an agent with a host of its own,
+        /// which keeps its queue itself, or one not open on the Mac.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        messages: Option<Vec<HeldMessage>>,
     },
     /// The session's mod could not do a `DesktopAction::SetMode` or `Override` (`Subscribe`):
     /// why, in the desktop app's words.
@@ -980,6 +986,22 @@ pub struct ContextParts {
     pub tools: u64,
     /// The conversation.
     pub messages: u64,
+}
+
+/// A client's message held for a session open on the Mac that Claude doesn't have yet
+/// (`Response::DesktopState`): it waits for the turn under way to end, or, sent now, for the tool
+/// calls running.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HeldMessage {
+    /// The client's id of it (`DesktopAction::Message`).
+    pub id: String,
+    pub text: String,
+    /// Sent into the turn under way (`Request::SendMessageNow`): Claude takes it after the tool
+    /// calls running, and it can no longer be changed or taken back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub now: bool,
+    /// When the daemon got it, in ms since the epoch.
+    pub at: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -1396,16 +1418,20 @@ mod tests {
             compacting_since: Some(1_764_700_000_000),
             steers: true,
             waiting_for: Some("permission prompt".into()),
+            messages: Some(vec![
+                HeldMessage { id: "m1".into(), text: "and the tests".into(), now: false, at: 1_764_700_001_000 },
+                HeldMessage { id: "m2".into(), text: "stop".into(), now: true, at: 1_764_700_002_000 },
+            ]),
         };
         assert_eq!(
             serde_json::to_string(&state).unwrap(),
-            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000,"steers":true,"waiting_for":"permission prompt"}"#
+            r#"{"type":"desktop_state","open":true,"busy":false,"surface":"desktop","compacts":true,"settings":{"mode":"auto","model":"claude-opus-5-5","effort":"xhigh","override_model":"sonnet","sets_mode":true},"compacting_since":1764700000000,"steers":true,"waiting_for":"permission prompt","messages":[{"id":"m1","text":"and the tests","at":1764700001000},{"id":"m2","text":"stop","now":true,"at":1764700002000}]}"#
         );
-        // What an old daemon sends reads as a session that takes messages between turns alone and
-        // waits on nobody.
+        // What an old daemon sends reads as a session that takes messages between turns alone,
+        // waits on nobody, and says nothing of the messages it holds.
         let old: Response =
             serde_json::from_str(r#"{"type":"desktop_state","open":true,"busy":true,"surface":"desktop"}"#).unwrap();
-        assert!(matches!(old, Response::DesktopState { steers: false, waiting_for: None, .. }));
+        assert!(matches!(old, Response::DesktopState { steers: false, waiting_for: None, messages: None, .. }));
         let now: Request = serde_json::from_str(r#"{"type":"send_message_now","session_id":"s","id":"m"}"#).unwrap();
         assert!(matches!(now, Request::SendMessageNow { session_id, id } if session_id == "s" && id == "m"));
         let refused = serde_json::to_string(&Response::DesktopRefused { error: "no".into() }).unwrap();

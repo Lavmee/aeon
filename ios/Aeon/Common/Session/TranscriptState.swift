@@ -389,10 +389,29 @@ struct TranscriptState: Sendable {
     }
 
     /// A message of yours that goes to Claude when it can: being sent, kept for when the Mac is
-    /// back, waiting for the turn, or given to Claude and not yet in its transcript.
+    /// back, waiting for the turn or for the tool calls running, or given to Claude and not yet in
+    /// its transcript.
     private static func isOnItsWay(_ message: ChatMessage) -> Bool {
         guard let state = message.custom?.value(as: UserMessage.self)?.state else { return false }
-        return [.sending, .queued, .waiting, .sent].contains(state)
+        return [.sending, .queued, .waiting, .steering, .sent].contains(state)
+    }
+
+    /// A message of yours whose line the transcript is yet to have, to be marked when it comes
+    /// rather than shown twice: being sent, or held on the Mac.
+    static func awaitsItsLine(_ state: UserMessage.State) -> Bool {
+        [.sending, .waiting, .steering].contains(state)
+    }
+
+    /// The transcript has your message with these words from this moment on: one the Mac still
+    /// held when Claude had already read it.
+    func hasDelivered(_ text: String, since date: Date) -> Bool {
+        messages.reversed().contains { message in
+            guard let user = message.custom?.value(as: UserMessage.self), user.state == .delivered, user.text == text,
+                  let delivered = message.date
+            else { return false }
+            // Both times are the Mac's; a second for the transcript writing its line as a block ends.
+            return delivered >= date.addingTimeInterval(-1)
+        }
     }
 
     /// A message of yours the transcript doesn't have yet: one being sent, waiting, kept for when

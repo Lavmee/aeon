@@ -132,9 +132,9 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
 - The `mcp__ccd_turn__*` tools are the desktop app's own interface, not steps of the work:
   `update_plan` keeps the task list (on the phone, the plan over the field and in the session's
   panel), `wrap_up` marks it done. They aren't shown in step groups. `wrap_up`'s question (`ask`,
-  the recap `recap`, the buttons `actions`) the phone shows as a card over the field while nothing
-  has been said in the session (`Session/NextStep.swift`): an answer button sends its label as a
-  message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
+  the recap `recap`, the buttons `actions`) the phone shows as the chat's last row, after Claude's
+  last words, once the turn is over and while nothing has been said in the session
+  (`Session/NextStep.swift`): an answer button sends its label as a message, as on the Mac; the app's action buttons (`{"action": "commit"}`) exist only on the Mac.
 - The phone counts how full the context is from the `usage` of the transcript's last answer, and
   the window's size isn't in the transcript (a model with a 1M window has the same name). That size,
   and the breakdown as in `/context`, come from the mod (`/v1/context` after every turn), with where
@@ -219,8 +219,13 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   turn itself. On the phone such a message is `UserMessage.State.waiting`: dashed, "After this turn
   · Edit · Unsend". In a session on the Mac whose mod `steers` (Claude Code 2.1.333 or later) it
   also has "Send Now": `send_message_now`, and the mod submits it with `wait: false`, into the turn
-  under way after the tool calls running, as words typed on the Mac while Claude works. The chat shows the phone's messages on their way to Claude (sending, queued,
-  waiting, sent) last, above only the live row, where they will be once Claude has them
+  under way after the tool calls running, as words typed on the Mac while Claude works; until the
+  transcript has it, the phone says Claude reads it after the current step (`State.steering`).
+  The daemon lists what it holds for a session open with a mod, waiting or taken into the turn
+  until the turn ends, in `desktop_state` (`messages`), so a client that opens the session anew,
+  or another device, shows them too (`SessionModel.showHeld`). The chat shows the phone's messages
+  on their way to Claude (sending, queued, waiting, sent now, sent) last, above only the live row,
+  where they will be once Claude has them
   (`TranscriptState.shownMessages`); the model keeps them where they were written until the
   transcript has them (`settle`), or until they are canceled or fail, when they stay where shown.
 - Transcripts are `~/.claude/projects/<folder>/<session>.jsonl`. Records are written by block, and a

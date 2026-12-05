@@ -86,6 +86,18 @@ struct UserMessageView: View {
                 .padding(.trailing, 31)
             case .waiting:
                 WaitingActions(id: id)
+            case .steering:
+                // In the turn now, past changing: the chat shows it read once the transcript has it.
+                Label {
+                    Text("\(model.agentName) reads it after the current step")
+                } icon: {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .labelStyle(.titleAndIcon)
+                .font(.footnote)
+                .foregroundStyle(.inkSecondary)
+                .padding(.top, 2)
             case .withdrawn:
                 Text("Canceled")
                     .font(.footnote)
@@ -98,10 +110,10 @@ struct UserMessageView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    /// What you wrote; while it waits for the Mac or the turn, quieter, and outlined while it may
-    /// still change; taken back, struck through.
+    /// What you wrote; while it waits for the Mac, the turn or the tool calls running, quieter, and
+    /// outlined while it may still change; taken back, struck through.
     private func bubble(_ text: String) -> some View {
-        let quiet = [.queued, .waiting, .withdrawn].contains(message.state)
+        let quiet = [.queued, .waiting, .steering, .withdrawn].contains(message.state)
         return Text(text)
             .textStyle(.bodyLarge)
             .strikethrough(message.state == .withdrawn, color: .inkSecondary)

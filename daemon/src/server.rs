@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use aeon_proto::host::QueueAction;
 use aeon_proto::{
-    DesktopAction, DesktopPresence, FrameReader, ImageSource, MessageHit, Request, Response, SessionInfo,
+    DesktopAction, DesktopPresence, FrameReader, HeldMessage, ImageSource, MessageHit, Request, Response, SessionInfo,
     SubscribeInput, write_frame,
 };
 use anyhow::{Context, Result, bail};
@@ -617,7 +617,7 @@ async fn subscribe(
             }
             event = events.recv() => {
                 match event {
-                    Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(&event)).await?,
+                    Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(daemon, &event)).await?,
                     Ok(_) => {}
                     // Too far behind: say where things stand now.
                     Err(RecvError::Lagged(_)) => where_it_stands(daemon, session_id, send).await?,
@@ -713,7 +713,7 @@ async fn subscribe_hosted(
                 }
                 event = events.recv() => {
                     match event {
-                        Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(&event)).await?,
+                        Ok(event) if event.session() == session_id => write_frame(send, &desktop_frame(daemon, &event)).await?,
                         Ok(_) => {}
                         Err(RecvError::Lagged(_)) => where_it_stands(daemon, session_id, send).await?,
                         Err(RecvError::Closed) => return Ok(()),
@@ -755,7 +755,7 @@ fn toggle_watch(daemon: &Daemon, session_id: &str, watching: &mut Option<WatchGu
 
 /// What a session open on the Mac is doing, how full its context is and what it waits on.
 async fn where_it_stands(daemon: &Daemon, session_id: &str, send: &mut SendStream) -> Result<()> {
-    write_frame(send, &desktop_state(daemon.desktop.presence(session_id))).await?;
+    write_frame(send, &desktop_state(daemon.desktop.presence(session_id), daemon.desktop.messages(session_id))).await?;
     if let Some(context) = daemon.desktop.context(session_id) {
         write_frame(send, &context_frame(context)).await?;
     }
@@ -765,9 +765,10 @@ async fn where_it_stands(daemon: &Daemon, session_id: &str, send: &mut SendStrea
     Ok(())
 }
 
-fn desktop_frame(event: &DesktopEvent) -> Response {
+fn desktop_frame(daemon: &Daemon, event: &DesktopEvent) -> Response {
     match event {
-        DesktopEvent::State { presence, .. } => desktop_state(presence.clone()),
+        // The messages as they are now: what changed them may have come since.
+        DesktopEvent::State { presence, session } => desktop_state(presence.clone(), daemon.desktop.messages(session)),
         DesktopEvent::Permission { ask, .. } => permission_request(ask),
         DesktopEvent::Resolved { request_id, .. } => Response::PermissionResolved { request_id: request_id.clone() },
         DesktopEvent::Context { context, .. } => context_frame(context.clone()),
@@ -1076,7 +1077,7 @@ async fn watch_sessions(
     }
 }
 
-fn desktop_state(presence: Option<DesktopPresence>) -> Response {
+fn desktop_state(presence: Option<DesktopPresence>, messages: Option<Vec<HeldMessage>>) -> Response {
     match presence {
         Some(p) => Response::DesktopState {
             open: true,
@@ -1087,6 +1088,7 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
             compacting_since: p.compacting_since,
             steers: p.steers,
             waiting_for: p.waiting_for,
+            messages,
         },
         None => Response::DesktopState {
             open: false,
@@ -1097,6 +1099,7 @@ fn desktop_state(presence: Option<DesktopPresence>) -> Response {
             compacting_since: None,
             steers: false,
             waiting_for: None,
+            messages: None,
         },
     }
 }

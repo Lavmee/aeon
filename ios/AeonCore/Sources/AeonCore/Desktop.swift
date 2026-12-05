@@ -22,9 +22,14 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     /// What it waits on at the Mac, in Claude Code's words (`permission prompt`, `dialog open`, …);
     /// none while it waits on nothing there, or nothing tells.
     public let waitingFor: String?
+    /// The messages the Mac holds for the session that Claude doesn't have yet, in the order they
+    /// came; only in a subscription's `desktop_state`. None where the Mac doesn't hold them (an
+    /// agent with a host of its own keeps its queue itself), and from a daemon of before.
+    public let messages: [HeldMessage]?
 
     public init(surface: String?, busy: Bool, compacts: Bool = false, settings: DesktopSettings? = nil,
-                compactingSinceMs: UInt64? = nil, steers: Bool = false, waitingFor: String? = nil) {
+                compactingSinceMs: UInt64? = nil, steers: Bool = false, waitingFor: String? = nil,
+                messages: [HeldMessage]? = nil) {
         self.surface = surface
         self.busy = busy
         self.compacts = compacts
@@ -32,6 +37,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         self.compactingSinceMs = compactingSinceMs
         self.steers = steers
         self.waitingFor = waitingFor
+        self.messages = messages
     }
 
     /// When the compaction under way began.
@@ -40,7 +46,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case surface, busy, compacts, settings, steers
+        case surface, busy, compacts, settings, steers, messages
         case compactingSinceMs = "compacting_since"
         case waitingFor = "waiting_for"
     }
@@ -54,6 +60,44 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         compactingSinceMs = try c.decodeIfPresent(UInt64.self, forKey: .compactingSinceMs)
         steers = try c.decodeIfPresent(Bool.self, forKey: .steers) ?? false
         waitingFor = try c.decodeIfPresent(String.self, forKey: .waitingFor)
+        messages = try c.decodeIfPresent([HeldMessage].self, forKey: .messages)
+    }
+}
+
+/// A message the Mac holds for a session open there that Claude doesn't have yet: it waits for the
+/// turn under way to end, or, sent now, for the tool calls running. Mirrors `HeldMessage` in
+/// `proto/src/lib.rs`.
+public struct HeldMessage: Codable, Sendable, Hashable {
+    /// The id the client that wrote it gave it.
+    public let id: String
+    public let text: String
+    /// Sent into the turn under way (`RemoteHost.sendMessageNow`): Claude reads it after the tool
+    /// calls running, and it can no longer be changed or taken back.
+    public let now: Bool
+    /// When the Mac got it, in ms since the epoch.
+    public let atMs: UInt64
+
+    public init(id: String, text: String, now: Bool = false, atMs: UInt64) {
+        self.id = id
+        self.text = text
+        self.now = now
+        self.atMs = atMs
+    }
+
+    /// When the Mac got it.
+    public var at: Date { Date(timeIntervalSince1970: TimeInterval(atMs) / 1000) }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, now
+        case atMs = "at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        now = try c.decodeIfPresent(Bool.self, forKey: .now) ?? false
+        atMs = try c.decode(UInt64.self, forKey: .atMs)
     }
 }
 

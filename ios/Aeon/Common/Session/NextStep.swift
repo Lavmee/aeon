@@ -23,48 +23,27 @@ struct NextStep: Hashable, Sendable {
     }
 }
 
-/// Over the field when Claude's turn ended with a question: what it did, the question, and its
-/// answers as buttons, as the desktop app's box has them. A button sends its words, as typed; the
-/// field answers otherwise.
-struct NextStepCard: View {
+/// The chat's last row when Claude's turn ended with a question: what it did, the question, and
+/// its answers as buttons, as the desktop app's box has them. A button sends its words, as typed;
+/// the field answers otherwise. It scrolls with the chat, whole, and goes once something is said.
+struct NextStepRow: View {
+    @Environment(SessionModel.self) private var model
     let step: NextStep
-    /// Off while a message can't go.
-    let canAnswer: Bool
-    let onReply: (String) -> Void
-    let onClose: () -> Void
-    /// The recap opened whole: it is cut to four lines, and a tap shows the rest.
-    @State private var isRecapOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 4) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !step.recap.isEmpty {
-                        Text(step.recap)
-                            .font(.footnote)
-                            .foregroundStyle(.inkSecondary)
-                            .lineLimit(isRecapOpen ? nil : 4)
-                            .onTapGesture { isRecapOpen.toggle() }
-                    }
-                    Text(step.question)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.ink)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAction(named: isRecapOpen ? Text("Collapse") : Text("Show in Full")) { isRecapOpen.toggle() }
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
+            VStack(alignment: .leading, spacing: 6) {
+                if !step.recap.isEmpty {
+                    Text(step.recap)
+                        .font(.footnote)
                         .foregroundStyle(.inkSecondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, -8)
-                .padding(.trailing, -8)
-                .accessibilityLabel("Hide")
+                Text(step.question)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.ink)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
             if !step.replies.isEmpty {
                 // Side by side while they fit, one under another when they don't.
                 ViewThatFits(in: .horizontal) {
@@ -73,17 +52,17 @@ struct NextStepCard: View {
                 }
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
+        .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .background(.surface, in: .rect(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, ComposerMetrics.inset)
     }
 
     private var buttons: some View {
-        ForEach(Array(step.replies.enumerated()), id: \.offset) { index, reply in
+        // Off while a message can't go.
+        let canAnswer = model.canSend
+        return ForEach(Array(step.replies.enumerated()), id: \.offset) { index, reply in
             let isPick = index == 0
-            Button { onReply(reply) } label: {
+            Button { model.send(reply) } label: {
                 Text(reply)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(isPick ? Color.white : Color.ink)

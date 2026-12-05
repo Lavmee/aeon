@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 
 use aeon_proto::decision::{Ask, AskKind, Reply};
 use aeon_proto::timeline::Tool;
-use aeon_proto::{ContextParts, DecisionRoute, DesktopDecision, DesktopPresence, DesktopSettings};
+use aeon_proto::{ContextParts, DecisionRoute, DesktopDecision, DesktopPresence, DesktopSettings, HeldMessage};
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -205,6 +205,9 @@ impl State {
         if queue.is_empty() {
             self.queues.remove(session);
         }
+        if busy && let Some(presence) = self.sessions.get_mut(session) {
+            presence.given.extend(out.iter().filter(|c| !c.waits_for_turn()).filter_map(Command::held));
+        }
         // The message just given starts a turn: the next waits as if it had started, until the
         // mod says how it stands.
         if !busy
@@ -253,6 +256,9 @@ struct Presence {
     /// What the session waits on at the Mac, in Claude Code's words (`permission prompt`, `input
     /// needed`, `dialog open`, …); none while it doesn't, and from a mod of before.
     waiting_for: Option<String>,
+    /// Phones' messages its mod took into the turn under way: Claude reads them after the tool
+    /// calls running, and has them all by the turn's end, so they are clients' to show till then.
+    given: Vec<HeldMessage>,
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
@@ -265,6 +271,9 @@ enum Command {
         /// Into the running turn, rather than a turn of its own once this one ends.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         now: bool,
+        /// When it came, in ms since the epoch: for clients, not the mod.
+        #[serde(skip)]
+        at: u64,
     },
     Interrupt {
         id: String,
@@ -295,6 +304,16 @@ impl Command {
     /// A message that goes once the turn under way ends, a turn of its own.
     fn waits_for_turn(&self) -> bool {
         matches!(self, Self::Message { now: false, .. })
+    }
+
+    /// A phone's message, as clients see it while it is held.
+    fn held(&self) -> Option<HeldMessage> {
+        match self {
+            Self::Message { id, text, now, at } => {
+                Some(HeldMessage { id: id.clone(), text: text.clone(), now: *now, at: *at })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -464,6 +483,24 @@ impl Desktop {
         self.state.lock().unwrap().public(session)
     }
 
+    /// The phones' messages held for the session that Claude doesn't have yet, in the order they
+    /// came: those that wait for the turn or for the mod, and those its mod took into the turn
+    /// under way. None for a session not open with a mod: an agent's host keeps its queue itself.
+    pub fn messages(&self, session: &str) -> Option<Vec<HeldMessage>> {
+        let state = self.state.lock().unwrap();
+        let presence = state.sessions.get(session).filter(|p| !p.hosted)?;
+        let mut messages = presence.given.clone();
+        messages.extend(state.queues.get(session).into_iter().flatten().filter_map(Command::held));
+        messages.sort_by_key(|m| m.at);
+        Some(messages)
+    }
+
+    /// Tells the session's clients where it stands again: the messages held for it changed.
+    fn tell(&self, session: &str) {
+        let presence = self.presence(session);
+        self.emit(DesktopEvent::State { session: session.to_string(), presence });
+    }
+
     /// When each busy session's turn started, in ms since the epoch.
     pub fn busy_since(&self) -> HashMap<String, u64> {
         let state = self.state.lock().unwrap();
@@ -589,7 +626,7 @@ impl Desktop {
                 if text.trim().is_empty() {
                     bail!("empty message");
                 }
-                Command::Message { id: phone_id.unwrap_or(id), text, now: false }
+                Command::Message { id: phone_id.unwrap_or(id), text, now: false, at: now_ms() }
             }
             DesktopAction::Interrupt => Command::Interrupt { id },
             DesktopAction::Compact => Command::Compact { id },
@@ -597,35 +634,49 @@ impl Desktop {
             DesktopAction::Override { model, effort, title } => Command::Override { id, model, effort, title },
             DesktopAction::Decide { .. } => unreachable!(),
         };
+        let held = command.held().is_some();
         state.queues.entry(session.to_string()).or_default().push_back(command);
         drop(state);
         self.wake.notify_waiters();
+        if held {
+            self.tell(session);
+        }
         Ok(())
     }
 
     /// Takes back a phone's message that still waits for the session's turn to end. False when
     /// there is none such: the mod has it, or never had.
     pub fn withdraw(&self, session: &str, message: &str) -> bool {
-        let mut state = self.state.lock().unwrap();
-        let Some(queue) = state.queues.get_mut(session) else { return false };
-        let before = queue.len();
-        queue.retain(|c| !matches!(c, Command::Message { id, .. } if id == message));
-        queue.len() != before
+        let taken = {
+            let mut state = self.state.lock().unwrap();
+            let Some(queue) = state.queues.get_mut(session) else { return false };
+            let before = queue.len();
+            queue.retain(|c| !matches!(c, Command::Message { id, .. } if id == message));
+            queue.len() != before
+        };
+        if taken {
+            self.tell(session);
+        }
+        taken
     }
 
     /// Other words for a phone's message that still waits; false when there is none such.
     pub fn edit(&self, session: &str, message: &str, words: &str) -> bool {
-        let mut state = self.state.lock().unwrap();
-        let Some(queue) = state.queues.get_mut(session) else { return false };
-        for command in queue.iter_mut() {
-            if let Command::Message { id, text, .. } = command
-                && id == message
-            {
-                *text = words.to_string();
-                return true;
-            }
+        let edited = {
+            let mut state = self.state.lock().unwrap();
+            let Some(queue) = state.queues.get_mut(session) else { return false };
+            queue.iter_mut().any(|command| match command {
+                Command::Message { id, text, .. } if id == message => {
+                    *text = words.to_string();
+                    true
+                }
+                _ => false,
+            })
+        };
+        if edited {
+            self.tell(session);
         }
-        false
+        edited
     }
 
     /// Sends a phone's message that waits for the turn into the turn under way: false when there
@@ -648,6 +699,7 @@ impl Desktop {
         }
         drop(state);
         self.wake.notify_waiters();
+        self.tell(session);
         Ok(true)
     }
 
@@ -950,6 +1002,7 @@ impl Desktop {
                             compacting_since: None,
                             steers: poll.steers,
                             waiting_for: poll.waiting_for,
+                            given: Vec::new(),
                         },
                     );
                     Some(presence)
@@ -980,10 +1033,15 @@ impl Desktop {
             }
         }
 
-        let mut state = self.state.lock().unwrap();
-        // "Watched" to the mod: its decisions come here, for a phone.
-        let watched = state.reachable(&poll.session);
-        let commands = state.take_deliverable(&poll.session);
+        let (commands, watched) = {
+            let mut state = self.state.lock().unwrap();
+            // "Watched" to the mod: its decisions come here, for a phone.
+            let watched = state.reachable(&poll.session);
+            (state.take_deliverable(&poll.session), watched)
+        };
+        if commands.iter().any(|c| c.held().is_some()) {
+            self.tell(&poll.session);
+        }
         json!({ "commands": commands, "watched": watched })
     }
 
@@ -1234,6 +1292,7 @@ impl Desktop {
                             compacting_since: presence.compacting_since,
                             steers: presence.steers,
                             waiting_for: presence.waiting_for,
+                            given: Vec::new(),
                         },
                     );
                     let after = state.public(session);
@@ -1304,6 +1363,7 @@ impl Presence {
             self.busy_since = Some(now_ms());
         } else if !busy {
             self.busy_since = None;
+            self.given.clear();
         }
         self.busy = busy;
     }
@@ -2115,6 +2175,63 @@ mod tests {
         let commands = desktop.poll(steering(false, true)).await["commands"].clone();
         assert_eq!(commands[0]["id"], "m2");
         assert!(commands[0].get("now").is_none());
+    }
+
+    /// A client that opens the session sees the phones' messages held for it, one sent into the
+    /// turn too until the turn ends, by which Claude has read it; an agent's host keeps its own.
+    #[tokio::test]
+    async fn held_messages_are_told_until_claude_has_them() {
+        let desktop = Arc::new(Desktop::default());
+        let steering = |busy: bool| PollBody {
+            session: "s".into(),
+            cwd: None,
+            surface: Some("desktop".into()),
+            busy,
+            watched: None,
+            wait_ms: None,
+            compacts: true,
+            pins: false,
+            steers: true,
+            waiting_for: None,
+        };
+        let held = |desktop: &Desktop| {
+            desktop
+                .messages("s")
+                .map(|m| m.iter().map(|m| format!("{}:{}:{}", m.id, m.text, m.now)).collect::<Vec<_>>())
+        };
+        assert_eq!(held(&desktop), None, "not open");
+        desktop.poll(steering(true)).await;
+        assert_eq!(held(&desktop), Some(Vec::new()));
+
+        let mut events = desktop.events();
+        desktop.act("s", DesktopAction::Message { text: "first".into(), id: Some("m1".into()) }).unwrap();
+        assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::State { .. }), "told as it comes");
+        desktop.act("s", DesktopAction::Message { text: "second".into(), id: Some("m2".into()) }).unwrap();
+        assert!(desktop.edit("s", "m2", "second, better"));
+        assert_eq!(held(&desktop).unwrap(), ["m1:first:false", "m2:second, better:false"]);
+
+        // Taken into the turn, it is still Claude's to read after the tool calls running.
+        assert!(desktop.send_now("s", "m1").unwrap());
+        desktop.poll(steering(true)).await;
+        assert_eq!(held(&desktop).unwrap(), ["m1:first:true", "m2:second, better:false"]);
+        assert!(!desktop.withdraw("s", "m1"), "the mod has it");
+
+        // The turn ended: Claude has the first, and the mod the second, a turn of its own.
+        let commands = desktop.poll(steering(false)).await["commands"].clone();
+        assert_eq!(commands[0]["id"], "m2");
+        assert_eq!(held(&desktop), Some(Vec::new()));
+
+        let hosted = DesktopPresence {
+            surface: None,
+            busy: true,
+            compacts: false,
+            settings: None,
+            compacting_since: None,
+            steers: true,
+            waiting_for: None,
+        };
+        desktop.host_state("h", Some(hosted), None);
+        assert_eq!(desktop.messages("h"), None, "its host keeps its queue");
     }
 
     /// What the session waits on at the Mac reaches the phones following it, and goes once it
