@@ -1162,7 +1162,7 @@
     "a74c5e048f9e"
    ],
    "url": "https://github.com/taiki-e/pin-project-lite",
-   "version": "0.2.18"
+   "version": "0.2.19"
   },
   {
    "license": "Apache-2.0 OR MIT",
@@ -1416,7 +1416,7 @@
     "a74c5e048f9e"
    ],
    "url": "https://github.com/serde-rs/json",
-   "version": "1.0.154"
+   "version": "1.0.157"
   },
   {
    "license": "Apache-2.0 OR MIT",
@@ -1443,7 +1443,7 @@
     "7b9bede8cf49"
    ],
    "url": "https://github.com/RustCrypto/hashes",
-   "version": "0.11.2"
+   "version": "0.11.3"
   },
   {
    "license": "Apache-2.0 OR MIT",
