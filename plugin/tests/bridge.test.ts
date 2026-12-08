@@ -85,6 +85,28 @@ test('a message sent now goes into the turn under way', async ($, on) => {
   expect(submitted[0]).toMatchObject({ text: 'Skip the docs', wait: false })
 })
 
+test('the polls say which process this is, and when the session was last used in it', async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  const asked = session(on, () => ({}))
+  const polled = () => asked.filter(a => a.path === '/v1/poll').map(a => a.body)
+
+  await clock.advance(60_000)
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const opened = polled().at(-1)
+  expect(opened?.active_at).toBe(60_000)
+  await clock.advance(60_000)
+  await $.turn.start({ text: 'Fix it', turnId: 't1' })
+  // The next poll, a second after the last.
+  await clock.advance(1000)
+  await clock.settle()
+
+  expect(polled().at(-1)).toMatchObject({ instance: opened?.instance, active_at: 120_000 })
+  const started = asked.find(a => a.path === '/v1/event' && a.body.kind === 'turn_start')
+  expect(started?.body.instance).toBe(opened?.instance)
+})
+
 test('what a turn waits on at the Mac reaches the phones, and goes with the turn', async ($, on) => {
   const clock = mock.clock(on)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))

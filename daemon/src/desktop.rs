@@ -7,18 +7,28 @@
 //!
 //! | `POST`           | body                                   | answer                         |
 //! |------------------|----------------------------------------|--------------------------------|
-//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?, steers?, waiting_for?}` | `{commands, watched}` |
-//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compact_start/compact_end/compacted/refused/pinned/settled/state, id?, error?, waiting_for?}` | `{}` |
+//! | `/v1/poll`       | `{session, cwd, surface, busy, watched?, wait_ms?, compacts?, pins?, steers?, waiting_for?, instance?, active_at?}` | `{commands, watched}` |
+//! | `/v1/event`      | `{session, kind: turn_start/turn_complete/end/compact_start/compact_end/compacted/refused/pinned/settled/state, id?, error?, waiting_for?, instance?}` | `{}` |
 //! | `/v1/permission` | `{session, tool_name, input, tool_use_id, wait_ms?, beside?, hold_ms?}` or `{session, resume, hold_ms?}` | `{decision, message, updated_input?, updated_permissions?}`, or `{pending}` |
 //! | `/v1/limits`     | `{windows: [{kind, used_percent, resets_at_ms}]}` | `{}`                 |
-//! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}, compact_at?}` | `{}` |
+//! | `/v1/context`    | `{session, tokens?, window, parts?: {system, tools, messages}, compact_at?, instance?}` | `{}` |
 //! | `/v1/commands`   | `{session, cwd, commands: [{name, description, builtin}]}` | `{}`        |
-//! | `/v1/settings`   | `{session, mode?, model?, effort?, override_model?, override_effort?, sets_mode?}` | `{known}` |
+//! | `/v1/settings`   | `{session, mode?, model?, effort?, override_model?, override_effort?, sets_mode?, instance?}` | `{known}` |
 //!
 //! A poll is held up to `wait_ms` (at most 30 s) until there is something for
 //! the mod: a command, or `watched` turning other than the mod last heard. A
 //! session counts as open while a poll of its mod is held or came within a few
-//! seconds. Where a permission goes is the route a phone picked (`DecisionRoute`). By default it
+//! seconds.
+//!
+//! One session may be open in several processes at once, each with its own mod: the desktop app's
+//! over SSH and a terminal's on the same server, or a terminal left open with it. Each mod says
+//! which process it is (`instance`, drawn when it loads) and when the session was last opened or
+//! had a turn there (`active_at`, ms since the epoch). The process with the latest leads: phones'
+//! commands go to it alone, and the session's state, settings and context are its own. The others'
+//! polls only keep them counted, and one that starts a turn leads from then on. Mods that don't
+//! say count as one process, `""`, which never leads over one that does.
+//!
+//! Where a permission goes is the route a phone picked (`DecisionRoute`). By default it
 //! is held for a phone while one is watching that session (has it open), or left it less than
 //! half a minute ago, for at most three minutes; with `phone`, also while none watches, if a phone
 //! takes push notifications (`push.rs`); with `mac`, never. While nobody uses the Mac and a phone
@@ -159,6 +169,17 @@ impl State {
         self.sessions.get(session).is_some_and(|p| p.busy)
     }
 
+    /// The session is open in this process, which leads among those it is open in.
+    fn leads(&self, session: &str, instance: &str) -> bool {
+        self.sessions.get(session).is_some_and(|p| p.leads(instance))
+    }
+
+    /// What the process says of the session counts: it leads, or the session is one this daemon
+    /// doesn't know yet.
+    fn heeds(&self, session: &str, instance: &str) -> bool {
+        self.sessions.get(session).is_none_or(|p| p.hosted || p.leads(instance))
+    }
+
     /// The session as clients see it. One of an agent's host waits on the decisions held here for
     /// it too, which its host doesn't count: on the oldest one's kind, unless the host said what
     /// else it waits on.
@@ -231,12 +252,14 @@ fn waits_on(kind: AskKind) -> &'static str {
     }
 }
 
+/// A session open here: in the processes whose mods poll for it, or in an agent's host. What its
+/// mod tells is the leading process's.
+#[derive(Default)]
 struct Presence {
+    /// The processes it is open in, by the id each one's mod drew; none in an agent's host.
+    instances: HashMap<String, Instance>,
     surface: Option<String>,
     busy: bool,
-    seen: Instant,
-    /// Polls of this session's mod held right now.
-    held: u32,
     /// When its current turn started, in ms since the epoch.
     busy_since: Option<u64>,
     /// Driven by an agent's host, which says when it closes: it has no polls to lapse.
@@ -259,6 +282,26 @@ struct Presence {
     /// Phones' messages its mod took into the turn under way: Claude reads them after the tool
     /// calls running, and has them all by the turn's end, so they are clients' to show till then.
     given: Vec<HeldMessage>,
+}
+
+/// One process a session is open in, as its mod's polls show it.
+struct Instance {
+    /// Polls of its mod held right now.
+    held: u32,
+    seen: Instant,
+    /// When the session was last opened or had a turn there, in ms since the epoch.
+    active_at: u64,
+}
+
+impl Instance {
+    fn new() -> Self {
+        Self { held: 0, seen: Instant::now(), active_at: 0 }
+    }
+
+    /// Its mod polls, or did a moment ago.
+    fn alive(&self) -> bool {
+        self.held > 0 || self.seen.elapsed() <= PRESENCE_TTL
+    }
 }
 
 /// Something for the mod to do in its session, handed over on its next poll.
@@ -718,7 +761,7 @@ impl Desktop {
                 (transcript.to_string(), "self".to_string())
             } else {
                 // The one heard from last is the likeliest to be there still.
-                let Some((by, _)) = state.sessions.iter().filter(|(_, p)| p.pins).max_by_key(|(_, p)| p.seen) else {
+                let Some((by, _)) = state.sessions.iter().filter(|(_, p)| p.pins).max_by_key(|(_, p)| p.seen()) else {
                     bail!("To pin from here, open any session in Claude on the Mac");
                 };
                 (by.clone(), app_id.to_string())
@@ -871,20 +914,30 @@ impl Desktop {
             // The mods hear that their decisions are theirs again.
             self.wake.notify_waiters();
         }
-        let gone: Vec<String> = {
+        let (gone, led_anew) = {
             let mut state = self.state.lock().unwrap();
-            let gone: Vec<String> = state
-                .sessions
-                .iter()
-                .filter(|(_, p)| !p.hosted && p.held == 0 && p.seen.elapsed() > PRESENCE_TTL)
-                .map(|(id, _)| id.clone())
-                .collect();
+            let mut gone = Vec::new();
+            let mut led_anew = false;
+            for (id, p) in state.sessions.iter_mut().filter(|(_, p)| !p.hosted) {
+                let led_by = p.leading().map(str::to_string);
+                p.instances.retain(|_, this| this.alive());
+                if p.instances.is_empty() {
+                    gone.push(id.clone());
+                } else if p.leading() != led_by.as_deref() {
+                    tracing::info!(session = %id, "desktop session closed in the process that led it");
+                    led_anew = true;
+                }
+            }
             for id in &gone {
                 state.sessions.remove(id);
                 state.queues.remove(id);
             }
-            gone
+            (gone, led_anew)
         };
+        if led_anew {
+            // The process that leads now polls again at once, to tell its state and take commands.
+            self.wake.notify_waiters();
+        }
         for session in gone {
             tracing::info!(%session, "desktop session closed");
             self.abandon_pending(&session);
@@ -955,61 +1008,43 @@ impl Desktop {
 
     // MARK: Requests from the mod
 
-    /// Notes the session as open, then holds the poll until there is something for its mod.
+    /// Notes the session as open in the mod's process, then holds the poll until there is something
+    /// for that mod. Commands go only to the process that leads.
     async fn poll(self: &Arc<Self>, poll: PollBody) -> Value {
-        let changed = {
+        let instance = poll.instance.clone().unwrap_or_default();
+        let (changed, leads) = {
             let mut state = self.state.lock().unwrap();
-            let known = state.sessions.get(&poll.session);
-            let compacts = poll.compacts || known.is_some_and(|p| p.compacts);
-            let settings = known.and_then(|p| p.settings.clone());
-            let compacting_since = known.and_then(|p| p.compacting_since);
-            let presence = DesktopPresence {
-                surface: poll.surface.clone(),
-                busy: poll.busy,
-                compacts,
-                settings,
-                compacting_since,
-                steers: poll.steers,
-                waiting_for: poll.waiting_for.clone(),
-            };
-            match state.sessions.get_mut(&poll.session) {
-                Some(p) => {
-                    let changed = p.public() != presence;
-                    p.compacts = compacts;
-                    p.pins = poll.pins;
-                    p.steers = poll.steers;
-                    p.waiting_for = poll.waiting_for;
-                    p.surface = poll.surface;
-                    p.set_busy(poll.busy);
-                    p.seen = Instant::now();
-                    p.held += 1;
-                    changed.then_some(presence)
-                }
-                None => {
-                    tracing::info!(session = %poll.session, cwd = ?poll.cwd, compacts = poll.compacts, "desktop session opened");
-                    state.sessions.insert(
-                        poll.session.clone(),
-                        Presence {
-                            surface: poll.surface,
-                            busy: poll.busy,
-                            seen: Instant::now(),
-                            held: 1,
-                            busy_since: poll.busy.then(now_ms),
-                            hosted: false,
-                            compacts,
-                            settings: None,
-                            pins: poll.pins,
-                            compacting_since: None,
-                            steers: poll.steers,
-                            waiting_for: poll.waiting_for,
-                            given: Vec::new(),
-                        },
-                    );
-                    Some(presence)
-                }
+            let opened = !state.sessions.contains_key(&poll.session);
+            if opened {
+                tracing::info!(session = %poll.session, cwd = ?poll.cwd, compacts = poll.compacts, "desktop session opened");
             }
+            let presence = state.sessions.entry(poll.session.clone()).or_default();
+            let before = (!opened).then(|| presence.public());
+            let led_by = presence.leading().map(str::to_string);
+            if !opened && !presence.instances.contains_key(&instance) {
+                let processes = presence.instances.len() + 1;
+                tracing::info!(session = %poll.session, processes, "desktop session open in another process too");
+            }
+            let this = presence.instances.entry(instance.clone()).or_insert_with(Instance::new);
+            this.held += 1;
+            this.seen = Instant::now();
+            this.active_at = this.active_at.max(poll.active_at.unwrap_or(0));
+            let leads = presence.leads(&instance);
+            if leads {
+                if led_by.is_some_and(|led| led != instance) {
+                    tracing::info!(session = %poll.session, "desktop session led by another of its processes");
+                }
+                presence.compacts |= poll.compacts;
+                presence.pins = poll.pins;
+                presence.steers = poll.steers;
+                presence.waiting_for = poll.waiting_for;
+                presence.surface = poll.surface;
+                presence.set_busy(poll.busy);
+            }
+            let after = presence.public();
+            ((before.as_ref() != Some(&after)).then_some(after), leads)
         };
-        let _held = HeldPoll { desktop: self.clone(), session: poll.session.clone() };
+        let _held = HeldPoll { desktop: self.clone(), session: poll.session.clone(), instance: instance.clone() };
         if let Some(presence) = changed {
             self.emit(DesktopEvent::State { session: poll.session.clone(), presence: Some(presence) });
         }
@@ -1022,9 +1057,11 @@ impl Desktop {
             woken.as_mut().enable();
             {
                 let state = self.state.lock().unwrap();
-                let queued = state.has_deliverable(&poll.session);
+                let queued = leads && state.has_deliverable(&poll.session);
                 let watched = state.reachable(&poll.session);
-                if queued || poll.watched != Some(watched) {
+                // A process that came to lead, or stopped, polls again at once: the session's state
+                // is the one that leads, which tells it in its poll.
+                if queued || poll.watched != Some(watched) || state.leads(&poll.session, &instance) != leads {
                     break;
                 }
             }
@@ -1037,7 +1074,13 @@ impl Desktop {
             let mut state = self.state.lock().unwrap();
             // "Watched" to the mod: its decisions come here, for a phone.
             let watched = state.reachable(&poll.session);
-            (state.take_deliverable(&poll.session), watched)
+            // Only to one that led as this poll came, so that what it said of its turn counts.
+            let commands = if leads && state.leads(&poll.session, &instance) {
+                state.take_deliverable(&poll.session)
+            } else {
+                Vec::new()
+            };
+            (commands, watched)
         };
         if commands.iter().any(|c| c.held().is_some()) {
             self.tell(&poll.session);
@@ -1049,18 +1092,34 @@ impl Desktop {
         match event.kind.as_str() {
             "turn_start" | "turn_complete" => {
                 let busy = event.kind == "turn_start";
-                let presence = {
+                let instance = event.instance.unwrap_or_default();
+                let (presence, came_to_lead) = {
                     let mut state = self.state.lock().unwrap();
                     let Some(p) = state.sessions.get_mut(&event.session) else { return };
+                    let led = p.leads(&instance);
+                    let this = p.instances.entry(instance.clone()).or_insert_with(Instance::new);
+                    this.seen = Instant::now();
+                    if busy {
+                        // Someone works there, or Claude on what they left it: that process leads.
+                        this.active_at = this.active_at.max(now_ms());
+                    }
+                    // A turn in a process that doesn't lead says nothing of the one that does.
+                    if !p.leads(&instance) {
+                        return;
+                    }
                     p.set_busy(busy);
                     if !busy {
                         // A compaction ends before its turn does: a word of its end that was lost
                         // must not leave the phones waiting on it.
                         p.compacting_since = None;
                     }
-                    p.seen = Instant::now();
-                    p.public()
+                    (p.public(), !led)
                 };
+                if came_to_lead {
+                    tracing::info!(session = %event.session, "desktop session led by another of its processes");
+                    // The one that led stops taking commands, and this one tells its state.
+                    self.wake.notify_waiters();
+                }
                 if !busy {
                     // A permission still held when the turn ended was abandoned (Stop at the Mac).
                     self.abandon_pending(&event.session);
@@ -1070,26 +1129,46 @@ impl Desktop {
                 self.emit(DesktopEvent::State { session: event.session, presence: Some(presence) });
             }
             "end" => {
-                let existed = {
+                let instance = event.instance.unwrap_or_default();
+                // None while the session stays open in another process.
+                let closed = {
                     let mut state = self.state.lock().unwrap();
-                    state.queues.remove(&event.session);
-                    state.sessions.remove(&event.session).is_some()
+                    let elsewhere = state.sessions.get_mut(&event.session).is_some_and(|p| {
+                        p.instances.remove(&instance);
+                        !p.instances.is_empty()
+                    });
+                    (!elsewhere).then(|| {
+                        state.queues.remove(&event.session);
+                        state.sessions.remove(&event.session).is_some()
+                    })
                 };
-                self.abandon_pending(&event.session);
-                if existed {
-                    self.emit(DesktopEvent::State { session: event.session, presence: None });
+                match closed {
+                    Some(existed) => {
+                        self.abandon_pending(&event.session);
+                        if existed {
+                            self.emit(DesktopEvent::State { session: event.session, presence: None });
+                        }
+                    }
+                    // Another process may lead now: its poll comes back to tell its state.
+                    None => self.wake.notify_waiters(),
                 }
             }
             "compact_start" | "compact_end" => {
+                let instance = event.instance.unwrap_or_default();
                 let presence = {
                     let mut state = self.state.lock().unwrap();
                     let Some(p) = state.sessions.get_mut(&event.session) else { return };
+                    if !p.leads(&instance) {
+                        return;
+                    }
                     let since = (event.kind == "compact_start").then(|| p.compacting_since.unwrap_or_else(now_ms));
                     if p.compacting_since == since {
                         return;
                     }
                     p.compacting_since = since;
-                    p.seen = Instant::now();
+                    if let Some(this) = p.instances.get_mut(&instance) {
+                        this.seen = Instant::now();
+                    }
                     p.public()
                 };
                 self.emit(DesktopEvent::State { session: event.session, presence: Some(presence) });
@@ -1120,10 +1199,11 @@ impl Desktop {
                 }
             }
             "state" => {
+                let instance = event.instance.unwrap_or_default();
                 let presence = {
                     let mut state = self.state.lock().unwrap();
                     let Some(p) = state.sessions.get_mut(&event.session) else { return };
-                    if p.waiting_for == event.waiting_for {
+                    if !p.leads(&instance) || p.waiting_for == event.waiting_for {
                         return;
                     }
                     p.waiting_for = event.waiting_for;
@@ -1136,9 +1216,13 @@ impl Desktop {
     }
 
     /// Keeps what the mod measured, and tells the phones following the session when it changed.
+    /// What a process that doesn't lead measured is its own context, not the one phones drive.
     fn measure(&self, body: ContextBody) {
         let (changed, learned) = {
             let mut state = self.state.lock().unwrap();
+            if !state.heeds(&body.session, body.instance.as_deref().unwrap_or_default()) {
+                return;
+            }
             let changed = state.contexts.get(&body.session) != Some(&body.context);
             state.contexts.insert(body.session.clone(), body.context.clone());
             // A mod that measures the context compacts it too.
@@ -1158,11 +1242,15 @@ impl Desktop {
 
     /// Keeps the session's mode, model and effort as its mod read them, and tells the phones
     /// following the session when they changed. False for a session not open yet (the mod told
-    /// them before its first poll came): it tells them again.
+    /// them before its first poll came), and from a process that doesn't lead: it tells them
+    /// again, and once it leads they count.
     fn settings(&self, body: SettingsBody) -> bool {
         let presence = {
             let mut state = self.state.lock().unwrap();
             let Some(p) = state.sessions.get_mut(&body.session) else { return false };
+            if !p.hosted && !p.leads(body.instance.as_deref().unwrap_or_default()) {
+                return false;
+            }
             if p.settings.as_ref() == Some(&body.settings) {
                 return true;
             }
@@ -1280,10 +1368,9 @@ impl Desktop {
                     state.sessions.insert(
                         session.to_string(),
                         Presence {
+                            instances: HashMap::new(),
                             surface: presence.surface.clone(),
                             busy: presence.busy,
-                            seen: Instant::now(),
-                            held: 0,
                             busy_since,
                             hosted: true,
                             compacts: presence.compacts,
@@ -1358,6 +1445,24 @@ impl Desktop {
 }
 
 impl Presence {
+    /// The process phones' commands go to: the one where the session was opened or had a turn
+    /// last. Of two at the same moment, the one whose id sorts last, so that it stays one.
+    fn leading(&self) -> Option<&str> {
+        self.instances
+            .iter()
+            .max_by(|a, b| a.1.active_at.cmp(&b.1.active_at).then_with(|| a.0.cmp(b.0)))
+            .map(|(id, _)| id.as_str())
+    }
+
+    fn leads(&self, instance: &str) -> bool {
+        self.leading() == Some(instance)
+    }
+
+    /// When its mod was last heard from, in any of its processes.
+    fn seen(&self) -> Option<Instant> {
+        self.instances.values().map(|i| i.seen).max()
+    }
+
     fn set_busy(&mut self, busy: bool) {
         if busy && !self.busy {
             self.busy_since = Some(now_ms());
@@ -1421,18 +1526,19 @@ impl Drop for WatchGuard {
     }
 }
 
-/// A poll being held: the session counts as open meanwhile, and for a moment after.
+/// A poll being held: the session counts as open in its process meanwhile, and for a moment after.
 struct HeldPoll {
     desktop: Arc<Desktop>,
     session: String,
+    instance: String,
 }
 
 impl Drop for HeldPoll {
     fn drop(&mut self) {
         let mut state = self.desktop.state.lock().unwrap();
-        if let Some(p) = state.sessions.get_mut(&self.session) {
-            p.held = p.held.saturating_sub(1);
-            p.seen = Instant::now();
+        if let Some(this) = state.sessions.get_mut(&self.session).and_then(|p| p.instances.get_mut(&self.instance)) {
+            this.held = this.held.saturating_sub(1);
+            this.seen = Instant::now();
         }
     }
 }
@@ -1485,6 +1591,12 @@ struct PollBody {
     /// What the session waits on at the Mac, as the mod last heard; none while it doesn't.
     #[serde(default)]
     waiting_for: Option<String>,
+    /// The process the mod is in, by the id it drew; a mod of before doesn't say.
+    #[serde(default)]
+    instance: Option<String>,
+    /// When the session was last opened or had a turn in that process, in ms since the epoch.
+    #[serde(default)]
+    active_at: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -1505,11 +1617,17 @@ struct EventBody {
     /// For `state`: what the session waits on at the Mac now; none once it doesn't.
     #[serde(default)]
     waiting_for: Option<String>,
+    /// The process it happened in, as in the poll.
+    #[serde(default)]
+    instance: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct SettingsBody {
     session: String,
+    /// The process they are of, as in the poll.
+    #[serde(default)]
+    instance: Option<String>,
     #[serde(flatten)]
     settings: DesktopSettings,
 }
@@ -1517,6 +1635,9 @@ struct SettingsBody {
 #[derive(Deserialize)]
 struct ContextBody {
     session: String,
+    /// The process it was measured in, as in the poll.
+    #[serde(default)]
+    instance: Option<String>,
     #[serde(flatten)]
     context: ContextUsage,
 }
@@ -1712,6 +1833,8 @@ mod tests {
                 pins: false,
                 steers: false,
                 waiting_for: None,
+                instance: None,
+                active_at: None,
             })
             .await
     }
@@ -1728,6 +1851,91 @@ mod tests {
         assert_eq!(answer["commands"][0]["text"], "hi");
         assert_eq!(answer["commands"][1]["kind"], "interrupt");
         assert_eq!(poll(&desktop, "s", false).await["commands"].as_array().unwrap().len(), 0);
+    }
+
+    /// A poll of the session `s` from one of the processes it is open in, which says when the
+    /// session was opened or had a turn there. Held up to `wait_ms`, as no phone watches.
+    async fn poll_in(desktop: &Arc<Desktop>, instance: &str, active_at: u64, busy: bool, wait_ms: u64) -> Value {
+        desktop
+            .poll(PollBody {
+                session: "s".into(),
+                cwd: None,
+                surface: Some("terminal".into()),
+                busy,
+                watched: Some(false),
+                wait_ms: Some(wait_ms),
+                compacts: false,
+                pins: false,
+                steers: false,
+                waiting_for: None,
+                instance: Some(instance.into()),
+                active_at: Some(active_at),
+            })
+            .await
+    }
+
+    fn event_in(desktop: &Desktop, instance: &str, kind: &str) {
+        desktop.event(EventBody {
+            session: "s".into(),
+            kind: kind.into(),
+            id: None,
+            error: None,
+            waiting_for: None,
+            instance: Some(instance.into()),
+        });
+    }
+
+    fn kinds(answer: &Value) -> Vec<&str> {
+        answer["commands"].as_array().unwrap().iter().map(|c| c["kind"].as_str().unwrap()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_session_open_in_two_processes_takes_commands_in_the_one_used_last() {
+        let desktop = Arc::new(Desktop::default());
+        // The desktop app opened it over SSH yesterday; a terminal resumed it this morning.
+        poll_in(&desktop, "app", 1_000, false, 0).await;
+        poll_in(&desktop, "terminal", 2_000, false, 0).await;
+        desktop.act("s", DesktopAction::Message { text: "status?".into(), id: None }).unwrap();
+        assert!(kinds(&poll_in(&desktop, "app", 1_000, false, 0).await).is_empty());
+        assert_eq!(kinds(&poll_in(&desktop, "terminal", 2_000, false, 0).await), ["message"]);
+
+        // A turn in the app: it leads from then on, and only its turn's end is the session's.
+        event_in(&desktop, "app", "turn_start");
+        event_in(&desktop, "terminal", "turn_complete");
+        desktop.act("s", DesktopAction::Interrupt).unwrap();
+        assert!(kinds(&poll_in(&desktop, "terminal", 2_000, false, 0).await).is_empty());
+        assert!(desktop.presence("s").unwrap().busy, "the terminal's state isn't the session's now");
+        let told = |instance: &str| {
+            serde_json::from_str::<SettingsBody>(&format!(r#"{{"session":"s","instance":"{instance}","mode":"plan"}}"#))
+                .unwrap()
+        };
+        assert!(!desktop.settings(told("terminal")));
+        assert!(desktop.settings(told("app")));
+        assert_eq!(kinds(&poll_in(&desktop, "app", 1_000, true, 0).await), ["interrupt"]);
+
+        // Closed in the app, it goes on in the terminal, whose poll comes back at once to say how
+        // the session stands there.
+        let held = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { poll_in(&desktop, "terminal", 2_000, false, 30_000).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        event_in(&desktop, "app", "end");
+        let answer = tokio::time::timeout(Duration::from_secs(5), held).await.expect("the poll came back").unwrap();
+        assert!(kinds(&answer).is_empty());
+        desktop.act("s", DesktopAction::Message { text: "go on".into(), id: None }).unwrap();
+        assert_eq!(kinds(&poll_in(&desktop, "terminal", 2_000, false, 0).await), ["message"]);
+        assert!(desktop.presence("s").unwrap().busy, "its turn is taken as started");
+    }
+
+    #[tokio::test]
+    async fn a_mod_that_doesnt_say_its_process_leads_only_alone() {
+        let desktop = Arc::new(Desktop::default());
+        poll(&desktop, "s", false).await;
+        poll_in(&desktop, "new", 1, false, 0).await;
+        desktop.act("s", DesktopAction::Message { text: "hi".into(), id: None }).unwrap();
+        assert!(kinds(&poll(&desktop, "s", false).await).is_empty());
+        assert_eq!(kinds(&poll_in(&desktop, "new", 1, false, 0).await), ["message"]);
     }
 
     #[tokio::test]
@@ -1773,6 +1981,8 @@ mod tests {
             pins: false,
             steers: false,
             waiting_for: None,
+            instance: None,
+            active_at: None,
         };
         desktop.poll(first).await;
         assert!(!desktop.presence("old").unwrap().compacts);
@@ -1791,6 +2001,8 @@ mod tests {
             pins: false,
             steers: false,
             waiting_for: None,
+            instance: None,
+            active_at: None,
         };
         desktop.poll(today).await;
         assert!(desktop.presence("new").unwrap().compacts);
@@ -1846,6 +2058,7 @@ mod tests {
             id: None,
             error: Some("not allowed".into()),
             waiting_for: None,
+            instance: None,
         });
         assert!(matches!(&*events.try_recv().unwrap(), DesktopEvent::Refused { error, .. } if error == "not allowed"));
     }
@@ -1898,6 +2111,8 @@ mod tests {
                         pins: false,
                         steers: false,
                         waiting_for: None,
+                        instance: None,
+                        active_at: None,
                     })
                     .await
             })
@@ -1947,17 +2162,31 @@ mod tests {
             id: None,
             error: None,
             waiting_for: None,
+            instance: None,
         });
         assert!(desktop.presence("s").unwrap().busy);
-        desktop.event(EventBody { session: "s".into(), kind: "end".into(), id: None, error: None, waiting_for: None });
+        desktop.event(EventBody {
+            session: "s".into(),
+            kind: "end".into(),
+            id: None,
+            error: None,
+            waiting_for: None,
+            instance: None,
+        });
         assert!(desktop.presence("s").is_none());
     }
 
     #[tokio::test]
     async fn a_compaction_shows_from_its_start_to_its_end() {
         let desktop = Arc::new(Desktop::default());
-        let event =
-            |kind: &str| EventBody { session: "s".into(), kind: kind.into(), id: None, error: None, waiting_for: None };
+        let event = |kind: &str| EventBody {
+            session: "s".into(),
+            kind: kind.into(),
+            id: None,
+            error: None,
+            waiting_for: None,
+            instance: None,
+        };
         poll(&desktop, "s", true).await;
         let mut events = desktop.events();
         desktop.event(event("compact_start"));
@@ -2037,6 +2266,7 @@ mod tests {
             id: id.map(str::to_string),
             error: None,
             waiting_for: None,
+            instance: None,
         };
         desktop.event(settled("settled", Some("another")));
         assert_eq!(desktop.pending("s").len(), 1);
@@ -2156,6 +2386,8 @@ mod tests {
             pins: false,
             steers,
             waiting_for: None,
+            instance: None,
+            active_at: None,
         };
         desktop.poll(steering(true, false)).await;
         desktop.act("s", DesktopAction::Message { text: "first".into(), id: Some("m1".into()) }).unwrap();
@@ -2193,6 +2425,8 @@ mod tests {
             pins: false,
             steers: true,
             waiting_for: None,
+            instance: None,
+            active_at: None,
         };
         let held = |desktop: &Desktop| {
             desktop
@@ -2247,6 +2481,7 @@ mod tests {
             id: None,
             error: None,
             waiting_for: waiting_for.map(str::to_string),
+            instance: None,
         };
         desktop.event(state(Some("permission prompt")));
         assert_eq!(desktop.presence("s").unwrap().waiting_for.as_deref(), Some("permission prompt"));
@@ -2520,6 +2755,8 @@ mod tests {
                         pins: false,
                         steers: false,
                         waiting_for: None,
+                        instance: None,
+                        active_at: None,
                     })
                     .await
             }
@@ -2562,6 +2799,8 @@ mod tests {
                 pins,
                 steers: false,
                 waiting_for: None,
+                instance: None,
+                active_at: None,
             })
             .await
     }
@@ -2573,6 +2812,7 @@ mod tests {
             id: id.as_str().map(str::to_string),
             error: error.map(str::to_string),
             waiting_for: None,
+            instance: None,
         });
     }
 
