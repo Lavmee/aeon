@@ -168,6 +168,11 @@ private struct Parity {
                 break
             }
         }
+        // The old reading took a turn the desktop app continued by itself for the person's words;
+        // the timeline leaves it out.
+        if entry["turnOrigin"]?.string == "auto_continuation" {
+            return []
+        }
         return LegacyTranscriptParser.pieces(of: entry).map { legacySeen($0) }
     }
 

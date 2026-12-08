@@ -72,6 +72,9 @@ struct Line<'a> {
     branch: Option<Value>,
     timestamp: Option<Value>,
     origin: Option<Value>,
+    /// What started the turn a person's line begins.
+    #[serde(rename = "turnOrigin")]
+    turn_origin: Option<Cow<'a, str>>,
     #[serde(borrow)]
     message: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -109,7 +112,12 @@ pub fn record(line: u64, raw: &[u8]) -> Record {
     if drawn {
         record.meta = meta(&head, kind, message.as_ref(), sidechain);
     }
-    let hidden = sidechain || is_true(&head.meta) || is_true(&head.compact_summary);
+    // A turn the desktop app starts by itself (after it was quit during a turn, once a usage limit
+    // resets, on a CI event) it writes as a person's message, which nobody said.
+    let hidden = sidechain
+        || is_true(&head.meta)
+        || is_true(&head.compact_summary)
+        || head.turn_origin.as_deref() == Some("auto_continuation");
     record.items = match kind {
         _ if !drawn && kind != "attachment" => Vec::new(),
         // A message sent while Claude worked keeps only whether a subagent sent it.
@@ -807,6 +815,19 @@ mod tests {
         for flag in ["isMeta", "isSidechain", "isCompactSummary"] {
             assert_eq!(items(json!({"type": "user", flag: true, "message": {"content": "hi"}})), vec![]);
         }
+    }
+
+    #[test]
+    fn a_turn_the_desktop_app_continues_by_itself_is_nobody_s_words() {
+        let started =
+            |by: &str, text: &str| items(json!({"type": "user", "turnOrigin": by, "message": {"content": text}}));
+        let continued = "The app was quit while you were working. Please continue from where you left off.";
+        assert_eq!(started("auto_continuation", continued), vec![]);
+        assert_eq!(started("human", "Continue"), vec![said("Continue")]);
+        // The desktop app writes a session's task, from the session that started it, in a turn it
+        // starts too; that one stays.
+        let task = "Background (from the session that started this one): fix the build";
+        assert_eq!(started("host_synthetic", task), vec![said(task)]);
     }
 
     #[test]

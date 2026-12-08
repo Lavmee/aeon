@@ -174,6 +174,9 @@ struct Said {
     is_meta: bool,
     #[serde(rename = "isSidechain", default)]
     is_sidechain: bool,
+    /// `auto_continuation` is a turn the desktop app started by itself, written as a person's line.
+    #[serde(rename = "turnOrigin")]
+    turn_origin: Option<String>,
     message: Option<Message>,
     attachment: Option<Queued>,
     timestamp: Option<String>,
@@ -192,7 +195,7 @@ struct Queued {
 /// the wrappers of slash commands and their output.
 fn said(line: &[u8]) -> Option<(String, String, Option<String>)> {
     let said: Said = serde_json::from_slice(line).ok()?;
-    if said.is_sidechain || said.is_meta {
+    if said.is_sidechain || said.is_meta || said.turn_origin.as_deref() == Some("auto_continuation") {
         return None;
     }
     let (role, text) = match said.kind.as_deref()? {
@@ -286,6 +289,7 @@ mod tests {
                     {"type": "tool_result", "content": "сборка succeeded"}]}}),
                 serde_json::json!({"type": "user", "isMeta": true, "message": {"content": "сборка meta"}}),
                 serde_json::json!({"type": "user", "isSidechain": true, "message": {"content": "сборка agent"}}),
+                serde_json::json!({"type": "user", "turnOrigin": "auto_continuation", "message": {"content": "сборка"}}),
                 user("<command-name>/сборка</command-name>"),
                 serde_json::json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "и сборку тоже"}}),
                 serde_json::json!({"type": "user", "message": {"content": [
@@ -297,7 +301,7 @@ mod tests {
         let hits = found(&file.0, "сборк");
         let lines: Vec<(u64, &str)> = hits.iter().map(|(line, role, _)| (*line, role.as_str())).collect();
         // Cyrillic matches without case, in the person's words, Claude's text and a queued message.
-        assert_eq!(lines, [(0, "user"), (1, "assistant"), (6, "user")]);
+        assert_eq!(lines, [(0, "user"), (1, "assistant"), (7, "user")]);
         assert!(found(&file.0, "c2JvcmthCg").is_empty(), "a picture's bytes aren't words");
         assert!(found(&file.0, "role").is_empty(), "nor the line's keys");
     }
