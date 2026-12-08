@@ -86,6 +86,14 @@ let interactive = true
 let waitingFor: string | undefined
 /** Polls of an earlier generation stop: a session swapped in starts polling anew. */
 let pollGeneration = 0
+/**
+ * This process, among those the session may be open in at once: the desktop app's over SSH and a
+ * terminal's on the same server, say. The daemon gives a phone's commands to the one where the
+ * session was opened or had a turn last, by `activeAt`.
+ */
+const instance = crypto.randomUUID()
+/** When the session was opened or last had a turn in this process, in ms since the epoch. */
+let activeAt = 0
 /** Claude's questions also put to the phones, by call: their card on the Mac says so. */
 const besidePhones = new Set<string>()
 
@@ -135,7 +143,7 @@ async function report($: EngineInterface, kind: string): Promise<void> {
   if (socket === undefined || sessionId === '') {
     return
   }
-  const sent = call($, '/v1/event', { session: sessionId, kind }).catch(() => undefined)
+  const sent = call($, '/v1/event', { session: sessionId, kind, instance }).catch(() => undefined)
   await Promise.race([sent, $.clock.sleep(REPORT_BUDGET_MS)])
 }
 
@@ -153,6 +161,7 @@ async function poll($: EngineInterface, generation = pollGeneration): Promise<vo
       // /clear or a resume moved this process to another session.
       void report($, 'end')
       sessionId = id
+      activeAt = await $.clock.now()
     }
     const started = await $.clock.now()
     const answer = await call<PollAnswer>(
@@ -172,6 +181,8 @@ async function poll($: EngineInterface, generation = pollGeneration): Promise<vo
         pins: surface === 'desktop',
         steers: true,
         waiting_for: waitingFor,
+        instance,
+        active_at: activeAt,
       },
       POLL_WAIT_MS + POLL_GRACE_MS,
     )
@@ -315,7 +326,7 @@ async function reportContext($: EngineInterface): Promise<void> {
     const parts = breakdown === undefined ? undefined : contextParts(breakdown.categories)
     // Where Claude compacts by itself; an engine that doesn't say leaves it out.
     const compactAt = breakdown?.isAutoCompactEnabled === true ? breakdown.autoCompactThreshold : undefined
-    await call($, '/v1/context', { session: sessionId, tokens: context.tokens, window: context.window, parts, compact_at: compactAt })
+    await call($, '/v1/context', { session: sessionId, instance, tokens: context.tokens, window: context.window, parts, compact_at: compactAt })
   } catch {
     // The panel goes on with what the transcript says.
   }
@@ -398,8 +409,9 @@ async function reportSettings($: EngineInterface): Promise<void> {
     if (json === reportedSettings) {
       return
     }
-    // A daemon that doesn't know the session yet (this came before the first poll) hears it again.
-    const { known } = await call<{ known?: boolean }>($, '/v1/settings', { session: sessionId, ...settings })
+    // A daemon that doesn't know the session yet (this came before the first poll) hears it again,
+    // and so does one for which another process of the session leads.
+    const { known } = await call<{ known?: boolean }>($, '/v1/settings', { session: sessionId, instance, ...settings })
     if (known !== false) {
       reportedSettings = json
     }
@@ -420,7 +432,12 @@ function follow($: EngineInterface, id: string): void {
   reportedSettings = undefined
   waitingFor = undefined
   pollGeneration += 1
-  void poll($, pollGeneration)
+  const generation = pollGeneration
+  // The conversation was opened here just now: its first poll says so.
+  void $.clock.now().then(now => {
+    activeAt = now
+    return poll($, generation)
+  })
   void reportContext($)
   $.clock.after(1000, () => {
     void reportSettings($)
@@ -433,7 +450,7 @@ function tellWaiting($: EngineInterface, now: string | undefined): void {
     return
   }
   waitingFor = now
-  void call($, '/v1/event', { session: sessionId, kind: 'state', waiting_for: now ?? null }).catch(() => undefined)
+  void call($, '/v1/event', { session: sessionId, kind: 'state', waiting_for: now ?? null, instance }).catch(() => undefined)
 }
 
 /**
@@ -593,6 +610,7 @@ async function activate($: EngineInterface): Promise<void> {
   surface = surfaces[0] ?? null
   cwd = await $.session.cwd()
   sessionId = await $.session.id()
+  activeAt = await $.clock.now()
   void poll($)
   void $.session
     .usage()
@@ -664,7 +682,7 @@ export const register: Register = on => {
     }
     // Not awaited: the compaction starts at once. Its end goes once the daemon has its start (or
     // never will), so a short one can't end before it began.
-    const started = call($, '/v1/event', { session: sessionId, kind: 'compact_start' }).catch(() => undefined)
+    const started = call($, '/v1/event', { session: sessionId, kind: 'compact_start', instance }).catch(() => undefined)
     try {
       return await next(e)
     } finally {
@@ -677,7 +695,11 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       busy = true
       turnId = e.turnId
-      // Not awaited: the turn goes on whatever the daemon is doing.
+      // Not awaited: the turn goes on whatever the daemon is doing. The daemon notes the turn's
+      // start itself; the polls carry it over to a daemon that starts anew.
+      void $.clock.now().then(now => {
+        activeAt = now
+      })
       void report($, 'turn_start')
     }
     return started
