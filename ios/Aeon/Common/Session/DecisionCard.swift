@@ -159,6 +159,11 @@ struct DecisionCard: View {
                 // As Claude Code's own "Yes, allow all edits": the session goes on accepting them.
                 link("Allow All Edits") { model.answer(request, .allowAlways(scope: "edits")) }
             }
+            if allowsAuto {
+                // The way up for a session the Mac took in asking: its menu there only goes down
+                // from a phone.
+                link("Allow and Use Auto") { model.answer(request, .allowAlways(scope: "auto")) }
+            }
             #if os(macOS)
             if model.plainPrompts.count > 1 {
                 // Several agents asking at once, as the design's stack has them: ⌥↩ lets them all run.
@@ -176,8 +181,19 @@ struct DecisionCard: View {
 
     /// An edit asked about in a session that asks before each: the answer can stop the asking.
     private var allowsAllEdits: Bool {
-        request.ask.allowsAlways("edits")
-            && model.modeKind(model.isFromMac(request) ? model.macMode : model.mode) == .ask
+        request.ask.allowsAlways("edits") && modeKind == .ask
+    }
+
+    /// A call asked about in a session below the agent's Auto: the answer can put it there. An
+    /// edit that can stop the asking offers that instead, and the next call this.
+    private var allowsAuto: Bool {
+        request.ask.allowsAlways("auto") && !allowsAllEdits && (modeKind == .ask || modeKind == .acceptEdits)
+            && model.offersMode(.auto)
+    }
+
+    /// What the mode of the session the request waits in is.
+    private var modeKind: AgentMode.Kind? {
+        model.modeKind(model.isFromMac(request) ? model.macMode : model.mode)
     }
 
     /// Under the question: the agent asking, and what it is about where the block doesn't say it.

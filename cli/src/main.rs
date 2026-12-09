@@ -64,9 +64,10 @@ enum Command {
     Decide {
         session_id: String,
         request_id: String,
-        /// `allow`, `all-edits`, `deny[:why]`, `answers:<json>`, `approve[:mode]`, `revise[:what]` or
-        /// `pass`, as the decision's offers say; `answers` takes a JSON list of `{question, picked,
-        /// text}`, and `pass` leaves it to the window on the Mac.
+        /// `allow`, `all-edits`, `auto`, `deny[:why]`, `answers:<json>`, `approve[:mode]`,
+        /// `revise[:what]` or `pass`, as the decision's offers say; `answers` takes a JSON list of
+        /// `{question, picked, text}`, `auto` puts the session in Auto, and `pass` leaves it to the
+        /// window on the Mac.
         answer: String,
     },
     /// Print a session's transcript and follow it.
@@ -615,6 +616,7 @@ async fn main() -> Result<()> {
             let reply = match answer.split_once(':').unwrap_or((answer.as_str(), "")) {
                 ("allow", "") => Reply::Allow,
                 ("all-edits", "") => Reply::AllowAlways { scope: "edits".into() },
+                ("auto", "") => Reply::AllowAlways { scope: "auto".into() },
                 ("deny", note) => Reply::Deny { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
                 ("answers", json) => Reply::Answers {
                     answers: serde_json::from_str(json)
@@ -624,7 +626,7 @@ async fn main() -> Result<()> {
                 ("revise", note) => Reply::Revise { message: Some(note).filter(|n| !n.is_empty()).map(str::to_string) },
                 ("pass", "") => Reply::Pass,
                 _ => bail!(
-                    "answer allow, all-edits, deny[:why], answers:<json>, approve[:mode], revise[:what] or pass, not {answer}"
+                    "answer allow, all-edits, auto, deny[:why], answers:<json>, approve[:mode], revise[:what] or pass, not {answer}"
                 ),
             };
             let conn = connect(&endpoint, &home).await?;
@@ -856,6 +858,7 @@ fn offers(ask: Option<&Ask>) -> String {
         .map(|offer| match offer {
             Offer::Allow => "allow".into(),
             Offer::AllowAlways { scope } if scope == "edits" => "all-edits".into(),
+            Offer::AllowAlways { scope } if scope == "auto" => "auto".into(),
             Offer::AllowAlways { scope } => format!("always:{scope}"),
             Offer::Deny { note: true } => "deny[:why]".into(),
             Offer::Deny { note: false } => "deny".into(),
