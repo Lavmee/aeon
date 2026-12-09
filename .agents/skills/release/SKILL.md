@@ -145,7 +145,9 @@ starting.
 - `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build
   (`AEON_CHAT_SDK=1`) on GitHub's runner and uploads it to App Store Connect. Start it only when
   the owner asks for a TestFlight build in so many words.
-- Before it, the `iOS` workflow is green on the same commit.
+- Before it, the `iOS` workflow is green on the same commit. With the owner's Mac away, the run
+  waits in the queue: run it on GitHub's runner from the tag (`gh workflow run iOS --ref <tag> -f
+  runner=github`).
 - It runs on the `xcode-27` image with the Xcode the app is developed with (`DEVELOPER_DIR` in the
   workflow). When the owner's Xcode moves on, the workflow follows, once the image has that one
   (`images/macos/xcode-27-arm64-Readme.md` in `actions/runner-images`).
@@ -183,7 +185,8 @@ starting.
 ## The runners
 
 The workflows run on the owner's machines, but for the push relay's image (`CI`), releases
-(`Release`) and `TestFlight`, which run on GitHub's own runners.
+(`Release`) and `TestFlight`, which run on GitHub's own runners, and `iOS` started by hand with
+`runner=github`.
 
 ### The Linux runner
 
