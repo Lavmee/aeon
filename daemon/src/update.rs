@@ -49,6 +49,8 @@ const LOG: &str = "update.log";
 /// It is in the file rather than on the command line, where systemd-run would expand the `$`s
 /// itself.
 const HEADER: &str = "echo \"=== $(date) aeond $AEON_FROM → $AEON_TO\"\n";
+/// Where `install.sh` puts the menu bar app on a Mac, with the daemon inside.
+const MAC_APP: &str = "/Applications/Aeon.app";
 
 /// A version of aeond, `major.minor.patch` as `daemon/Cargo.toml` has it, and a release's tag
 /// (`vX.Y.Z`). A prerelease (`0.2.0-rc.1`) comes before its release.
@@ -297,22 +299,30 @@ enum Target {
     LinuxUser,
 }
 
-/// Where `install.sh` puts aeond, if this one runs from there; otherwise why not.
-fn target() -> Result<Target, String> {
+/// Where `install.sh` puts aeond, if this one runs from there and the script can install `version`
+/// (`None`: any release) there; otherwise why not.
+fn target(version: Option<&Version>) -> Result<Target, String> {
     let exe = std::env::current_exe()
         .and_then(|e| e.canonicalize())
         .map_err(|e| format!("can't tell where it runs from: {e}"))?;
     if cfg!(target_os = "macos") {
-        let app = Path::new("/Applications/Aeon.app/Contents/MacOS/aeond");
-        if exe != app {
-            return Err(format!("it runs from {}, not from /Applications/Aeon.app", exe.display()));
+        let app = Path::new(MAC_APP);
+        if exe != app.join("Contents/MacOS/aeond") {
+            return Err(format!("it runs from {}, not from {MAC_APP}", exe.display()));
         }
-        // The script swaps the whole app there; without a password to give `sudo`, only a
-        // folder this user may change will do.
-        if !writable(Path::new("/Applications")) {
-            return Err("only an administrator may change /Applications".into());
+        // The script swaps the whole app; without a password to give `sudo`, that takes an app
+        // this user may take out of a folder they may change. The Mac's other users run the same
+        // app, which the one who installed it updates: once it is the release wanted, the script
+        // only restarts this user's Aeon in it.
+        if replaceable(app) || version.is_some_and(|v| app_version(app).as_ref() == Some(v)) {
+            return Ok(Target::Mac);
         }
-        return Ok(Target::Mac);
+        return Err(if may_write(Path::new("/Applications")) {
+            "Aeon.app in /Applications belongs to another user of this Mac: a new version comes once they install it"
+                .into()
+        } else {
+            "only an administrator may change /Applications".into()
+        });
     }
     if !cfg!(target_os = "linux") {
         return Err(format!("there are no builds for {}", std::env::consts::OS));
@@ -333,13 +343,33 @@ fn target() -> Result<Target, String> {
     Ok(if root { Target::LinuxSystem } else { Target::LinuxUser })
 }
 
-/// Whether this user may put files in the folder: by trying, as its mode alone doesn't say (an
-/// access list, a read-only volume).
-fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".aeond-{}", std::process::id()));
-    let ok = std::fs::File::create(&probe).is_ok();
-    let _ = std::fs::remove_file(&probe);
-    ok
+/// Whether this user may take the app out of its folder for another: change the folder, and every
+/// folder in the app to remove what it holds, as `install.sh` checks too.
+fn replaceable(app: &Path) -> bool {
+    fn folders_writable(dir: &Path) -> bool {
+        may_write(dir)
+            && std::fs::read_dir(dir).is_ok_and(|mut entries| {
+                entries.all(|entry| {
+                    entry.is_ok_and(|e| !e.file_type().is_ok_and(|t| t.is_dir()) || folders_writable(&e.path()))
+                })
+            })
+    }
+    app.parent().is_some_and(may_write) && folders_writable(app)
+}
+
+/// Whether this user may change what the folder holds. The system answers, as the mode alone
+/// doesn't say: an access list, a read-only volume.
+fn may_write(dir: &Path) -> bool {
+    rustix::fs::access(dir, rustix::fs::Access::WRITE_OK).is_ok()
+}
+
+/// The version an app says it is: `CFBundleShortVersionString` in its Info.plist, which
+/// `build-app.sh` leaves as XML.
+fn app_version(app: &Path) -> Option<Version> {
+    let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).ok()?;
+    let (_, rest) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+    let (value, _) = rest.trim_start().strip_prefix("<string>")?.split_once("</string>")?;
+    Version::parse(value.trim())
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -559,8 +589,9 @@ pub async fn run(daemon: Arc<Daemon>) {
     let current = Version::current();
     let first_check = now_ms() + FIRST_CHECK;
     let mut retry_at = 0;
-    // A release this daemon found it can't install itself, said once.
-    let mut cannot: Option<Version> = None;
+    // Why this daemon can't install a release, said once for each release and reason. It is asked
+    // again on every tick, as another user of the Mac may install the release in the meantime.
+    let mut cannot: Option<(Version, String)> = None;
     let mut tick = tokio::time::interval(TICK);
     loop {
         tick.tick().await;
@@ -597,19 +628,19 @@ pub async fn run(daemon: Arc<Daemon>) {
             tracing::warn!("writing {SETTINGS}: {e:#}");
         }
         let Some(version) = settings.wanted(&current, now).cloned() else { continue };
-        if (cannot.as_ref() == Some(&version) && !settings.now) || !idle(&daemon) {
+        if !idle(&daemon) {
             continue;
         }
-        match target() {
+        match target(Some(&version)) {
             Ok(target) => match install(&home, &version, target).await {
                 Ok(()) => tracing::info!("installing aeond {version}: see {}", home.join(LOG).display()),
                 Err(e) => tracing::warn!("installing aeond {version}: {e:#}"),
             },
             Err(why) => {
-                if cannot.as_ref() != Some(&version) {
+                if cannot.as_ref().is_none_or(|(v, w)| *v != version || *w != why) {
                     tracing::info!("aeond {version} is out, but this one can't update itself: {why}");
                 }
-                cannot = Some(version);
+                cannot = Some((version, why));
                 if settings.now {
                     settings.now = false;
                     let _ = settings.save(&home);
@@ -638,13 +669,15 @@ pub async fn request(home: &Path, mode: Option<UpdateMode>, check: bool, install
         settings.latest = Some(latest.clone());
         settings.checked_at_ms = Some(now_ms());
         // As `aeond update` with a daemon running: the daemon installs it once it is free.
-        if install && latest > current && settings.pending.is_none() && target().is_ok() {
+        if install && latest > current && settings.pending.is_none() && target(Some(&latest)).is_ok() {
             settings.now = true;
             tracing::info!("a device asked for aeond {latest}");
         }
         settings.save(home)?;
     }
-    Ok(Settings::load(home).state(&current, now_ms(), target().err()))
+    let settings = Settings::load(home);
+    let cannot = target(settings.latest.as_ref().filter(|v| **v > current)).err();
+    Ok(settings.state(&current, now_ms(), cannot))
 }
 
 /// `aeond update`: sets the mode, or checks for a newer release now and installs it. A daemon that
@@ -686,7 +719,8 @@ pub async fn command(home: &Path, check_only: bool, mode: Option<Mode>) -> Resul
         println!("aeond {} is being installed: {}", pending.to, log.display());
         return Ok(());
     }
-    let target = target().map_err(|why| anyhow!("aeond {latest} is out, but this one can't update itself: {why}"))?;
+    let target = target(Some(&latest))
+        .map_err(|why| anyhow!("aeond {latest} is out, but this one can't update itself: {why}"))?;
     if daemon_runs(home) {
         settings.now = true;
         settings.save(home)?;
@@ -945,5 +979,44 @@ mod tests {
         assert_eq!(Settings::load(dir), settings);
         let text = std::fs::read_to_string(dir.join(SETTINGS)).unwrap();
         assert!(text.contains(r#""mode": "check""#) && text.contains(r#""latest": "0.2.0""#), "{text}");
+    }
+
+    #[test]
+    fn an_apps_version_is_its_short_version_string() {
+        let home = TempHome::new("app-version");
+        let app = home.0.join("Aeon.app");
+        assert_eq!(app_version(&app), None, "no app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\
+            \t<key>CFBundleVersion</key>\n\t<string>0.7.0</string>\n\
+            \t<key>CFBundleShortVersionString</key>\n\t<string>0.8.0</string>\n\
+            \t<key>LSUIElement</key>\n\t<true/>\n</dict>\n</plist>\n";
+        std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+        assert_eq!(app_version(&app), Some(v("0.8.0")), "the short version, not the build's");
+        std::fs::write(app.join("Contents/Info.plist"), plist.replace("ShortVersionString", "Name")).unwrap();
+        assert_eq!(app_version(&app), None, "an app that says no version");
+    }
+
+    #[test]
+    fn an_app_with_a_folder_this_user_cant_change_cant_be_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = TempHome::new("replaceable");
+        let app = home.0.join("Aeon.app");
+        let inner = app.join("Contents/MacOS");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("aeond"), "").unwrap();
+        assert!(replaceable(&app));
+        // Root may change any folder: there is nothing to tell apart then.
+        if std::fs::metadata(&home.0).unwrap().uid() == 0 {
+            return;
+        }
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let locked = replaceable(&app);
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!locked, "rm -rf couldn't empty the folder deep inside");
+        std::fs::set_permissions(&home.0, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let locked = replaceable(&app);
+        std::fs::set_permissions(&home.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!locked, "the app can't leave its folder");
     }
 }
