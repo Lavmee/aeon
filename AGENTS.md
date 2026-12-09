@@ -67,9 +67,7 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   must be its app's. The Mac app (`AeonMac`) takes the app's bundle id and team from the xcconfig
   and its own entitlements (`AeonMac.entitlements`) in its target's settings. One's own signing
   goes in `Signing.local.xcconfig` (gitignored; the sample is `Signing.local.example.xcconfig`).
-  The "Signing settings" step of the iOS workflow checks both, for every target; the runner doesn't
-  clean its folder between runs, so TestFlight removes
-  `Signing.local.xcconfig` before archiving.
+  The "Signing settings" step of the iOS workflow checks both, for every target.
 - Don't change what leaves the devices (a new server or SDK, analytics, what the push relay keeps
   or logs, a new permission on the phone) without the privacy policy: `site/privacy/index.html`
   and every translation of it (`site/<language>/privacy/index.html`), with a new date, and

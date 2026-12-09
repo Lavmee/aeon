@@ -1,7 +1,11 @@
-# Archives the app on the Mac's runner and uploads it to TestFlight: `gh workflow run TestFlight`.
+# Archives the app on GitHub's runner and uploads it to TestFlight: `gh workflow run TestFlight`.
 # Signing and the upload go through the App Store Connect API key in the repository's secrets
 # (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY: the .p8 as it is): xcodebuild makes the certificates and
-# profiles it needs with it, and nobody has to be logged in to Xcode.
+# profiles it needs with it, and nobody has to be logged in to Xcode. The private ForeskoChatSDK
+# comes with a read-only deploy key of its repository (CHAT_SDK_KEY).
+#
+# Nothing here is cached or kept as an artifact: the repository is public, and the SDK in either
+# would be open to anyone.
 name: TestFlight
 
 on:
@@ -13,23 +17,41 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: [self-hosted, macOS, aeon-ios]
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
-      # Apart from the Mac's own Xcode, whose settings put these on an external disk the runner
-      # can't write to (see AGENTS.md).
-      DERIVED: ${{ github.workspace }}/../DerivedData
-      ARCHIVE: ${{ github.workspace }}/../Aeon.xcarchive
-      EXPORT: ${{ github.workspace }}/../export
+      # The Xcode the app is developed with: the image's default one is older.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          clean: false
+          persist-credentials: false
+
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
 
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
+
+      # SwiftPM fetches the SDK by its https URL. Git turns that into SSH with the deploy key, and
+      # the archive fetches with this very git (-scmProvider system), which takes these settings.
+      # GitHub's host keys come from its API, over TLS, not from whoever answers on port 22.
+      - name: ForeskoChatSDK
+        env:
+          CHAT_SDK_KEY: ${{ secrets.CHAT_SDK_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$CHAT_SDK_KEY" ] || { echo "::error::the secret CHAT_SDK_KEY, the SDK's deploy key, is not set"; exit 1; }
+          key="$RUNNER_TEMP/chat_sdk_key"
+          (umask 077 && printf '%s\n' "$CHAT_SDK_KEY" > "$key")
+          mkdir -p ~/.ssh
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' >> ~/.ssh/known_hosts
+          git config --global url."git@github.com:Foresko/ForeskoChatSDK".insteadOf https://github.com/Foresko/ForeskoChatSDK
+          git config --global core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
+          git ls-remote https://github.com/Foresko/ForeskoChatSDK.git HEAD >/dev/null \
+            || { echo "::error::the deploy key in CHAT_SDK_KEY doesn't open Foresko/ForeskoChatSDK"; exit 1; }
 
       - name: API key
         env:
@@ -59,14 +81,10 @@ jobs:
       - name: Archive
         env:
           AEON_CHAT_SDK: "1"
+          ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
         run: |
-          # The owner's signing only: a Signing.local.xcconfig left in the runner's checkout would
-          # sign for someone else.
-          rm -f ios/Aeon/Signing.local.xcconfig
-          rm -rf "$ARCHIVE"
           xcodebuild -quiet -project ios/Aeon/Aeon.xcodeproj -scheme Aeon -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
-            -derivedDataPath "$DERIVED/release" -IDECustomCompilationCacheLocation="$DERIVED/CompilationCache.noindex" \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -scmProvider system \
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
             CURRENT_PROJECT_VERSION="$BUILD" ${VERSION_SETTING:+"$VERSION_SETTING"} archive
@@ -78,6 +96,9 @@ jobs:
           echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"
 
       - name: Upload to TestFlight
+        env:
+          ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
+          EXPORT: ${{ runner.temp }}/export
         run: |
           team=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$ARCHIVE/Info.plist")
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
@@ -94,13 +115,8 @@ jobs:
           </dict>
           </plist>
           EOF
-          rm -rf "$EXPORT"
           xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
           echo "Build $BUILD uploaded: it shows in TestFlight once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Forget the key
-        if: always()
-        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

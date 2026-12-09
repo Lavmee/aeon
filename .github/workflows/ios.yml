@@ -111,8 +111,8 @@ jobs:
           expect AeonMac CODE_SIGN_ENTITLEMENTS AeonMac.entitlements owner
           # One version for both: App Store Connect refuses an extension whose differs from its app's.
           [ "$(value Aeon MARKETING_VERSION)" = "$(value Notifications MARKETING_VERSION)" ] || { echo "::error::the app and its extension have different versions"; exit 1; }
-          # The runner keeps its checkout between runs, and TestFlight archives from it: the copy goes
-          # whatever happens.
+          # The runner keeps its checkout between runs: the copy goes whatever happens, or the next
+          # run would take it for the owner's signing.
           trap 'rm -f Signing.local.xcconfig' EXIT
           printf '%s\n' 'DEVELOPMENT_TEAM = ABCDE12345' 'AEON_BUNDLE_ID = com.example.aeon' 'CODE_SIGN_ENTITLEMENTS =' > Signing.local.xcconfig
           settings
