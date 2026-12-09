@@ -69,11 +69,6 @@ struct StepGroup: Hashable, Sendable {
         calls.isEmpty ? thoughts.first : nil
     }
 
-    /// A thought among the steps with words to read: the group opens, even before a step has ended.
-    var thoughtWithWords: Thought? {
-        thoughts.first(where: \.hasWords)
-    }
-
     /// The steps that have ended.
     var finished: [ToolCall] { calls.filter { $0.state != .running } }
     /// The step under way, if any: the last that hasn't ended.
@@ -87,19 +82,15 @@ struct StepGroup: Hashable, Sendable {
     }
 }
 
-/// What Claude thought before a step or an answer: its words, when Claude gave them, and for how
-/// long. Thoughts that came one after another are one.
+/// Claude thinking without words to show before a step or an answer: only for how long. Its words,
+/// when it gives them, are in the chat as the rest of what it says. Thoughts that came one after
+/// another are one.
 struct Thought: Hashable, Sendable {
     let id: String
-    var text: String
     /// From the line before it to its own; `nil` when the transcript doesn't date them.
     var seconds: Int?
     /// How many of its group's calls came before it: where it stands among them.
     let position: Int
-    /// Open on its own row, its words under it.
-    var isOpen = false
-
-    var hasWords: Bool { !text.isEmpty }
 
     /// `Thought for 9s`, `Thought for 1m 5s`.
     var title: String {
