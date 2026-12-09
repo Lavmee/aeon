@@ -463,6 +463,8 @@ async fn dispatch(
             let asks = run::Asks::default();
             let info = RunInfo { cwd: cwd.clone(), peer, started_at_ms: now_ms(), controls, asks: asks.clone() };
             let guard = RunningGuard::claim(daemon, &session_id, info)?;
+            let started =
+                new_session.then(|| (daemon.sidebar.clone(), daemon.projects_dir.clone(), session_id.clone()));
             let spec = RunSpec {
                 claude_bin: daemon.claude_bin.clone(),
                 cwd,
@@ -490,6 +492,18 @@ async fn dispatch(
             let claude = async move {
                 let outcome = run::run(spec, client, controlled).await;
                 drop(guard);
+                if let Some((sidebar, projects_dir, session)) = started {
+                    tokio::spawn(async move {
+                        // A run that failed before Claude wrote anything left no session to show.
+                        let id = session.clone();
+                        let written = tokio::task::spawn_blocking(move || {
+                            sessions::find_session_file(&projects_dir, &id).is_ok()
+                        });
+                        if written.await.unwrap_or(false) {
+                            sidebar.take_in(&session).await;
+                        }
+                    });
+                }
                 outcome
             };
             let (outcome, ()) = tokio::join!(claude, run::follow(stream, reader, send));

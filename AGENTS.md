@@ -254,6 +254,16 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   `ccd_sidebar` `set_pinned`. With no session open in the desktop, nothing can pin. Only a mod
   that polls with `pins: true` gets `pin`: an older one would take it for Stop. A session shown
   under a pinned one isn't pinned itself (`pinned_under`): its menu says Pin.
+- The desktop lists no transcript of a headless run (`entrypoint` `sdk-cli`), so a session a
+  client starts (`run` without `session_id`) isn't in its sidebar by itself. Once the Claude of
+  that first run exits, the daemon opens the desktop's own link `claude://resume?session=<id>`
+  with `open -g`, only while the app runs (`Sidebar::take_in`): the app imports the transcript as
+  a session of its own, on the same file, opens it and comes to the front (its own handler of the
+  link focuses the window, `-g` or not); it starts no Claude there until a message is sent in it.
+  Not earlier: the app won't import while a process is in a turn there, and a process it started
+  beside the daemon's would fork the history. Its other links don't fit: `claude://code/new` only
+  fills in a draft, and the desktop's `start_session` would tie the session to the one whose mod
+  asked, which the desktop then wakes for a turn when the new one ends its own.
 - Where decisions of mod sessions go is the route a device picked (`DecisionRoute`, Settings ›
   Where to Answer, `decisions.json`): to a phone while it watches the session (the default), to
   the phones first with a push, or only to the Mac (`State::reachable` in `daemon/src/desktop.rs`).
