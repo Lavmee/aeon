@@ -73,7 +73,9 @@ aeond update --mode check   # check, but install only on `aeond update`; --mode 
 ```
 
 On a Mac, the Aeon menu has the same under Updates ("Update Automatically", "Check for Updates"),
-and "Update to …" when a release is out. `--mode auto` is the default. The script's output is in
+and "Update to …" when a release is out. The iPhone and Mac apps have it for the computer they
+show, a server too, in Settings › Updates: the version, Check Now, Install, and the mode (Install
+Automatically, Only Check, Don't Check). `--mode auto` is the default. The script's output is in
 `update.log` in the daemon's home (`~/Library/Application Support/aeond` on a Mac,
 `~/.config/aeond` on Linux).
 
@@ -582,7 +584,7 @@ without a person) are not taken into the project, even if they work. Forks answe
   same way.
 - The daemon asks GitHub for its latest release every six hours and downloads it from there
   (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
-  `aeond update --mode off` stops it.
+  `aeond update --mode off` stops it, as does Don't Check in the apps' Settings › Updates.
 - The App Store app's privacy policy says the same for its users:
   [aeon.annexflow.tech/privacy](https://aeon.annexflow.tech/privacy/), in English and 17 other
   languages. Its source is [site/](site/privacy/index.html).

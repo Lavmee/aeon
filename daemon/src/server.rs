@@ -401,6 +401,10 @@ async fn dispatch(
             }
             write_frame(send, &Response::DecisionRoute { route: daemon.desktop.route() }).await
         }
+        Request::Update { mode, check, install } => {
+            let update = crate::update::request(daemon.store.home(), mode, check, install).await?;
+            write_frame(send, &Response::Update { update }).await
+        }
         Request::SetPush { target } => {
             if let Some(target) = &target {
                 crate::push::check_target(target)?;
@@ -1221,6 +1225,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::SetPush { .. } => "set_push",
         Request::TestPush => "test_push",
         Request::DecisionRoute { .. } => "decision_route",
+        Request::Update { .. } => "update",
         Request::Image { .. } => "image",
         Request::WithdrawMessage { .. } => "withdraw_message",
         Request::EditMessage { .. } => "edit_message",

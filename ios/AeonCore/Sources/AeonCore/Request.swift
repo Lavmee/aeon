@@ -40,6 +40,9 @@ public enum Request: Encodable, Sendable {
     case testPush
     /// Where decisions of the sessions open on the Mac go, after setting it to `set`.
     case decisionRoute(set: DecisionRoute?)
+    /// Where the daemon stands with updating itself, after setting how it updates to `mode`,
+    /// checking for a release now, or installing a newer one once it runs nothing.
+    case update(mode: UpdateMode?, check: Bool, install: Bool)
     /// One picture with its bytes: transcript lines come without them.
     case image(ImageSource)
     /// Takes back a message that waits for the session's turn to end.
@@ -59,7 +62,7 @@ public enum Request: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
         case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
-        case agent, mode
+        case agent, mode, check, install
         case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -170,6 +173,11 @@ public enum Request: Encodable, Sendable {
         case .decisionRoute(let route):
             try container.encode("decision_route", forKey: .type)
             try container.encodeIfPresent(route, forKey: .set)
+        case .update(let mode, let check, let install):
+            try container.encode("update", forKey: .type)
+            try container.encodeIfPresent(mode, forKey: .mode)
+            if check { try container.encode(true, forKey: .check) }
+            if install { try container.encode(true, forKey: .install) }
         case .image(let source):
             try container.encode("image", forKey: .type)
             try container.encode(source, forKey: .source)
