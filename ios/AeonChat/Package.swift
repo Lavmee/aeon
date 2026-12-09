@@ -17,7 +17,7 @@ let package = Package(
         .library(name: "AeonChat", targets: ["AeonChat"])
     ],
     dependencies: usesSDK
-        ? [.package(url: "https://github.com/Foresko/ForeskoChatSDK.git", .upToNextMinor(from: "0.4.15"))]
+        ? [.package(url: "https://github.com/Foresko/ForeskoChatSDK.git", .upToNextMinor(from: "0.4.22"))]
         : [],
     targets: [
         .target(

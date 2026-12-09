@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Foresko/ForeskoChatSDK.git",
       "state" : {
-        "revision" : "62456cba9babc0a915b73bd72a61ce29c204edeb",
-        "version" : "0.4.16"
+        "revision" : "271eaebf7d121012c7f496a12fe6d2f1a82bfddb",
+        "version" : "0.4.22"
       }
     }
   ],
