@@ -24,6 +24,11 @@
 # service, kept running after logout with `loginctl enable-linger`. AEON_BASE_URL in place of
 # GitHub's address takes a release's files from elsewhere (a mirror, a test).
 #
+# On a Mac with several users, they share Aeon.app in /Applications: each runs it with a daemon and
+# a home of their own, and the user who installed it updates it. Another user replaces it only
+# with sudo, which keeps it its owner's; one whose release it already is only restarts their own
+# Aeon in it.
+#
 # Everything happens in main, called on the last line: a download cut short runs nothing.
 set -eu
 
@@ -107,6 +112,22 @@ install_mod() {
   fi
 }
 
+# The version an Aeon.app says it is; nothing when it says none.
+app_version() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# Whether this user may take the app out of /Applications: remove it from there, and what each
+# folder in it holds. `test -w` asks the system, which knows access lists and read-only volumes.
+replaceable() {
+  [ -w /Applications ] && find "$1" -type d -exec sh -c 'for d; do [ -w "$d" ] || exit 1; done' sh {} +
+}
+
+# Whether another user of this Mac runs Aeon.
+others_run() {
+  ps -axo uid=,ucomm= | awk -v me="$(id -u)" '$1 != me && $2 == "AeonMenu" { found = 1 } END { exit !found }'
+}
+
 on_mac() {
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || die "Aeon needs macOS 14 or later"
   if [ -n "$FROM" ]; then
@@ -119,11 +140,42 @@ on_mac() {
   fi
   [ -x "$app/Contents/MacOS/AeonMenu" ] || die "$app isn't Aeon's menu bar app"
 
+  # Decided before anything stops: an app this user can't replace leaves their Aeon running.
+  # Another user's app takes sudo, which needs a terminal to ask for the password; when it is
+  # already this release, it is used as it is. A build from --from may differ from the release of
+  # its version, so it always goes in.
+  dest=/Applications/Aeon.app
+  replace=1
+  if [ ! -e "$dest" ]; then
+    [ -w /Applications ] || sudo=sudo
+  elif ! replaceable "$dest"; then
+    owner=$(stat -f %Su "$dest")
+    has=$(app_version "$dest")
+    if [ -w /Applications ]; then
+      why="Aeon.app in /Applications is $owner's"
+    else
+      why="only an administrator may change /Applications"
+    fi
+    if [ -z "$FROM" ] && [ -n "$has" ] && [ "$has" = "$(app_version "$app")" ]; then
+      replace=0
+      note "$why, and it is already $has: this user's Aeon runs it as it is"
+    elif (: </dev/tty) 2>/dev/null; then
+      sudo=sudo
+      note "$why: sudo asks for an administrator's password to replace it"
+    else
+      die "$why: run this script in a terminal, where sudo can ask for an administrator's password"
+    fi
+  fi
+  if [ -n "$sudo" ]; then
+    sudo -v || die "sudo didn't allow it: Aeon.app is left as it is"
+  fi
+
   # The app runs the daemon as its child and takes it along when it quits. Asked to quit, it
   # doesn't: it is stopped with TERM. When the daemon updates itself, this script is its child, and
   # the Mac's pgrep leaves out its own ancestors unless given -a: without it, neither the app nor
-  # the daemon would be found, and the old app would go on running.
-  menu=$(pgrep -a -x AeonMenu | head -1 || true)
+  # the daemon would be found, and the old app would go on running. Only this user's Aeon: another
+  # user's can't be stopped from here, nor should this wait for its runs of Claude.
+  menu=$(pgrep -u "$(id -u)" -a -x AeonMenu | head -1 || true)
   if [ -n "$menu" ]; then
     wait_idle "$(pgrep -a -P "$menu" -x aeond | head -1 || true)"
     say "closing Aeon"
@@ -135,14 +187,23 @@ on_mac() {
     done
   fi
 
-  say "installing to /Applications"
-  sudo=""
-  [ -w /Applications ] || sudo=sudo
-  $sudo rm -rf /Applications/Aeon.app.new
-  $sudo ditto "$app" /Applications/Aeon.app.new
-  $sudo rm -rf /Applications/Aeon.app
-  $sudo mv /Applications/Aeon.app.new /Applications/Aeon.app
-  open /Applications/Aeon.app
+  if [ "$replace" = 1 ]; then
+    say "installing to /Applications"
+    $sudo rm -rf "$dest.new"
+    STAGED="$dest.new"
+    $sudo ditto "$app" "$STAGED"
+    # Through sudo the app stays its owner's, so that their own Aeon still updates it.
+    if [ -n "$sudo" ] && [ -e "$dest" ]; then
+      $sudo chown -R "$(stat -f %u:%g "$dest")" "$STAGED"
+    fi
+    $sudo rm -rf "$dest"
+    $sudo mv "$STAGED" "$dest"
+    STAGED=""
+    if others_run; then
+      note "other users of this Mac keep the Aeon they run until it updates itself or they reopen it"
+    fi
+  fi
+  open "$dest"
 
   if [ "$NO_MOD" = 0 ]; then
     if claude=$(find_claude); then
@@ -283,7 +344,10 @@ main() {
   done
 
   TMP=$(mktemp -d)
-  trap 'rm -rf "$TMP"' EXIT
+  # A copy of the app not yet in place (on a Mac), and how to remove it.
+  STAGED=""
+  sudo=""
+  trap 'rm -rf "$TMP"; [ -z "$STAGED" ] || [ ! -e "$STAGED" ] || $sudo rm -rf "$STAGED"' EXIT
   trap 'exit 130' INT TERM
   case "$(uname -s)" in
     Darwin) on_mac ;;

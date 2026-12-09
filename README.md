@@ -56,6 +56,12 @@ to end. The script is [scripts/install.sh](scripts/install.sh), with its options
 checks what it downloads against the release's checksums; the Mac's app is signed with Developer
 ID and notarized by Apple. To build from source, see "The menu bar app" and "Linux server".
 
+The users of one Mac share the app in `/Applications`: each runs it with a daemon, a key and
+pairings of their own. Whoever installed it updates it. Another user who runs the script uses it
+as it is when it is already that release, and otherwise replaces it with `sudo`, which asks for an
+administrator's password and keeps the app its owner's. The other users' Aeon keeps the version it
+started with until it updates itself (see "Updates") or they reopen it.
+
 ### Updates
 
 The daemon keeps itself up to date. Every six hours it asks GitHub for the latest release, and when
@@ -63,8 +69,9 @@ that one is newer, it downloads the release's `install.sh`, checks it against th
 checksums and runs it, once it runs no Claude for a phone, no session open on the Mac is in a turn
 and no decision waits. The script then updates as it does when you run it. This works for what the
 script installed: Aeon.app in `/Applications` on a Mac, `aeond` in `/usr/local/bin` (or
-`~/.local/bin`) with its service on Linux. A daemon built and run otherwise only says in its log
-that a release is out.
+`~/.local/bin`) with its service on Linux. On a Mac where the app belongs to another user, the
+daemon waits until they have installed the release, then restarts in it. A daemon built and run
+otherwise only says in its log that a release is out.
 
 ```bash
 aeond update                # check now and install a newer release once the daemon is free
