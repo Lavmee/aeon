@@ -11,7 +11,8 @@
 //! The daemon only reads these, each again only once it changed: the app keeps them in memory and
 //! would write over anything written here. A phone pins through the app itself, which a mod in one
 //! of its sessions asks (`Request::Pin`); the app's id of the session, which its tools take, is
-//! here. The format is the app's own and not documented, so what reads differently counts as not
+//! here. A session a client started gets its row from the app too, through the app's link
+//! (`Sidebar::take_in`). The format is the app's own and not documented, so what reads differently counts as not
 //! pinned, or as sorted by the app's default.
 
 use std::cmp::Ordering;
@@ -199,6 +200,50 @@ impl Sidebar {
         kept.refresh(root);
         Shown { pins: kept.pins(), rows: kept.rows() }
     }
+
+    /// Has the desktop app take in a session a client started, so that its sidebar shows it. The
+    /// daemon runs such a session headless, and the app lists no transcript of a headless run
+    /// (its `entrypoint` is `sdk-cli`); its link `claude://resume?session=<id>` imports one as a
+    /// session of its own, on the same file, as its own Resume picker does, then opens it in its
+    /// window and comes to the front. It starts no Claude for the session until a message is sent
+    /// there. Only while the app runs: the link would start it.
+    ///
+    /// For once Claude has exited: the app doesn't import a session while a process is in a turn
+    /// there, and a process the app started beside the headless one would fork the history.
+    pub async fn take_in(&self, session: &str) {
+        if self.root.is_none() || !cfg!(target_os = "macos") {
+            return;
+        }
+        let Some(link) = import_link(session) else { return };
+        if !app_runs().await {
+            tracing::info!(%session, "Claude's desktop app isn't running: the session stays out of its sidebar");
+            return;
+        }
+        // `-g` keeps Launch Services from bringing the app forward; the app's own handler of the
+        // link still shows and focuses its window, and nothing in the link stops that.
+        match tokio::process::Command::new("/usr/bin/open").args(["-g", &link]).status().await {
+            Ok(status) if status.success() => tracing::info!(%session, "session handed to Claude's desktop app"),
+            Ok(status) => tracing::warn!(%session, %status, "the session's link didn't open"),
+            Err(error) => tracing::warn!(%session, %error, "the session's link didn't open"),
+        }
+    }
+}
+
+/// The desktop app's bundle id.
+const APP_ID: &str = "com.anthropic.claudefordesktop";
+
+/// The app's link that imports the session, for a session id that can't carry anything else into
+/// the link.
+fn import_link(session: &str) -> Option<String> {
+    crate::sessions::is_valid_session_id(session).then(|| format!("claude://resume?session={session}"))
+}
+
+/// Whether the desktop app runs in this login session, as Launch Services knows it: `lsappinfo
+/// find` names the app when it does, and says nothing when it doesn't.
+async fn app_runs() -> bool {
+    let found =
+        tokio::process::Command::new("/usr/bin/lsappinfo").args(["find", &format!("bundleid={APP_ID}")]).output().await;
+    found.is_ok_and(|out| out.status.success() && !out.stdout.trim_ascii().is_empty())
 }
 
 impl Kept {
@@ -528,5 +573,15 @@ mod tests {
         assert!(pinned.in_sidebar && pinned.pinned == Some(0));
         assert!(!archived.in_sidebar && archived.pinned.is_none());
         assert!(!terminal.in_sidebar, "a session the app never had");
+    }
+
+    #[test]
+    fn the_import_link_carries_the_session_id_and_nothing_else() {
+        let id = "0f9a3c2e-5b1d-4e7a-9c3b-2d8e6f1a4b70";
+        assert_eq!(import_link(id).as_deref(), Some("claude://resume?session=0f9a3c2e-5b1d-4e7a-9c3b-2d8e6f1a4b70"));
+        // Another parameter, a fragment or a path in the id would reach the app's link handler.
+        for id in ["", "abc&folder=/tmp", "abc#x", "../abc", "abc def"] {
+            assert_eq!(import_link(id), None, "{id:?}");
+        }
     }
 }

@@ -526,8 +526,10 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Limitations
 
 - Without the mod (or in a session Claude on the Mac doesn't hold open now) the phone continues it
-  with its own `run --resume`. Sessions started from the phone don't show in the desktop app's
-  list.
+  with its own `run --resume`. A session started from the phone runs so too, and shows in the
+  desktop app's sidebar only after its first answer, once that Claude has exited, and only if the
+  app is running then: the daemon hands it over with the app's own link, and the app comes to the
+  front with the session open.
 - While a session is open on the phone, the Mac shows no permission dialog until the phone answers
   or closes the session (then the question goes back to the Mac).
 - Claude Code's mod API is in early access and may change between versions. So may DeepSeek
