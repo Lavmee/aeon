@@ -699,11 +699,12 @@ final class AppModel {
 
     /// Starts the connections over after a sleep: the phone's suspension, the Mac's sleep.
     func resume() async {
-        // What the chats know of Claude is from before: they say so until they catch up.
+        await node?.resetConnections()
+        // What the chats know of Claude is from before: they say so until they catch up, on a
+        // subscription begun now that the old connections are gone.
         for model in sessionModels.values {
             model.connectionDropped()
         }
         await node?.networkChanged()
-        await node?.resetConnections()
     }
 }

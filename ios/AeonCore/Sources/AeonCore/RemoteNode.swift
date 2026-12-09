@@ -36,7 +36,10 @@ public final class RemoteNode: Sendable {
         }
     }
 
-    /// Drops connections that may have died while the app was suspended.
+    /// Drops the connections from before the app last slept (iOS suspended it, the Mac was
+    /// asleep): the computers have given up on them. One dialed since stays, so the call may come
+    /// after the requests that follow the sleep: the node notices a sleep by itself before a
+    /// request takes a connection.
     public func resetConnections() async {
         await client.resetConnections()
     }

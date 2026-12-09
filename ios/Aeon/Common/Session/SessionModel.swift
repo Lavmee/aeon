@@ -247,6 +247,15 @@ final class SessionModel {
     @ObservationIgnored private var queueShown = false
     /// "Retry" cuts the wait before the next try short.
     @ObservationIgnored private var retriesNow = false
+    /// The subscription under way, which `connectionDropped` ends for the next to begin.
+    @ObservationIgnored private var subscription: Task<Void, any Error>?
+    /// `connectionDropped` ended the subscription: the next begins at once, as nothing failed.
+    @ObservationIgnored private var startsOver = false
+    /// When the subscription under way caught up.
+    @ObservationIgnored private var caughtUpAt: Date?
+    /// The backlog of the subscription that began last, until it is shown: one cut short leaves
+    /// what it received, and the next asks only for the rest.
+    @ObservationIgnored private var unfinished: Backlog?
     /// Whether this app's view of the session watches it: Claude's decisions then come here, not
     /// to its window on the Mac, and no push goes out for it. Nil watches all the while, as the
     /// phone's chat does; a Mac window watches only while it is in front.
@@ -480,7 +489,14 @@ final class SessionModel {
                 // Without this phone watching, the Mac asks its own questions again.
                 expireDesktopPrompts()
             }
-            failures += 1
+            if startsOver {
+                startsOver = false
+                continue
+            }
+            // A subscription that held after catching up worked: the tries start over, rather
+            // than come ever less often over a day of the Mac's sleeps.
+            let held = caughtUpAt.map { Date.now.timeIntervalSince($0) >= Self.steadyAfter } ?? false
+            failures = held ? 1 : failures + 1
             let wait = failures == 1 ? 0.3 : min(30, pow(2, Double(failures - 1)))
             let until = Date.now.addingTimeInterval(wait)
             while !retriesNow, Date.now < until, !Task.isCancelled {
@@ -495,6 +511,20 @@ final class SessionModel {
     /// it was when the app left.
     func connectionDropped() {
         isCatchingUp = true
+        // The subscription may be on a connection dialed since the sleep, which stays: it starts
+        // over all the same, or nothing would tell when the chat has caught up.
+        if let subscription {
+            startsOver = true
+            subscription.cancel()
+        }
+    }
+
+    /// How long a subscription holds after catching up to count as one that worked.
+    private static let steadyAfter: TimeInterval = 10
+
+    /// The lines of a backlog on their way to the chat.
+    private final class Backlog {
+        var lines: [TranscriptLine] = []
     }
 
     /// Tries the Mac again now rather than when the wait is over.
@@ -539,11 +569,39 @@ final class SessionModel {
         }
     }
 
-    /// One subscription: the backlog since the kept lines, applied at once, then live lines.
+    /// One subscription, until it ends or `connectionDropped` ends it.
     private func subscribe() async throws {
-        var backlog: [TranscriptLine] = []
+        caughtUpAt = nil
+        startsOver = false
+        let reading = Task { try await read() }
+        subscription = reading
+        defer {
+            if subscription == reading { subscription = nil }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await reading.value
+            } onCancel: {
+                reading.cancel()
+            }
+        } catch {
+            // Ended to start over: what it was doing gave up, and no connection was lost.
+            if reading.isCancelled, !Task.isCancelled { return }
+            throw error
+        }
+    }
+
+    /// Reads one subscription: the backlog since the kept lines, applied at once, then live lines.
+    private func read() async throws {
+        let backlog = Backlog()
+        // Over a relay a long backlog takes seconds, and the subscription before may have been
+        // cut short in the middle of it.
+        if let kept = transcript.nextLine, let left = unfinished?.lines, let first = left.first, first.line >= kept {
+            backlog.lines = left
+        }
+        unfinished = backlog
         var caughtUp = false
-        let from = transcript.nextLine
+        let from = backlog.lines.last.map { $0.line + 1 } ?? transcript.nextLine
         var says: AsyncStream<Bool>?
         if let watches {
             let (stream, continuation) = AsyncStream<Bool>.makeStream()
@@ -573,7 +631,7 @@ final class SessionModel {
                     sync()
                     keeping.yield([line])
                 } else {
-                    backlog.append(line)
+                    backlog.lines.append(line)
                 }
             case .caughtUp(let next, let first):
                 if let from, next < from {
@@ -582,14 +640,16 @@ final class SessionModel {
                     return
                 }
                 let shown = transcript.nextLine == nil ? 0 : transcript.messages.count
-                apply(backlog, first: first)
+                apply(backlog.lines, first: first)
                 showFromEnd(after: shown)
                 isOpening = false
-                if !backlog.isEmpty {
-                    keeping.yield(backlog)
+                if !backlog.lines.isEmpty {
+                    keeping.yield(backlog.lines)
                 }
-                backlog = []
+                backlog.lines = []
+                if unfinished === backlog { unfinished = nil }
                 caughtUp = true
+                caughtUpAt = .now
                 agentDidOpen()
                 isLoaded = true
                 streamError = nil
@@ -676,6 +736,7 @@ final class SessionModel {
     }
 
     private func startOver() async {
+        unfinished = nil
         await store.forget(host: hostId, session: sessionId)
         turnEnds = []
         transcript = TranscriptState()
