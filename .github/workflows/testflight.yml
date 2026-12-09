@@ -35,8 +35,9 @@ jobs:
       - name: Rust core for iOS
         run: scripts/build-ios-core.sh
 
-      # SwiftPM fetches the SDK by its https URL. Git turns that into SSH with the deploy key, and
-      # the archive fetches with this very git (-scmProvider system), which takes these settings.
+      # SwiftPM fetches the SDK by its https URL, and git turns that into SSH. The deploy key goes
+      # in ssh's own config: SwiftPM runs git with GIT_SSH_COMMAND of its own, which git takes over
+      # core.sshCommand. The check below goes the same way as the archive.
       # GitHub's host keys come from its API, over TLS, not from whoever answers on port 22.
       - name: ForeskoChatSDK
         env:
@@ -49,8 +50,8 @@ jobs:
           mkdir -p ~/.ssh
           gh api meta --jq '.ssh_keys[] | "github.com " + .' >> ~/.ssh/known_hosts
           git config --global url."git@github.com:Foresko/ForeskoChatSDK".insteadOf https://github.com/Foresko/ForeskoChatSDK
-          git config --global core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
-          git ls-remote https://github.com/Foresko/ForeskoChatSDK.git HEAD >/dev/null \
+          printf 'Host github.com\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$key" >> ~/.ssh/config
+          GIT_SSH_COMMAND="ssh -oBatchMode=yes" git ls-remote https://github.com/Foresko/ForeskoChatSDK.git HEAD >/dev/null \
             || { echo "::error::the deploy key in CHAT_SDK_KEY doesn't open Foresko/ForeskoChatSDK"; exit 1; }
 
       - name: API key
