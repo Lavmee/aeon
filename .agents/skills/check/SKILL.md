@@ -134,7 +134,9 @@ Its steps:
   builds;
 - the menu bar app.
 
-Pull requests don't start it: the runner is the owner's Mac.
+Pull requests don't start it: the runner is the owner's Mac. While that Mac is away,
+`gh workflow run iOS --ref <branch> -f runner=github` runs it on GitHub's runner, with the SDK's
+deploy key as TestFlight has it, and slower: it builds everything from nothing.
 
 ## The installer: scripts/install.sh
 

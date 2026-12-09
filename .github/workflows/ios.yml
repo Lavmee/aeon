@@ -1,6 +1,9 @@
 # The Apple side, on the Mac that scripts/setup-mac-runner.sh made a runner: the Rust core for iOS
 # and the Mac, AeonCore's tests, the iPhone app and the Mac app. Swift isn't built anywhere else, so
 # this is where it is checked.
+#
+# While that Mac is away, `gh workflow run iOS -f runner=github` runs it on GitHub's runner, as
+# TestFlight does: everything from scratch, as nothing may be cached (see testflight.yml).
 name: iOS
 
 on:
@@ -18,6 +21,12 @@ on:
       - "mac/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The owner's Mac, or GitHub's runner while the Mac is away
+        type: choice
+        options: [mac, github]
+        default: mac
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -25,8 +34,10 @@ concurrency:
 
 jobs:
   check:
-    runs-on: [self-hosted, macOS, aeon-ios]
-    timeout-minutes: 60
+    # A push has no inputs, so it always goes to the Mac.
+    runs-on: ${{ inputs.runner == 'github' && 'xcode-27' || fromJSON('["self-hosted", "macOS", "aeon-ios"]') }}
+    # GitHub's runner builds the Rust core and every package from nothing.
+    timeout-minutes: ${{ inputs.runner == 'github' && 150 || 60 }}
     env:
       # Kept between runs, and apart from the Xcode of whoever uses the Mac, whose settings may put
       # its build folders on an external disk the runner can't write to.
@@ -36,6 +47,33 @@ jobs:
         with:
           # The Rust build in target/ stays: the next run builds only what changed.
           clean: false
+
+      # The Mac has its own Xcode and rustup; GitHub's image has an older Xcode by default and
+      # no toolchain of rust-toolchain.toml, as in testflight.yml.
+      - name: Xcode and Rust (GitHub's runner)
+        if: inputs.runner == 'github'
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          rustup toolchain install --no-self-update
+
+      # The Mac fetches the private ForeskoChatSDK with the git password in its login keychain;
+      # GitHub's runner takes the SDK's deploy key, as testflight.yml does and for the same reasons.
+      # It writes ssh's and git's global config: never on the owner's Mac.
+      - name: ForeskoChatSDK (GitHub's runner)
+        if: inputs.runner == 'github'
+        env:
+          CHAT_SDK_KEY: ${{ secrets.CHAT_SDK_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$CHAT_SDK_KEY" ] || { echo "::error::the secret CHAT_SDK_KEY, the SDK's deploy key, is not set"; exit 1; }
+          key="$RUNNER_TEMP/chat_sdk_key"
+          (umask 077 && printf '%s\n' "$CHAT_SDK_KEY" > "$key")
+          mkdir -p ~/.ssh
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' >> ~/.ssh/known_hosts
+          git config --global url."git@github.com:Foresko/ForeskoChatSDK".insteadOf https://github.com/Foresko/ForeskoChatSDK
+          printf 'Host github.com\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$key" >> ~/.ssh/config
+          GIT_SSH_COMMAND="ssh -oBatchMode=yes" git ls-remote https://github.com/Foresko/ForeskoChatSDK.git HEAD >/dev/null \
+            || { echo "::error::the deploy key in CHAT_SDK_KEY doesn't open Foresko/ForeskoChatSDK"; exit 1; }
 
       # By name alone xcodebuild looks on the newest iOS, which may have other iPhones than the
       # one the project tests on: the simulator is picked by its id.
