@@ -410,6 +410,27 @@ struct ProtocolTests {
         }
     }
 
+    @Test func readsAndSetsUpdates() throws {
+        // The daemon's names: `update_json_shape` in proto checks the same.
+        let read = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.update(mode: nil, check: false, install: false))) as? [String: Any])
+        #expect(read as? [String: String] == ["type": "update"])
+        let asked = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.update(mode: .off, check: false, install: true))) as? [String: Any])
+        #expect(asked["mode"] as? String == "off" && asked["install"] as? Bool == true && asked["check"] == nil)
+
+        let frame = #"{"type":"update","update":{"current":"0.8.0","mode":"check","latest":"0.9.0","checked_at_ms":1700000000000,"queued":true,"failed":"0.9.0"}}"#
+        guard case .update(let state) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("update"); return
+        }
+        #expect(state == UpdateState(current: "0.8.0", mode: .check, latest: "0.9.0",
+                                     checkedAt: Date(timeIntervalSince1970: 1_700_000_000), queued: true, failed: "0.9.0"))
+        #expect(state.isUnderWay)
+        let upToDate = #"{"type":"update","update":{"current":"0.8.0","mode":"auto"}}"#
+        guard case .update(let plain) = try JSONDecoder().decode(Response.self, from: Data(upToDate.utf8)) else {
+            Issue.record("update"); return
+        }
+        #expect(plain == UpdateState(current: "0.8.0") && !plain.isUnderWay)
+    }
+
     @Test func listsModels() throws {
         let request = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(Request.listModels(agent: nil))) as? [String: Any])
         #expect(request as? [String: String] == ["type": "list_models"])

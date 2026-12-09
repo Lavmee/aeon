@@ -388,6 +388,18 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// Where the daemon stands with updating itself, after setting how it updates to `mode`,
+    /// asking GitHub now (`check`), or installing a newer release once it runs nothing (`install`,
+    /// which checks first); throws `RemoteError.outdated` from a daemon too old to say.
+    public func update(mode: UpdateMode? = nil, check: Bool = false, install: Bool = false) async throws -> UpdateState {
+        switch try await ask(.update(mode: mode, check: check, install: install)) {
+        case .update(let state): return state
+        case .error(let message): throw RemoteError(message)
+        case nil: throw RemoteError.outdated
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
     private func expectDone(_ request: Request) async throws {
         let stream = try await open(request)
         defer { stream.cancel() }

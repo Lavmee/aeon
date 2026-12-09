@@ -16,6 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use aeon_proto::{UpdateMode, UpdateState};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +137,26 @@ pub enum Mode {
     Off,
 }
 
+impl From<Mode> for UpdateMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Auto => Self::Auto,
+            Mode::Check => Self::Check,
+            Mode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<UpdateMode> for Mode {
+    fn from(mode: UpdateMode) -> Self {
+        match mode {
+            UpdateMode::Auto => Self::Auto,
+            UpdateMode::Check => Self::Check,
+            UpdateMode::Off => Self::Off,
+        }
+    }
+}
+
 /// `update.json`.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 struct Settings {
@@ -221,6 +242,21 @@ impl Settings {
         }
         let held_back = self.failed.as_ref().is_some_and(|f| f.version == *latest && now < f.until_ms);
         (self.mode == Mode::Auto && !held_back).then_some(latest)
+    }
+
+    /// What a device sees of updates; `cannot` is why this daemon can't replace itself, if so.
+    fn state(&self, current: &Version, now: u64, cannot: Option<String>) -> UpdateState {
+        let newer = |v: &&Version| *v > current;
+        UpdateState {
+            current: current.to_string(),
+            mode: self.mode.into(),
+            latest: self.latest.as_ref().filter(newer).map(Version::to_string),
+            checked_at_ms: self.checked_at_ms,
+            queued: cannot.is_none() && self.wanted(current, now).is_some(),
+            installing: self.pending.as_ref().map(|p| p.to.to_string()),
+            failed: self.failed.as_ref().map(|f| &f.version).filter(newer).map(Version::to_string),
+            cannot,
+        }
     }
 }
 
@@ -583,6 +619,34 @@ pub async fn run(daemon: Arc<Daemon>) {
     }
 }
 
+/// `Request::Update`: what `aeond update` does, asked by a paired device, and where updates stand
+/// after it. The device can't name a release or where it comes from: only the newest one of the
+/// project's, as the daemon finds it itself.
+pub async fn request(home: &Path, mode: Option<UpdateMode>, check: bool, install: bool) -> Result<UpdateState> {
+    if let Some(mode) = mode {
+        let mut settings = Settings::load(home);
+        if settings.mode != mode.into() {
+            settings.mode = mode.into();
+            settings.save(home)?;
+            tracing::info!("a device set updates to {mode:?}");
+        }
+    }
+    let current = Version::current();
+    if check || install {
+        let latest = latest(&repo().0).await.context("GitHub couldn't be asked for the newest release")?;
+        let mut settings = Settings::load(home);
+        settings.latest = Some(latest.clone());
+        settings.checked_at_ms = Some(now_ms());
+        // As `aeond update` with a daemon running: the daemon installs it once it is free.
+        if install && latest > current && settings.pending.is_none() && target().is_ok() {
+            settings.now = true;
+            tracing::info!("a device asked for aeond {latest}");
+        }
+        settings.save(home)?;
+    }
+    Ok(Settings::load(home).state(&current, now_ms(), target().err()))
+}
+
 /// `aeond update`: sets the mode, or checks for a newer release now and installs it. A daemon that
 /// runs on this home installs it once it is free; with none running, the script starts at once.
 pub async fn command(home: &Path, check_only: bool, mode: Option<Mode>) -> Result<()> {
@@ -738,6 +802,26 @@ mod tests {
         assert!(checked.due(at + CHECK_EVERY));
         assert!(Settings::default().due(0), "never checked");
         assert!(!Settings { mode: Mode::Off, ..Default::default() }.due(u64::MAX), "off never asks GitHub");
+    }
+
+    #[test]
+    fn a_device_sees_a_release_queued_only_where_it_can_go_in() {
+        let current = v("0.8.0");
+        let now = 1_000_000;
+        let newer = Settings { latest: Some(v("0.9.0")), checked_at_ms: Some(now), ..Default::default() };
+        let auto = newer.state(&current, now, None);
+        assert_eq!((auto.latest.as_deref(), auto.queued), (Some("0.9.0"), true), "auto installs it once free");
+        assert!(!newer.state(&current, now, Some("it runs from elsewhere".into())).queued, "it can't replace itself");
+        let check = Settings { mode: Mode::Check, ..newer }.state(&current, now, None);
+        assert!(check.latest.is_some() && !check.queued, "check only tells");
+
+        let behind = Settings {
+            latest: Some(v("0.8.0")),
+            failed: Some(Failed { version: v("0.7.0"), until_ms: now }),
+            ..Default::default()
+        };
+        let state = behind.state(&current, now, None);
+        assert_eq!((state.latest, state.failed), (None, None), "nothing newer than this daemon");
     }
 
     /// A folder of its own under the system's temporary one, removed when dropped.

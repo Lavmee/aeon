@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 /// Aeon › Settings: the app, the computers it is paired with, its notifications, where Claude's
-/// decisions go, and the subscription's limits.
+/// decisions go, the subscription's limits, and how the shown computer updates itself.
 struct MacSettingsView: View {
     var body: some View {
         TabView {
@@ -16,6 +16,10 @@ struct MacSettingsView: View {
             }
             Tab("Limits", systemImage: "gauge.with.dots.needle.33percent") {
                 NavigationStack { LimitsScreen() }
+            }
+            Tab("Updates", systemImage: "arrow.down.circle") {
+                Form { UpdateSection() }
+                    .formStyle(.grouped)
             }
         }
         .frame(width: 580, height: 440)

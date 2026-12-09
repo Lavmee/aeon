@@ -55,6 +55,12 @@ struct SettingsView: View {
                         } label: {
                             row("Where to Answer", systemImage: "questionmark.bubble")
                         }
+                        NavigationLink {
+                            Form { UpdateSection() }
+                                .navigationTitle("Updates")
+                        } label: {
+                            row("Updates", systemImage: "arrow.down.circle")
+                        }
                     }
                     if let limits = model.limits {
                         NavigationLink { LimitsScreen() } label: {

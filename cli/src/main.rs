@@ -8,7 +8,7 @@ use aeon_proto::run::RunEvent;
 use aeon_proto::timeline::{Item, Subject};
 use aeon_proto::{
     ALPN, DecisionRoute, DesktopAction, DesktopDecision, FrameReader, ImageSource, Request, Response, RunInput,
-    parse_pair_uri, truncate, write_frame,
+    UpdateMode, parse_pair_uri, truncate, write_frame,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -154,6 +154,19 @@ enum Command {
     /// while-open | phone | mac.
     Route {
         route: Option<String>,
+    },
+    /// Where the daemon stands with updating itself, as the phone's Updates screen shows it; with
+    /// a flag, do that first.
+    Update {
+        /// How it updates: auto | check | off.
+        #[arg(long)]
+        mode: Option<String>,
+        /// Ask GitHub for the newest release now.
+        #[arg(long)]
+        check: bool,
+        /// Check, and install a newer release once the daemon runs nothing.
+        #[arg(long)]
+        install: bool,
     },
     /// What Claude Code keeps on the machine that a phone may carry to another: projects with
     /// their remote and memory, skills, mods, settings keys.
@@ -512,6 +525,21 @@ async fn main() -> Result<()> {
                     println!("{}", said.as_str().unwrap_or_default().replace('_', "-"));
                 }
                 Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Update { mode, check, install } => {
+            let mode = mode
+                .map(|m| serde_json::from_value::<UpdateMode>(Value::String(m)))
+                .transpose()
+                .context("the mode is auto, check or off")?;
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::Update { mode, check, install }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Update { update }) => println!("{}", serde_json::to_string_pretty(&update)?),
+                Some(Response::Error { message }) => bail!(message),
+                None => bail!("the daemon closed the stream: it is older than the update request"),
                 other => bail!("unexpected answer: {other:?}"),
             }
         }

@@ -24,6 +24,9 @@
 //! `DecisionRoute` says, and changes, whether those decisions go to a phone or to the Mac's own
 //! dialog.
 //!
+//! `Update` says where the daemon stands with updating itself from the project's releases, and
+//! changes how it updates, checks or installs one: what `aeond update` does on the machine.
+//!
 //! A decision an agent waits on (a permission, its questions, a plan) says what it is and which
 //! replies the agent takes (see [`decision`]), on the stream that follows the session or run and in
 //! `Decisions`; a client answers any of them with `Reply`, whoever holds it.
@@ -269,6 +272,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<DecisionRoute>,
     },
+    /// Where the daemon stands with updating itself, after doing what is asked: `mode` sets how it
+    /// updates, `check` asks GitHub for the newest release now, `install` checks and installs a
+    /// newer release once the daemon runs nothing, whatever the mode. Answered with `Update`, or
+    /// `Error` when GitHub couldn't be asked.
+    Update {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<UpdateMode>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        check: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        install: bool,
+    },
     /// One picture with its bytes. Answered with `Image`, or `Error` when there is none there.
     Image { source: ImageSource },
     /// Takes back a message that waits for the session's turn to end (`DesktopAction::Message`,
@@ -419,6 +434,49 @@ pub enum DecisionRoute {
     Phone,
     /// To the Mac's own dialog alone: a phone shows them, to be answered there.
     Mac,
+}
+
+/// How the daemon updates itself from the project's releases on GitHub (`Request::Update`), as
+/// `aeond update --mode` sets it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    /// Checks every six hours and installs a newer release once it runs nothing.
+    #[default]
+    Auto,
+    /// Checks every six hours; installs only when asked.
+    Check,
+    /// Doesn't ask GitHub by itself: checks and installs only when asked.
+    Off,
+}
+
+/// Where the daemon stands with updating itself (`Response::Update`). Versions are
+/// `major.minor.patch`, as `Hello` gives the daemon's.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct UpdateState {
+    /// The daemon's own version.
+    pub current: String,
+    pub mode: UpdateMode,
+    /// The newest release at the last check, when it is newer than the daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<String>,
+    /// When the daemon last asked GitHub, in ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at_ms: Option<u64>,
+    /// `latest` goes in as soon as the daemon runs nothing: no run for a device, no turn under way
+    /// in a session open on the Mac, no decision or message waiting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queued: bool,
+    /// The release being installed: the daemon restarts as it goes in, and connections drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installing: Option<String>,
+    /// A newer release that failed to install: `update.log` in the daemon's home says why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// Why this daemon can't replace itself: it wasn't installed by the release's installer, or may
+    /// not write where it was. It is then updated the way it was installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot: Option<String>,
 }
 
 /// A phone's address at Apple's push service (APNs), as its app registered it: its own token,
@@ -787,6 +845,10 @@ pub enum Response {
     /// Where the decisions of the sessions open on the Mac go now (`Request::DecisionRoute`).
     DecisionRoute {
         route: DecisionRoute,
+    },
+    /// Where the daemon stands with updating itself (`Request::Update`).
+    Update {
+        update: UpdateState,
     },
     /// The picture of `Request::Image`: its type (`image/png`) and its bytes, base64.
     Image {
@@ -1478,6 +1540,41 @@ mod tests {
                 serde_json::json!({"type": "decision_route", "route": name})
             );
         }
+    }
+
+    #[test]
+    fn update_json_shape() {
+        // The apps read and set updates by these names: a change here is a change in AeonCore too.
+        let read: Request = serde_json::from_str(r#"{"type":"update"}"#).unwrap();
+        assert!(matches!(read, Request::Update { mode: None, check: false, install: false }));
+        assert_eq!(
+            serde_json::to_string(&Request::Update { mode: Some(UpdateMode::Off), check: false, install: true })
+                .unwrap(),
+            r#"{"type":"update","mode":"off","install":true}"#
+        );
+        let up_to_date = Response::Update { update: UpdateState { current: "0.8.0".into(), ..Default::default() } };
+        assert_eq!(
+            serde_json::to_value(up_to_date).unwrap(),
+            serde_json::json!({"type": "update", "update": {"current": "0.8.0", "mode": "auto"}}),
+            "what isn't so is left out"
+        );
+        let waiting = UpdateState {
+            current: "0.8.0".into(),
+            mode: UpdateMode::Check,
+            latest: Some("0.9.0".into()),
+            checked_at_ms: Some(1_700_000_000_000),
+            queued: true,
+            installing: None,
+            failed: Some("0.9.0".into()),
+            cannot: None,
+        };
+        assert_eq!(
+            serde_json::to_value(Response::Update { update: waiting }).unwrap(),
+            serde_json::json!({"type": "update", "update": {
+                "current": "0.8.0", "mode": "check", "latest": "0.9.0", "checked_at_ms": 1_700_000_000_000u64,
+                "queued": true, "failed": "0.9.0",
+            }})
+        );
     }
 
     #[test]

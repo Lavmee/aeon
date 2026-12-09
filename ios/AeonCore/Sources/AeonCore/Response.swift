@@ -67,6 +67,8 @@ public enum Response: Decodable, Sendable {
     case models([ModelOption])
     /// Where decisions of the sessions open on the Mac go now (`decision_route`).
     case decisionRoute(DecisionRoute)
+    /// Where the daemon stands with updating itself (`update`).
+    case update(UpdateState)
     /// The picture of an `image` request: its type and bytes.
     case image(mediaType: String, data: Data)
     case claudeInventory(ClaudeInventory)
@@ -78,7 +80,7 @@ public enum Response: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models, agents, agent
-        case tokens, window, parts, error, system, tools, data, route
+        case tokens, window, parts, error, system, tools, data, route, update
         case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages, steers
         case waitingFor = "waiting_for"
         case compactAt = "compact_at"
@@ -199,6 +201,8 @@ public enum Response: Decodable, Sendable {
             self = .models(try c.decode([ModelOption].self, forKey: .models))
         case "decision_route":
             self = .decisionRoute(try c.decode(DecisionRoute.self, forKey: .route))
+        case "update":
+            self = .update(try c.decode(UpdateState.self, forKey: .update))
         case "image":
             self = .image(mediaType: try c.decode(String.self, forKey: .mediaType), data: try c.decode(Data.self, forKey: .data))
         case "claude_inventory":
