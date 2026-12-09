@@ -538,6 +538,30 @@ looked for: walking the home folder would ask for access to Documents.
   first card. Claude Code writes the branch into its transcript; another agent's records carry none,
   so the daemon reads its folder's (`daemon/src/git.rs`) into the list, and the open session follows
   the list (`SessionModel.listedBranch`).
+- The connections are the Rust core's (`mobile/src/lib.rs`): one per computer, shared by its
+  requests. A process that slept (iOS suspended the app, the Mac was asleep) holds connections the
+  daemon gave up on after 30 s of silence, and a request written into one is lost. The core sees the
+  sleep itself, as a gap of `NAP` or more between its beats on a clock that runs through sleep and
+  that nobody sets (`now`), and closes the connections dialed before it before a request takes one:
+  the first request after a return dials anew, whenever it comes. `resetConnections`, which the apps
+  call on returning (`AppModel.resume`), closes only those too, never a connection dialed since the
+  sleep. A Mac also runs a hidden app's timers late (App Nap): there a gap shorter than the daemon's
+  30 s counts once the app says it woke. A doc comment of an exported function is part of its uniffi
+  checksum: after changing one, `Sources/AeonFFI/aeon_mobile.swift` is written anew
+  (`scripts/build-ios-core.sh`), or the app stops at launch on a mismatch.
+- After a sleep of `GONE` (30 s) or longer the core dials from a new iroh endpoint, as after a
+  launch (`RemoteClient::endpoint`). iroh doesn't notice that an iPhone slept: its timers stood
+  still, and `Endpoint::network_change`, which `networkChanged` calls, does nothing while the
+  interfaces are the same. Back, it goes on with the sockets and its own addresses from before
+  until its timer looks at the network again, up to half a minute later, and until then a Mac
+  behind a router is reached only through the relay. The old endpoint is dropped, not closed:
+  closing waits seconds for computers that gave up on it, and of two endpoints with the phone's
+  key the relay gives the phone's traffic to the one that connected last.
+- What doesn't go straight between the phone and the computer goes through n0's public relays
+  (`presets::N0`), which pass a connection a hundred kilobytes a second at best, and say so once
+  for each of the daemon's connections to a relay: `The relay is rate-limiting this endpoint` in
+  `aeond.log`. A new connection starts on the relay until iroh finds a direct path, so what the
+  app asks for at once on returning (the list, the open session's backlog) is slow until then.
 - The phone app keeps the transcript's records in SQLite (`Shared/LocalStore.swift`), as the frames
   they came in. If the daemon starts giving records differently, raise `linesFormat`: the lines
   are dropped once. Beside them it keeps

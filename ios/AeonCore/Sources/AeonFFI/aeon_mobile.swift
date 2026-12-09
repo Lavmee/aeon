@@ -548,8 +548,10 @@ public protocol RemoteClientProtocol: AnyObject, Sendable {
     func `open`(hostId: String, requestJson: String) async throws  -> RemoteStream
     
     /**
-     * Forgets cached connections. Call when the app returns to the
-     * foreground: connections from before a suspension are usually dead.
+     * Drops the connections dialed before the process last slept; one dialed since stays. Call
+     * when the app returns to the foreground or the computer wakes. The client notices a sleep
+     * by itself before it takes a connection for a request, so the call may come at any time,
+     * before the requests that follow the sleep or after them.
      */
     func resetConnections() async 
     
@@ -670,8 +672,10 @@ open func `open`(hostId: String, requestJson: String)async throws  -> RemoteStre
 }
     
     /**
-     * Forgets cached connections. Call when the app returns to the
-     * foreground: connections from before a suspension are usually dead.
+     * Drops the connections dialed before the process last slept; one dialed since stays. Call
+     * when the app returns to the foreground or the computer wakes. The client notices a sleep
+     * by itself before it takes a connection for a request, so the call may come at any time,
+     * before the requests that follow the sleep or after them.
      */
 open func resetConnections()async   {
     return
@@ -1117,7 +1121,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_aeon_mobile_checksum_method_remoteclient_open() != 5512) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_aeon_mobile_checksum_method_remoteclient_reset_connections() != 6382) {
+    if (uniffi_aeon_mobile_checksum_method_remoteclient_reset_connections() != 46611) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_aeon_mobile_checksum_method_remoteclient_secret_key_hex() != 57474) {

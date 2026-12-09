@@ -20,6 +20,8 @@ anyhow = "1.0.105"
 aeon-proto = { version = "0.1.0", path = "../proto" }
 data-encoding = "2.11.1"
 iroh = { version = "1", default-features = false, features = ["tls-ring"] }
+# The clock that goes on through sleep, by which the core notices one.
+rustix = { version = "1.1.6", features = ["time"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros", "io-util"] }
