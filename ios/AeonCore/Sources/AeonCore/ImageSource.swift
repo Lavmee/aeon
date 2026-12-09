@@ -4,7 +4,8 @@ import Foundation
 /// a picture comes by its place when it is shown. Mirrors `ImageSource` in `proto/src/lib.rs`.
 public enum ImageSource: Encodable, Sendable, Hashable {
     /// The `index`-th picture of a transcript line, counted from 0 in the message's blocks in
-    /// order, a tool result's own blocks where the result is.
+    /// order, a tool result's own blocks where the result is, and after them the picture files
+    /// the line's call gave the person.
     case line(sessionId: String, line: UInt64, index: Int)
     /// A file a phone sent, by the path the Mac gave it.
     case upload(path: String)

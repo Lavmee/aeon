@@ -412,7 +412,8 @@ pub struct PluginResult {
 pub enum ImageSource {
     /// The `index`-th picture of line `line` of the session's transcript, numbered as
     /// `Subscribe` and `History` number lines. Pictures are counted from 0 in the message's
-    /// blocks in order, a tool result's own blocks where the result is.
+    /// blocks in order, a tool result's own blocks where the result is, and after them the
+    /// picture files the line's call gave the person, which are read where the line says.
     Line { session_id: String, line: u64, index: u32 },
     /// A file a phone sent (`Uploaded`), while the Mac keeps it.
     Upload { path: String },

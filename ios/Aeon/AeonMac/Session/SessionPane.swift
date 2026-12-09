@@ -93,7 +93,7 @@ private struct SessionContent: View {
                     .environment(model)
                     .frame(minWidth: 560, minHeight: 420)
             }
-            .pictureViewer($model.shownPicture, host: model.pictureHost)
+            .pictureViewer($model.shownPicture, among: model.shownAmong, host: model.pictureHost)
             .sheet(item: $model.shownPlan) { plan in
                 PlanSheet(plan: plan)
                     .frame(minWidth: 560, minHeight: 480)

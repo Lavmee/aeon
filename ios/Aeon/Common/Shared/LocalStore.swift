@@ -29,7 +29,7 @@ actor LocalStore {
     /// What the Mac's lines carry: its records of them. Lines kept from before are in another form,
     /// lack something the chat now shows or show what it no longer does: they are fetched again
     /// once.
-    private static let linesFormat: Int32 = 6
+    private static let linesFormat: Int32 = 7
 
     private let db: OpaquePointer?
 

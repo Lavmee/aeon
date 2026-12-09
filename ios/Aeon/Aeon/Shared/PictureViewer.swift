@@ -3,35 +3,51 @@ import SwiftUI
 import UIKit
 
 /// A picture over the whole screen, to look at closely: pinched or tapped twice to zoom, and
-/// shared or saved from the corner.
+/// shared or saved from the corner. One that came with others pages to them on a swipe, and the
+/// top says which it is.
 struct PictureViewer: View {
+    /// The picture opened.
     let key: PictureKey
     let host: RemoteHost
+    /// The pictures it came with, itself among them; none for a picture alone.
+    var among: [PictureItem] = []
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-    @State private var failed = false
+    /// The picture paged to, once one was.
+    @State private var paged: PictureKey?
+    /// The pictures loaded so far: the one on screen is shared from here.
+    @State private var images: [PictureKey: UIImage] = [:]
+
+    /// The picture on screen.
+    private var current: PictureKey { paged ?? key }
+
+    /// The pictures to page through: those it came with, or itself alone.
+    private var pages: [PictureKey] {
+        let keys = among.map(\.key)
+        return keys.count > 1 && keys.contains(key) ? keys : [key]
+    }
 
     var body: some View {
+        let pages = self.pages
         ZStack {
             Color.black.ignoresSafeArea()
-            if let image {
-                ZoomableImage(image: image)
-                    .ignoresSafeArea()
-                    .accessibilityLabel("Image")
-            } else if failed {
-                Text("Couldn't load the image")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.7))
+            if pages.count > 1 {
+                TabView(selection: Binding(get: { current }, set: { paged = $0 })) {
+                    ForEach(pages) { page in
+                        PicturePage(key: page, host: host) { images[page] = $0 }
+                            .tag(page)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea()
             } else {
-                ProgressView()
-                    .tint(.white)
+                PicturePage(key: key, host: host) { images[key] = $0 }
             }
         }
         .overlay(alignment: .top) {
             HStack {
-                if let image {
+                if let image = images[current] {
                     let picture = Image(uiImage: image)
-                    ShareLink(item: picture, preview: SharePreview("Image", image: picture)) {
+                    ShareLink(item: picture, preview: SharePreview(name ?? String(localized: "Image"), image: picture)) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 17, weight: .semibold))
                             .frame(width: 44, height: 44)
@@ -53,12 +69,77 @@ struct PictureViewer: View {
                 .accessibilityLabel("Close")
             }
             .tint(.white)
+            .overlay { title(pages) }
             .padding(.horizontal, 16)
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// The file's name, for a picture the agent gave you.
+    private var name: String? {
+        among.first { $0.key == current }?.name
+    }
+
+    /// Which picture this is, between the buttons: its file's name, and its number among those it
+    /// came with. On dark glass, as the picture under it may be white.
+    @ViewBuilder
+    private func title(_ pages: [PictureKey]) -> some View {
+        let number = pages.count > 1 ? pages.firstIndex(of: current).map { $0 + 1 } : nil
+        if name != nil || number != nil {
+            VStack(spacing: 1) {
+                if let name {
+                    Text(verbatim: name)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if let number {
+                    Text("\(number) of \(pages.count)")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: .capsule)
+            // Room for the round buttons at both ends.
+            .padding(.horizontal, 56)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// One picture of the viewer, loaded as its page comes up.
+private struct PicturePage: View {
+    let key: PictureKey
+    let host: RemoteHost
+    let onLoad: (UIImage) -> Void
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            if let image {
+                ZoomableImage(image: image)
+                    .ignoresSafeArea()
+                    .accessibilityLabel("Image")
+            } else if failed {
+                Text("Couldn't load the image")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.7))
+            } else {
+                ProgressView()
+                    .tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: key) {
             do {
-                image = UIImage(cgImage: try await PictureStore.shared.image(key, from: host))
+                let loaded = UIImage(cgImage: try await PictureStore.shared.image(key, from: host))
+                image = loaded
+                onLoad(loaded)
             } catch {
                 failed = true
             }

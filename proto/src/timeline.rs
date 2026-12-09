@@ -99,7 +99,8 @@ pub enum Item {
 
 /// A picture in a record, by its number among the record's pictures: a client asks for its bytes
 /// by that number (`ImageSource::Line`). The numbers go in the order of the line's content, a
-/// result's own pictures where the result is.
+/// result's own pictures where the result is, and after them the picture files the line's call
+/// gave the person.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     pub index: u32,
@@ -107,6 +108,10 @@ pub struct Picture {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// The file it is on the computer, for a picture the agent gave the person: a client names
+    /// it by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// What a call gave back.
@@ -125,6 +130,10 @@ pub struct CallResult {
     pub hunks: Option<Vec<Hunk>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Picture>,
+    /// The files the call gave the person that aren't pictures, by path: a client names them.
+    /// The pictures it gave are among `pictures`, each with its `path`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// The person's answers to the agent's questions, by the question's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Vec<Answer>>,
@@ -288,6 +297,14 @@ pub enum ToolKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         replies: Vec<String>,
     },
+    /// Gives the person files to look at: what the agent says of them, and their paths as it
+    /// named them. What it gave comes with the result (`CallResult::pictures`, `files`).
+    Files {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
+    },
     /// Opens an artifact.
     Artifact,
     /// Opens a skill.
@@ -398,6 +415,32 @@ mod tests {
         assert_eq!(
             record.items,
             vec![Item::Unknown, Item::Notice { notice: Notice::Unknown }, Item::Text { text: "hi".into() }]
+        );
+    }
+
+    #[test]
+    fn files_given_read_by_the_names_the_apps_decode() {
+        // A change here is a change in AeonCore too.
+        let tool = Tool {
+            name: "SendUserFile".into(),
+            subject: None,
+            kind: ToolKind::Files { caption: Some("Two screens".into()), paths: vec!["/a/1.png".into()] },
+            args: Map::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&tool).unwrap(),
+            json!({"name": "SendUserFile", "kind": "files", "caption": "Two screens", "paths": ["/a/1.png"]})
+        );
+        let result = CallResult {
+            call: "c".into(),
+            pictures: vec![Picture { index: 0, width: Some(780), height: Some(1688), path: Some("/a/1.png".into()) }],
+            files: vec!["/a/notes.md".into()],
+            ..CallResult::default()
+        };
+        assert_eq!(
+            serde_json::to_value(Item::Result(result)).unwrap(),
+            json!({"type": "result", "call": "c", "output": "",
+                "pictures": [{"index": 0, "width": 780, "height": 1688, "path": "/a/1.png"}], "files": ["/a/notes.md"]})
         );
     }
 

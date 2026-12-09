@@ -46,12 +46,12 @@ extension View {
     }
 
     /// A picture of the Mac's over everything, to look at closely: the whole screen on the
-    /// iPhone, a sheet on the Mac.
-    func pictureViewer(_ key: Binding<PictureKey?>, host: RemoteHost) -> some View {
+    /// iPhone, a sheet on the Mac. It pages through `pictures`, those it came with.
+    func pictureViewer(_ key: Binding<PictureKey?>, among pictures: [PictureItem] = [], host: RemoteHost) -> some View {
         #if os(iOS)
-        fullScreenCover(item: key) { PictureViewer(key: $0, host: host) }
+        fullScreenCover(item: key) { PictureViewer(key: $0, host: host, among: pictures) }
         #else
-        sheet(item: key) { PictureViewer(key: $0, host: host) }
+        sheet(item: key) { PictureViewer(key: $0, host: host, among: pictures) }
         #endif
     }
 }

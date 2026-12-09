@@ -15,6 +15,8 @@ struct PictureItem: Hashable, Sendable, Identifiable {
     let key: PictureKey
     /// Width over height; unknown for a file sent from a phone.
     let aspect: CGFloat?
+    /// The file's name, for a picture the agent gave you: the viewer says which one it shows.
+    var name: String? = nil
     var id: String { key.id }
 }
 

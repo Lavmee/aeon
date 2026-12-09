@@ -152,11 +152,14 @@ public struct PicturePlace: Decodable, Sendable, Hashable {
     public let index: Int
     public var width: Int?
     public var height: Int?
+    /// The file it is on the Mac, for a picture the agent gave the person: it is named by it.
+    public var path: String?
 
-    public init(index: Int, width: Int? = nil, height: Int? = nil) {
+    public init(index: Int, width: Int? = nil, height: Int? = nil, path: String? = nil) {
         self.index = index
         self.width = width
         self.height = height
+        self.path = path
     }
 
     /// Width over height.
@@ -176,24 +179,28 @@ public struct CallResult: Decodable, Sendable, Hashable {
     /// doesn't say.
     public let hunks: [Hunk]?
     public let pictures: [PicturePlace]
+    /// The files the call gave the person that aren't pictures, by path. The pictures it gave are
+    /// among `pictures`, each with its `path`.
+    public let files: [String]
     /// The person's answers to the agent's questions, by the question's words.
     public let answers: [QuestionAnswer]?
     /// The call's work goes on in the background: its end comes later, as `taskEnded`.
     public let inBackground: Bool
 
     public init(call: String, isError: Bool = false, output: String = "", hunks: [Hunk]? = nil, pictures: [PicturePlace] = [],
-                answers: [QuestionAnswer]? = nil, inBackground: Bool = false) {
+                files: [String] = [], answers: [QuestionAnswer]? = nil, inBackground: Bool = false) {
         self.call = call
         self.isError = isError
         self.output = output
         self.hunks = hunks
         self.pictures = pictures
+        self.files = files
         self.answers = answers
         self.inBackground = inBackground
     }
 
     private enum CodingKeys: String, CodingKey {
-        case call, error, output, hunks, pictures, answers, background
+        case call, error, output, hunks, pictures, files, answers, background
     }
 
     public init(from decoder: any Decoder) throws {
@@ -203,6 +210,7 @@ public struct CallResult: Decodable, Sendable, Hashable {
         output = try c.decodeIfPresent(String.self, forKey: .output) ?? ""
         hunks = try c.decodeIfPresent([Hunk].self, forKey: .hunks)
         pictures = try c.decodeIfPresent([PicturePlace].self, forKey: .pictures) ?? []
+        files = try c.decodeIfPresent([String].self, forKey: .files) ?? []
         answers = try c.decodeIfPresent([QuestionAnswer].self, forKey: .answers)
         inBackground = try c.decodeIfPresent(Bool.self, forKey: .background) ?? false
     }
@@ -388,6 +396,9 @@ public enum ToolKind: Decodable, Sendable, Hashable {
     case progress(PlanUpdate)
     /// Ends the turn with a recap and, maybe, a question with answers to pick.
     case nextStep(recap: String, ask: String?, replies: [String])
+    /// Gives the person files to look at: what the agent says of them, and their paths as it
+    /// named them. What it gave comes with the result (its `pictures` and `files`).
+    case files(caption: String?, paths: [String])
     case artifact
     case skill
     /// Messages another agent.
@@ -408,7 +419,7 @@ public enum ToolKind: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case kind, command, description, background, action, target, edits, content, agent, items, questions, plan
-        case advance, done, start, recap, ask, replies
+        case advance, done, start, recap, ask, replies, caption, paths
     }
 
     public init(from decoder: any Decoder) throws {
@@ -438,6 +449,8 @@ public enum ToolKind: Decodable, Sendable, Hashable {
         case "next_step":
             .nextStep(recap: try c.decodeIfPresent(String.self, forKey: .recap) ?? "", ask: try c.decodeIfPresent(String.self, forKey: .ask),
                       replies: try c.decodeIfPresent([String].self, forKey: .replies) ?? [])
+        case "files":
+            .files(caption: try c.decodeIfPresent(String.self, forKey: .caption), paths: try c.decodeIfPresent([String].self, forKey: .paths) ?? [])
         case "artifact": .artifact
         case "skill": .skill
         case "message": .message

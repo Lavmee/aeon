@@ -26,6 +26,8 @@ struct ToolCall: Hashable, Sendable {
     var diff: DiffStat?
     /// What the person answered, for Claude's questions.
     var answers: [QuestionAnswer]?
+    /// The files the call gave you, once it has: the chat shows them in place of the step.
+    var given: GivenFiles?
     /// Claude's questions that no request here came for: asked on the Mac before this app
     /// watched the session, or kept there by the route the Mac was given.
     var isAskedElsewhere = false
@@ -48,6 +50,14 @@ struct ToolCall: Hashable, Sendable {
     }
 }
 
+/// The files a call gave you: what Claude says of them, the pictures among them, each by its
+/// place on the Mac, and the others by path.
+struct GivenFiles: Hashable, Sendable {
+    let caption: String?
+    let pictures: [LinePicture]
+    let files: [String]
+}
+
 /// The steps Claude took between two things it said, as one line of the chat, as the desktop app
 /// shows them: `Made a plan, ran a command ›`, open on a tap. The step in progress stands
 /// under the line on its own, with what it runs.
@@ -57,7 +67,8 @@ struct StepGroup: Hashable, Sendable {
     var thoughts: [Thought] = []
     var isExpanded = false
 
-    /// The call, when the group is one that stands alone: a plan to approve, questions to answer.
+    /// The call, when the group is one that stands alone: a plan to approve, questions to answer,
+    /// files given to look at.
     var lone: ToolCall? {
         guard calls.count == 1, let call = calls.first, call.tool.standsAlone else { return nil }
         return call

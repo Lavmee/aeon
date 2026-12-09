@@ -133,7 +133,7 @@ struct SessionChatView: View {
                 .environment(model)
         }
         .fullScreenCover(item: $model.shownPicture) { key in
-            PictureViewer(key: key, host: model.pictureHost)
+            PictureViewer(key: key, host: model.pictureHost, among: model.shownAmong)
         }
         .sheet(item: $model.shownPlan) { plan in
             PlanSheet(plan: plan)

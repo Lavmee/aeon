@@ -21,13 +21,16 @@ public struct ToolTraits: Sendable, Hashable {
     public let isAgent: Bool
     /// Writes a to-do list: its line is the list.
     public let isTodo: Bool
-    /// A plan to approve, or questions to answer: each a message of its own, not a step.
+    /// A plan to approve, questions to answer, or files given to look at: each a message of its
+    /// own, not a step.
     public let lone: Lone?
 
     /// A call that is a message of its own in the chat.
     public enum Lone: Sendable, Hashable {
         case plan
         case questions
+        /// Files the agent gave the person: the pictures among them, and the others by name.
+        case files
     }
 
     public var standsAlone: Bool { lone != nil }
@@ -179,11 +182,12 @@ public struct BackgroundWork: Sendable, Hashable {
 
 public extension Tool {
     /// A plan to approve, or questions to answer: a message of its own, and a decision about it
-    /// is answered in words of its own.
+    /// is answered in words of its own. Files given to the person are a message of their own too.
     var lone: ToolTraits.Lone? {
         switch kind {
         case .plan: .plan
         case .question: .questions
+        case .files: .files
         default: nil
         }
     }

@@ -865,11 +865,20 @@ final class SessionModel {
 
     /// A picture shown over the whole screen.
     var shownPicture: PictureKey?
+    /// The pictures the shown one came with, itself among them: the viewer pages through them.
+    private(set) var shownAmong: [PictureItem] = []
+
+    /// Shows a picture over the whole screen, among the pictures it came with.
+    func show(_ picture: PictureKey, among pictures: [PictureItem]) {
+        shownAmong = pictures
+        shownPicture = picture
+    }
 
     /// A picture of a line of this session's transcript.
     func pictureItem(_ picture: LinePicture) -> PictureItem {
         let source = ImageSource.line(sessionId: sessionId, line: picture.line, index: picture.place.index)
-        return PictureItem(key: PictureKey(hostId: hostId, source: source), aspect: picture.place.aspect)
+        let name = picture.place.path.map { URL(fileURLWithPath: $0).lastPathComponent }
+        return PictureItem(key: PictureKey(hostId: hostId, source: source), aspect: picture.place.aspect, name: name)
     }
 
     /// A picture this phone (or another) sent to the Mac, by where the Mac put it.

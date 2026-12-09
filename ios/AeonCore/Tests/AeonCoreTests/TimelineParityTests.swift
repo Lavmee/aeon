@@ -111,6 +111,10 @@ private struct Parity {
     private(set) var seenKinds: Set<String> = []
     private var old = Reading()
     private var new = Reading()
+    /// The calls that gave the person files. The old reading took one for a step like any other,
+    /// without its pictures; the timeline gives it as a message of its own, with them. Neither
+    /// the call nor its result has a reading of before to be held to.
+    private var givenFiles: Set<String> = []
 
     /// What a reading keeps from line to line.
     struct Reading {
@@ -127,8 +131,8 @@ private struct Parity {
     mutating func compare(entry data: Data, record: TimelineRecord) {
         let entry = (try? JSONValue(json: data)) ?? .null
         let before = seenKinds
-        let legacy = legacyLine(entry)
-        let timeline = recordLine(record)
+        let legacy = legacyLine(entry).filter { !gaveFiles($0) }
+        let timeline = recordLine(record).filter { !gaveFiles($0) }
         if legacy != timeline {
             // Only what differs: whole lines may hold long outputs.
             let differing = (0..<max(legacy.count, timeline.count)).filter { legacy[safe: $0] != timeline[safe: $0] }
@@ -147,6 +151,15 @@ private struct Parity {
 
     private static func date(of entry: JSONValue) -> Date? {
         entry["timestamp"]?.string.flatMap(TimelineRecord.date)
+    }
+
+    /// A call that gave the person files, or its result.
+    private func gaveFiles(_ seen: Seen) -> Bool {
+        switch seen {
+        case .call(let call): givenFiles.contains(call.id)
+        case .result(let id, _, _, _, _, _, _): givenFiles.contains(id)
+        default: false
+        }
     }
 
     // MARK: Before
@@ -194,6 +207,7 @@ private struct Parity {
             }
             return .hidden(id: id, plan: old.plan, nextStep: nextStep)
         case .toolUse(let id, let name, let input):
+            if name == "SendUserFile" { givenFiles.insert(id) }
             if name == "AskUserQuestion" { old.legacyQuestions[id] = input["questions"]?.array }
             let todo = name == "TodoWrite" ? LegacyMeaning.plan(of: input) : nil
             if let todo { old.plan = todo }
