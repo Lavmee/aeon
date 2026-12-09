@@ -189,11 +189,18 @@ struct TranscriptState: Sendable {
                 messages.append(ChatMessage(id: id, .incoming, text, date: date))
                 awaitingClaude = false
                 startReply(thinking: false)
-            case .thinking(let text):
+            case .thinking(let text) where !text.isEmpty:
+                // Claude's words as it thinks read as the rest of what it says: they are often its
+                // only account of what it is about to do. It still owes its reply.
+                openGroupIndex = nil
+                messages.append(ChatMessage(id: id, .incoming, text, date: date))
+                awaitingClaude = true
+                startReply(thinking: true)
+            case .thinking:
                 let seconds = date.flatMap { date in
                     previousDate.map { Int(date.timeIntervalSince($0).rounded()) }
                 }.flatMap { (0...3600).contains($0) ? $0 : nil }
-                think(text, seconds: seconds, id: id, date: date)
+                think(seconds: seconds, id: id, date: date)
                 awaitingClaude = true
                 startReply(thinking: true)
             case .call(let callId, let tool) where tool.isHidden:
@@ -434,34 +441,24 @@ struct TranscriptState: Sendable {
         replyStarted = true
     }
 
-    /// Puts a thought among the steps, where it came, or on a row of its own when nothing is
-    /// open. Thinking that goes on without a step between is the same thought.
-    private mutating func think(_ text: String, seconds: Int?, id: String, date: Date?) {
+    /// Puts a thought without words among the steps, where it came, or on a row of its own when
+    /// nothing is open. Thinking that goes on without a step between is the same thought.
+    private mutating func think(seconds: Int?, id: String, date: Date?) {
         if let open = openGroupIndex, open == messages.count - 1, var group = messages[open].custom?.value(as: StepGroup.self) {
             let position = group.calls.count
             if let last = group.thoughts.indices.last, group.thoughts[last].position == position {
-                let earlier = group.thoughts[last]
-                group.thoughts[last].text = [earlier.text, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                group.thoughts[last].seconds = earlier.seconds.map { $0 + (seconds ?? 0) } ?? seconds
+                let earlier = group.thoughts[last].seconds
+                group.thoughts[last].seconds = earlier.map { $0 + (seconds ?? 0) } ?? seconds
             } else {
-                group.thoughts.append(Thought(id: id, text: text, seconds: seconds, position: position, isOpen: expandsSteps))
+                group.thoughts.append(Thought(id: id, seconds: seconds, position: position))
             }
             messages[open].custom = ChatCustomContent(group)
         } else {
             // The steps that follow join it, as they would join a group.
             openGroupIndex = messages.count
-            let thought = Thought(id: id, text: text, seconds: seconds, position: 0, isOpen: expandsSteps)
+            let thought = Thought(id: id, seconds: seconds, position: 0)
             messages.append(.custom(id: id, .incoming, StepGroup(calls: [], thoughts: [thought], isExpanded: expandsSteps), date: date))
         }
-    }
-
-    /// Opens or closes a thought on its row.
-    mutating func toggleThought(_ thoughtID: String, at index: Int) {
-        guard messages.indices.contains(index), var group = messages[index].custom?.value(as: StepGroup.self),
-              let position = group.thoughts.firstIndex(where: { $0.id == thoughtID })
-        else { return }
-        group.thoughts[position].isOpen.toggle()
-        messages[index].custom = ChatCustomContent(group)
     }
 
     /// Adds a message of the phone's own (one sent, a prompt's card, a run's summary).
@@ -501,17 +498,11 @@ struct TranscriptState: Sendable {
         messages[index].custom = ChatCustomContent(group)
     }
 
-    /// Every group of steps open, or closed, for the detailed view or the usual one, and their
-    /// thoughts with them.
+    /// Every group of steps open, or closed, for the detailed view or the usual one.
     mutating func setAllExpanded(_ expanded: Bool) {
         expandsSteps = expanded
         for index in messages.indices {
             setExpanded(expanded, at: index)
-            guard var group = messages[index].custom?.value(as: StepGroup.self),
-                  group.thoughts.contains(where: { $0.isOpen != expanded })
-            else { continue }
-            for thought in group.thoughts.indices { group.thoughts[thought].isOpen = expanded }
-            messages[index].custom = ChatCustomContent(group)
         }
     }
 

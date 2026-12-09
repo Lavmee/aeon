@@ -27,11 +27,11 @@ struct StepGroupView: View {
     @ViewBuilder
     private var steps: some View {
         if let thought = group.loneThought {
-            ThoughtRow(messageID: id, thought: thought)
+            ThoughtRow(thought: thought)
         } else {
             let finished = group.finished
             VStack(alignment: .leading, spacing: 6) {
-                if !finished.isEmpty || group.thoughtWithWords != nil {
+                if !finished.isEmpty {
                     summaryRow(finished)
                     if group.isExpanded {
                         StepList(group: group)
@@ -78,10 +78,6 @@ struct StepGroupView: View {
     /// The line, with the lines its edits changed, and what went wrong. Claude's thoughts are in
     /// the group, not in its line, as the desktop app has it.
     private func summary(_ calls: [ToolCall]) -> Text {
-        // Only thought so far, the step after it under way: how long it thought.
-        if calls.isEmpty, let thought = group.thoughtWithWords {
-            return Text(thought.title)
-        }
         var line = Text(ToolSummary.done(calls))
         if let diff = StepGroup(calls: calls).diff {
             line = Text("\(line)  \(DiffLabel.text(diff).bold())")

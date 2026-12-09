@@ -457,12 +457,6 @@ final class SessionModel {
         }
     }
 
-    /// Opens or closes a thought on its row.
-    func toggleThought(messageID: String, thoughtID: String) {
-        guard let index = index(of: messageID) else { return }
-        transcript.toggleThought(thoughtID, at: index)
-    }
-
     // MARK: Transcript
 
     /// Shows what the phone kept, then follows the transcript from where that ends, until the
