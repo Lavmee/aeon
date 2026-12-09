@@ -1,7 +1,9 @@
 //! Pictures for a phone, one at a time as it shows them. Transcript lines go to phones without
 //! their pictures' bytes (`light`): a screenshot outweighs the rest of its session. Here a picture
-//! is found again by its place: the line, and its number among the line's pictures. A file a
-//! phone sent comes from the uploads folder, and from nowhere else.
+//! is found again by its place: the line, and its number among the line's pictures. A picture
+//! file Claude gave the person (`SendUserFile`) is one of its line's pictures too, read from
+//! where the line says it is. A file a phone sent comes from the uploads folder, and from nowhere
+//! else.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -31,29 +33,96 @@ pub fn of_line(index: &Index, transcript: &Path, line: u64, picture: u32) -> Res
     let mut bytes = Vec::new();
     BufReader::new(file).read_until(b'\n', &mut bytes)?;
     let value: Value = serde_json::from_slice(&bytes).context("the line is not JSON")?;
-    nth(&value, picture).with_context(|| format!("line {line} has no picture {picture}"))
+    match nth(&value, picture).with_context(|| format!("line {line} has no picture {picture}"))? {
+        Place::Inline { media_type, data } => {
+            Ok(Picture { media_type: media_type.to_string(), data: data.to_string() })
+        }
+        Place::File(path) => picture_file(Path::new(path)),
+    }
+}
+
+/// Where a line has a picture: its bytes in the line itself, or in a file the line names.
+#[derive(Debug, PartialEq)]
+enum Place<'a> {
+    Inline { media_type: &'a str, data: &'a str },
+    File(&'a str),
 }
 
 /// The `n`-th picture of a line, counted as the protocol says: the blocks of its message (or of
-/// a message sent while Claude worked), and a tool result's own blocks where the result is.
-fn nth(line: &Value, n: u32) -> Option<Picture> {
-    let blocks =
-        line.pointer("/message/content").or_else(|| line.pointer("/attachment/prompt")).and_then(Value::as_array)?;
-    let pictures = blocks.iter().flat_map(|block| match block.get("type").and_then(Value::as_str) {
-        Some("tool_result") => {
-            block.get("content").and_then(Value::as_array).map(|inner| inner.iter().collect()).unwrap_or_default()
-        }
-        _ => vec![block],
-    });
-    let image = pictures.filter(|b| b.get("type").and_then(Value::as_str) == Some("image")).nth(n as usize)?;
+/// a message sent while Claude worked), a tool result's own blocks where the result is, and after
+/// them the picture files the line's call gave the person.
+fn nth(line: &Value, n: u32) -> Option<Place<'_>> {
+    let blocks = line
+        .pointer("/message/content")
+        .or_else(|| line.pointer("/attachment/prompt"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let own: Vec<&Value> = blocks
+        .iter()
+        .flat_map(|block| match block.get("type").and_then(Value::as_str) {
+            Some("tool_result") => {
+                block.get("content").and_then(Value::as_array).map(|inner| inner.iter().collect()).unwrap_or_default()
+            }
+            _ => vec![block],
+        })
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("image"))
+        .collect();
+    let Some(image) = own.get(n as usize) else {
+        let given = given_files(line.pointer("/toolUseResult/attachments"));
+        return given.iter().filter(|file| file.picture).nth(n as usize - own.len()).map(|file| Place::File(file.path));
+    };
     let source = image.get("source")?;
     if source.get("type").and_then(Value::as_str) != Some("base64") {
         return None;
     }
-    Some(Picture {
-        media_type: source.get("media_type").and_then(Value::as_str).unwrap_or("image/png").to_string(),
-        data: source.get("data").and_then(Value::as_str)?.to_string(),
+    Some(Place::Inline {
+        media_type: source.get("media_type").and_then(Value::as_str).unwrap_or("image/png"),
+        data: source.get("data").and_then(Value::as_str)?,
     })
+}
+
+/// A file a call gave the person, as Claude Code records it with the call's result.
+#[derive(Debug, PartialEq)]
+pub struct GivenFile<'a> {
+    pub path: &'a str,
+    /// A picture a phone can ask for: one of its line's pictures, after the blocks' own.
+    pub picture: bool,
+    /// A picture's size in pixels, when Claude Code measured it.
+    pub size: Option<(u32, u32)>,
+}
+
+/// The files the call of a line gave the person, in order, from the `attachments` of the line's
+/// `toolUseResult`. A picture is one Claude Code found on this computer (`pathValidated`, and by
+/// its whole path; a file it only passed on is there by its name alone) and of a type a phone
+/// draws.
+pub fn given_files(attachments: Option<&Value>) -> Vec<GivenFile<'_>> {
+    let files = attachments.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    files
+        .iter()
+        .filter_map(|file| {
+            let path = file.get("path")?.as_str()?;
+            let flag = |key: &str| file.get(key).and_then(Value::as_bool) == Some(true);
+            let pixels = |key: &str| file.get(key).and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n as u32);
+            let found = flag("pathValidated") && Path::new(path).is_absolute();
+            Some(GivenFile {
+                path,
+                picture: flag("isImage") && found && media_type(Path::new(path)).is_some(),
+                size: pixels("image_width").zip(pixels("image_height")),
+            })
+        })
+        .collect()
+}
+
+/// A picture file, whole. Blocking.
+fn picture_file(path: &Path) -> Result<Picture> {
+    let media_type = media_type(path).context("not a picture")?;
+    let len = std::fs::metadata(path).context("the file is no longer on the Mac")?.len();
+    if len > MAX_UPLOAD_BYTES as u64 {
+        bail!("the picture is too large");
+    }
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(Picture { media_type: media_type.to_string(), data: data_encoding::BASE64.encode(&bytes) })
 }
 
 /// A picture a phone sent, from the uploads folder `dir` only. Blocking.
@@ -64,13 +133,7 @@ pub fn uploaded(dir: &Path, path: &str) -> Result<Picture> {
     if !path.starts_with(&dir) {
         bail!("only files sent from a phone can be fetched");
     }
-    let media_type = media_type(&path).context("not a picture")?;
-    let len = std::fs::metadata(&path)?.len();
-    if len > MAX_UPLOAD_BYTES as u64 {
-        bail!("the picture is too large");
-    }
-    let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(Picture { media_type: media_type.to_string(), data: data_encoding::BASE64.encode(&bytes) })
+    picture_file(&path)
 }
 
 /// How much of a picture's base64 is read for its size: its header, and a JPEG's frame header
@@ -161,19 +224,77 @@ mod tests {
             {"type": "tool_result", "tool_use_id": "t", "content": [{"type": "text", "text": "shot"}, image("B")]},
             image("C"),
         ]}});
-        let data = |n| nth(&line, n).map(|p| p.data);
-        assert_eq!(data(0).as_deref(), Some("A"));
-        assert_eq!(data(1).as_deref(), Some("B"));
-        assert_eq!(data(2).as_deref(), Some("C"));
-        assert_eq!(data(3), None);
-        assert_eq!(nth(&line, 0).unwrap().media_type, "image/jpeg");
+        let inline = |data| Some(Place::Inline { media_type: "image/jpeg", data });
+        assert_eq!(nth(&line, 0), inline("A"));
+        assert_eq!(nth(&line, 1), inline("B"));
+        assert_eq!(nth(&line, 2), inline("C"));
+        assert_eq!(nth(&line, 3), None);
 
         // A message sent while Claude worked.
         let queued = json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": [image("Q")]}});
-        assert_eq!(nth(&queued, 0).map(|p| p.data).as_deref(), Some("Q"));
+        assert_eq!(nth(&queued, 0), inline("Q"));
         // Bytes the line no longer has.
         let url = json!({"type": "user", "message": {"content": [{"type": "image", "source": {"type": "url", "url": "https://x"}}]}});
         assert_eq!(nth(&url, 0), None);
+    }
+
+    #[test]
+    fn picture_files_given_to_the_person_come_after_the_blocks_pictures() {
+        let given = |path: &str, picture: bool, validated: bool| {
+            json!({"path": path, "size": 3, "isImage": picture, "pathValidated": validated,
+                "image_width": 780, "image_height": 1688})
+        };
+        let line = json!({
+            "type": "user",
+            "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t", "content": [{"type": "text", "text": "3 files"}, image("A")]},
+            ]},
+            "toolUseResult": {"caption": "Screens", "attachments": [
+                given("/s/one.png", true, true),
+                given("/s/notes.md", false, true),
+                // Passed on from elsewhere: its name, with no file here to read.
+                given("two.png", true, false),
+                // A picture by Claude Code's reckoning, of a type no phone draws.
+                given("/s/logo.svg", true, true),
+                // Not a whole path: it would be read from wherever the daemon runs.
+                given("s/four.png", true, true),
+                given("/s/three.JPG", true, true),
+            ]},
+        });
+        assert_eq!(nth(&line, 0), Some(Place::Inline { media_type: "image/jpeg", data: "A" }));
+        assert_eq!(nth(&line, 1), Some(Place::File("/s/one.png")));
+        assert_eq!(nth(&line, 2), Some(Place::File("/s/three.JPG")));
+        assert_eq!(nth(&line, 3), None);
+        let files = given_files(line.pointer("/toolUseResult/attachments"));
+        assert_eq!(files.iter().map(|f| f.picture).collect::<Vec<_>>(), vec![true, false, false, false, false, true]);
+        assert_eq!(files[0], GivenFile { path: "/s/one.png", picture: true, size: Some((780, 1688)) });
+        // A result that gave nothing, or whose `attachments` are something else.
+        assert!(given_files(None).is_empty());
+        assert!(given_files(Some(&json!("none"))).is_empty());
+        assert!(given_files(Some(&json!([{"name": "x"}, 7]))).is_empty());
+    }
+
+    #[test]
+    fn a_picture_file_given_is_read_where_the_line_says() {
+        let dir = scratch("given");
+        let shot = dir.join("shot.png");
+        std::fs::write(&shot, [1u8, 2, 3]).unwrap();
+        let result = |path: &std::path::Path| {
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]},
+                "toolUseResult": {"attachments": [{"path": path, "size": 3, "isImage": true, "pathValidated": true}]}})
+        };
+        let path = dir.join("s.jsonl");
+        let lines = [result(&shot), result(&dir.join("gone.png"))];
+        std::fs::write(&path, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let index = Index::default();
+        assert_eq!(
+            of_line(&index, &path, 0, 0).unwrap(),
+            Picture { media_type: "image/png".into(), data: "AQID".into() }
+        );
+        // Cleared away since: an error, as for a line without the picture.
+        assert!(of_line(&index, &path, 1, 0).is_err());
+        assert!(of_line(&index, &path, 0, 1).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

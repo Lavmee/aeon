@@ -14,6 +14,13 @@ struct StepGroupView: View {
             switch call.tool.lone {
             case .plan:
                 PlanCard(call: call, plan: model.transcript.tools[call.toolUseId]?.planText ?? "")
+            case .files:
+                if let given = call.given {
+                    GivenFilesView(files: given)
+                } else {
+                    // Under way, or it gave nothing: a step like any other.
+                    steps
+                }
             default:
                 QuestionAnswersView(call: call)
             }

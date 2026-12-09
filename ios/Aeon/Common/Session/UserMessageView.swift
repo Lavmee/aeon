@@ -14,20 +14,12 @@ struct UserMessageView: View {
         let pictures = files.filter(AttachedFiles.isImage).map(model.uploadItem) + message.pictures.map(model.pictureItem)
         VStack(alignment: .trailing, spacing: message.state == .failed ? 2 : 4) {
             if !pictures.isEmpty {
-                PictureGrid(pictures: pictures, host: model.pictureHost) { model.shownPicture = $0 }
+                PictureGrid(pictures: pictures, host: model.pictureHost) { model.show($0, among: pictures) }
                     .padding(.bottom, 2)
             }
             // Other files, by name: they are on the Mac, not here.
             ForEach(files.filter { !AttachedFiles.isImage($0) }, id: \.self) { path in
-                Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "doc")
-                    .textStyle(.footnote, weight: .medium)
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.fillMuted, in: .capsule)
-                    .accessibilityLabel("Attachment: \(URL(fileURLWithPath: path).lastPathComponent)")
+                FileChip(path: path)
             }
             if !text.isEmpty {
                 HStack(spacing: 4) {
@@ -186,51 +178,5 @@ private struct WaitingActions: View {
         Text("·")
             .foregroundStyle(.inkSecondary)
             .accessibilityHidden(true)
-    }
-}
-
-/// A message's pictures at the trailing edge: one at its proportions, several as a grid of
-/// squares three across. Their size never waits for the bytes (the Mac tells a picture's size with
-/// its line), so the message's height is known before they load.
-private struct PictureGrid: View {
-    let pictures: [PictureItem]
-    let host: RemoteHost
-    let onOpen: (PictureKey) -> Void
-
-    /// One picture fits in this box; one of unknown proportions fills it as a square.
-    private static let box = CGSize(width: 240, height: 280)
-
-    var body: some View {
-        if pictures.count == 1, let picture = pictures.first {
-            tile(picture, size: Self.size(of: picture.aspect))
-        } else {
-            VStack(alignment: .trailing, spacing: 4) {
-                ForEach(Array(stride(from: 0, to: pictures.count, by: 3)), id: \.self) { start in
-                    HStack(spacing: 4) {
-                        ForEach(pictures[start..<min(start + 3, pictures.count)]) { tile($0, size: CGSize(width: 96, height: 96)) }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The largest size at the proportions that fits the box, and not thinner than a finger.
-    private static func size(of aspect: CGFloat?) -> CGSize {
-        guard let aspect else { return CGSize(width: 200, height: 200) }
-        let size = aspect >= box.width / box.height
-            ? CGSize(width: box.width, height: box.width / aspect)
-            : CGSize(width: box.height * aspect, height: box.height)
-        return CGSize(width: max(size.width, 72), height: max(size.height, 72))
-    }
-
-    private func tile(_ picture: PictureItem, size: CGSize) -> some View {
-        Button { onOpen(picture.key) } label: {
-            PictureView(key: picture.key, host: host)
-                .frame(width: size.width, height: size.height)
-                .clipShape(.rect(cornerRadius: 16, style: .continuous))
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Open full screen")
     }
 }

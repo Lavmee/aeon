@@ -279,7 +279,7 @@ struct TranscriptState: Sendable {
         case .question: openQuestions.append(callId)
         default: break
         }
-        // A plan to approve and questions to answer stand in the chat on their own.
+        // A plan to approve, questions to answer and files given stand in the chat on their own.
         if !traits.standsAlone, let open = openGroupIndex, open == messages.count - 1,
            var group = messages[open].custom?.value(as: StepGroup.self) {
             group.calls.append(call)
@@ -337,12 +337,21 @@ struct TranscriptState: Sendable {
             }
         }
         let questions = tools[callId]?.questions ?? []
+        var given: GivenFiles?
+        if !result.isError, case .files(let caption, let paths) = tools[callId]?.kind {
+            let words = caption?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pictures = result.pictures.map { LinePicture(line: line, place: $0) }
+            // A result that doesn't tell what it gave: the files as the call named them.
+            let told = !pictures.isEmpty || !result.files.isEmpty
+            given = GivenFiles(caption: words?.isEmpty == false ? words : nil, pictures: pictures, files: told ? result.files : paths)
+        }
         updateCall(callId) { call in
             call.state = result.isError ? .failed : .done
             call.resultPreview = Self.preview(output)
             if call.tool.lone == .questions, !result.isError {
                 call.answers = QuestionAnswer.answers(to: questions, from: result.answers)
             }
+            call.given = given
         }
         // A failed edit changed nothing.
         if result.isError, let diff = call(callId)?.diff {

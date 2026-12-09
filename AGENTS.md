@@ -384,6 +384,15 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   a `tool_result` its own) or by the path of a file uploaded from the phone, only from the uploads
   folder. The adapter numbers a record's pictures by the same rule; change one, change both. The
   image cache is `Shared/Pictures.swift` (memory and Caches).
+- Files Claude gives the person (`SendUserFile`) aren't in the transcript: the call's result
+  names them (`attachments` in `toolUseResult`: the path, the size, whether it is a picture). The
+  adapter gives the pictures among them as the result's pictures, numbered after the line's own
+  and each with its `path`, and the other files by path (`images::given_files`, one rule for the
+  record and for `image`); the daemon reads a picture from that path when a phone asks, so one
+  cleared from a temporary folder since no longer loads. The apps show the call as a message of
+  its own (`ToolTraits.Lone.files`, `Session/GivenFilesView.swift`): Claude's caption, the
+  pictures whole (`PictureGrid`), the other files by name, which stay on the Mac. The viewer
+  pages through the pictures a picture came with (`SessionModel.show`).
 
 ## What to know about DeepSeek Harness
 

@@ -45,7 +45,7 @@ struct StepSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .pictureViewer($shownPicture, host: model.pictureHost)
+        .pictureViewer($shownPicture, among: detail.pictures, host: model.pictureHost)
     }
 
     private var kind: StepKind { ToolTraits(detail.tool).step }

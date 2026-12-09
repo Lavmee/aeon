@@ -6,7 +6,9 @@
 //!
 //! A line too big to go whole is read as `light` gives it to a phone that takes lines: its texts
 //! cut and its pictures without their bytes, so both phones show the same. A record's pictures
-//! never carry their bytes: a client asks for them by their number (`images`).
+//! never carry their bytes: a client asks for them by their number (`images`). The files Claude
+//! gave the person (`SendUserFile`) come with the call's result, the pictures among them as
+//! pictures of its line.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -93,6 +95,8 @@ struct ResultExtra {
     #[serde(rename = "structuredPatch")]
     patch: Option<Value>,
     answers: Option<Map<String, Value>>,
+    /// The files the call gave the person, as `images::given_files` reads them.
+    attachments: Option<Value>,
 }
 
 /// The record of transcript line `line`: empty for a line with nothing to draw, or not JSON.
@@ -237,10 +241,28 @@ fn user_items(content: Option<&Value>, result: Option<&RawValue>) -> Vec<Item> {
                             output,
                             hunks: hunks.clone(),
                             pictures: result_pictures,
+                            files: Vec::new(),
                             answers,
                         }));
                     }
                     _ => {}
+                }
+            }
+            // What the line's call gave the person: the pictures numbered after the blocks' own,
+            // as `images` finds them, the other files by path.
+            if let Some(Item::Result(result)) = items.iter_mut().find(|item| matches!(item, Item::Result(_))) {
+                for file in crate::images::given_files(extra.attachments.as_ref()) {
+                    if file.picture {
+                        result.pictures.push(Picture {
+                            index: next_picture,
+                            width: file.size.map(|s| s.0),
+                            height: file.size.map(|s| s.1),
+                            path: Some(file.path.to_string()),
+                        });
+                        next_picture += 1;
+                    } else {
+                        result.files.push(file.path.to_string());
+                    }
                 }
             }
             if !texts.is_empty() || !pictures.is_empty() {
@@ -286,7 +308,7 @@ fn picture(block: &Value, index: u32) -> Picture {
     let size = given("width")
         .zip(given("height"))
         .or_else(|| source.and_then(|s| s.get("data")).and_then(Value::as_str).and_then(crate::images::dimensions));
-    Picture { index, width: size.map(|s| s.0), height: size.map(|s| s.1) }
+    Picture { index, width: size.map(|s| s.0), height: size.map(|s| s.1), path: None }
 }
 
 /// The reply Claude Code writes for a turn an error cut short (a limit, sign-in, the API).
@@ -565,6 +587,9 @@ pub fn tool(name: &str, input: &Value) -> Tool {
         "TodoWrite" => ToolKind::Todo { items: plan_items(input.get("todos"), Some("activeForm")) },
         "AskUserQuestion" => ToolKind::Question { questions: questions(input) },
         "ExitPlanMode" => ToolKind::Plan { plan: owned("plan").unwrap_or_default() },
+        "SendUserFile" => {
+            ToolKind::Files { caption: owned("caption").filter(|c| !c.trim().is_empty()), paths: sent(input) }
+        }
         "mcp__ccd_turn__update_plan" => progress(input),
         "mcp__ccd_turn__wrap_up" => next_step(input),
         _ if name.starts_with(DESKTOP_APP) || name == "ToolSearch" => ToolKind::Internal,
@@ -607,6 +632,16 @@ fn subject(name: &str, input: &Value) -> Option<Subject> {
         }
         // An agent is named by its type and what it was sent to do, which the kind has.
         "Task" | "Agent" => return None,
+        // What Claude says of the files; without words, the file when it is one.
+        "SendUserFile" => {
+            if let Some(caption) = text("caption").map(str::trim).filter(|c| !c.is_empty()) {
+                return some(first_line(caption));
+            }
+            return match sent(input).as_slice() {
+                [file] => Some(Subject::Path(file.clone())),
+                _ => None,
+            };
+        }
         _ => {}
     }
     for key in NAMING_KEYS {
@@ -694,6 +729,17 @@ fn questions(input: &Value) -> Vec<Question> {
                 multi_select: item.get("multiSelect").and_then(Value::as_bool) == Some(true),
             })
         })
+        .collect()
+}
+
+/// The files a `SendUserFile` call names: a path each, or, for one passed on from elsewhere, its
+/// name.
+fn sent(input: &Value) -> Vec<String> {
+    let files = input.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    files
+        .iter()
+        .filter_map(|file| file.as_str().or_else(|| file.get("file_name")?.as_str()))
+        .map(str::to_string)
         .collect()
 }
 
@@ -916,6 +962,47 @@ mod tests {
         assert_eq!((text.as_str(), numbers(pictures)), ("look", vec![0, 3]));
         let Item::Result(result) = &got[1] else { panic!("{got:?}") };
         assert_eq!((result.output.as_str(), numbers(&result.pictures)), ("shot", vec![1, 2]));
+    }
+
+    #[test]
+    fn files_given_to_the_person_come_with_the_call_s_result() {
+        let given = |path: &str, picture: bool| {
+            json!({"path": path, "size": 9, "isImage": picture, "media_type": "x", "pathValidated": true,
+                "image_width": 780, "image_height": 1688})
+        };
+        let image = json!({"type": "image", "source": {"type": "base64", "data": "AAAA"}});
+        let got = items(json!({
+            "type": "user",
+            "toolUseResult": {"caption": "Screens", "display": "render",
+                "attachments": [given("/s/one.png", true), given("/s/notes.md", false), given("/s/two.png", true)]},
+            "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "f", "content": [{"type": "text", "text": "3 files delivered to user."}, image]},
+            ]},
+        }));
+        let Item::Result(result) = &got[0] else { panic!("{got:?}") };
+        // Numbered after the result's own picture, where `images` finds each file.
+        let file = |index, path: &str| Picture { index, width: Some(780), height: Some(1688), path: Some(path.into()) };
+        assert_eq!(result.pictures[1..], [file(1, "/s/one.png"), file(2, "/s/two.png")]);
+        assert_eq!(result.files, vec!["/s/notes.md"]);
+        assert_eq!(result.output, "3 files delivered to user.");
+
+        let call = tool(
+            "SendUserFile",
+            &json!({"files": ["/s/one.png", {"file_name": "kept.pdf"}], "caption": " Screens\nof it ", "status": "normal"}),
+        );
+        assert_eq!(
+            call.kind,
+            ToolKind::Files {
+                caption: Some(" Screens\nof it ".into()),
+                paths: vec!["/s/one.png".into(), "kept.pdf".into()]
+            }
+        );
+        assert_eq!(call.subject, Some(Subject::Text("Screens".into())));
+        assert_eq!(call.args.len(), 3, "a permission's card shows what the call was given");
+        let bare = |files: Value| tool("SendUserFile", &json!({"files": files, "caption": " "}));
+        assert_eq!(bare(json!(["/s/one.png"])).subject, Some(Subject::Path("/s/one.png".into())));
+        assert_eq!(bare(json!(["/s/one.png", "/s/two.png"])).subject, None);
+        assert_eq!(bare(json!(["a"])).kind, ToolKind::Files { caption: None, paths: vec!["a".into()] });
     }
 
     #[test]

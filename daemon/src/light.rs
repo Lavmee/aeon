@@ -64,12 +64,12 @@ pub fn line(raw: &[u8]) -> Cow<'_, [u8]> {
     }
     let Ok(mut value) = serde_json::from_slice::<Value>(raw) else { return Cow::Borrowed(raw) };
     if let Value::Object(map) = &mut value {
-        let edit = map.get("toolUseResult").and_then(edit_result);
+        let result = map.get("toolUseResult").and_then(kept_result);
         for field in UNREAD {
             map.remove(field);
         }
-        if let Some(edit) = edit {
-            map.insert("toolUseResult".into(), edit);
+        if let Some(result) = result {
+            map.insert("toolUseResult".into(), result);
         }
     }
     lighten(&mut value);
@@ -107,15 +107,22 @@ fn queued_command(raw: &[u8], timestamp: Option<String>) -> Option<Vec<u8>> {
     serde_json::to_vec(&stub).ok()
 }
 
-/// An edit's or a write's result as the phone's changes screen reads it: whether it made the file,
-/// and its hunks (`oldStart`, `newStart`, the lines with their signs), without the file itself.
-fn edit_result(result: &Value) -> Option<Value> {
-    let patch = result.get("structuredPatch")?;
-    let mut edit = json!({ "structuredPatch": patch });
-    if let Some(kind) = result.get("type").and_then(Value::as_str) {
-        edit["type"] = kind.into();
+/// What a tool's result tells beside its text. Of an edit's or a write's, what the phone's changes
+/// screen reads: whether it made the file, and its hunks (`oldStart`, `newStart`, the lines with
+/// their signs), without the file itself. Of a call that gave the person files, the files
+/// (`attachments`): a picture among them is found again by its place there (`images`).
+fn kept_result(result: &Value) -> Option<Value> {
+    let mut kept = serde_json::Map::new();
+    if let Some(patch) = result.get("structuredPatch") {
+        kept.insert("structuredPatch".into(), patch.clone());
+        if let Some(kind) = result.get("type").and_then(Value::as_str) {
+            kept.insert("type".into(), kind.into());
+        }
     }
-    Some(edit)
+    if let Some(files) = result.get("attachments").filter(|files| files.is_array()) {
+        kept.insert("attachments".into(), files.clone());
+    }
+    (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
 /// Whether the line has a thinking block's signature with something in it.
@@ -267,6 +274,19 @@ mod tests {
         let v: Value = serde_json::from_slice(&line(&raw)).unwrap();
         assert_eq!(v["toolUseResult"], json!({"type": "update", "structuredPatch": patch}));
         assert!(line(&raw).len() < 1000);
+    }
+
+    #[test]
+    fn files_given_to_the_person_stay_with_their_result() {
+        let files = json!([{"path": "/s/one.png", "size": 3, "isImage": true, "pathValidated": true}]);
+        let raw = serde_json::to_vec(&json!({
+            "type": "user",
+            "toolUseResult": {"caption": "c".repeat(50_000), "attachments": files},
+            "message": {"content": [{"type": "tool_result", "content": "1 file delivered to user."}]},
+        }))
+        .unwrap();
+        let v: Value = serde_json::from_slice(&line(&raw)).unwrap();
+        assert_eq!(v["toolUseResult"], json!({"attachments": files}));
     }
 
     #[test]

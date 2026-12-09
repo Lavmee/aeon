@@ -538,6 +538,26 @@ struct ProtocolTests {
         #expect(history?["before_line"] as? Int == 9)
     }
 
+    @Test func readsTheFilesACallGaveThePerson() throws {
+        // As `files_given_read_by_the_names_the_apps_decode` in `proto/src/timeline.rs` writes them.
+        let frame = Data(#"{"type":"record","line":7,"items":[{"type":"call","id":"c","tool":{"name":"SendUserFile","subject":{"text":"Two screens"},"kind":"files","caption":"Two screens","paths":["/a/1.png","/a/notes.md"],"args":{"status":"normal"}}},{"type":"result","call":"c","output":"2 files delivered to user.","pictures":[{"index":0,"width":780,"height":1688,"path":"/a/1.png"}],"files":["/a/notes.md"]}]}"#.utf8)
+        guard case .record(let line) = try #require(Response.record(fromFrame: frame)) else { Issue.record("record"); return }
+        guard case .call(_, let tool) = line.record.items[0], case .result(let result) = line.record.items[1] else {
+            Issue.record("items"); return
+        }
+        #expect(tool.kind == .files(caption: "Two screens", paths: ["/a/1.png", "/a/notes.md"]))
+        // A message of its own in the chat, not a step among the others.
+        #expect(ToolTraits(tool).lone == .files)
+        #expect(result.pictures == [PicturePlace(index: 0, width: 780, height: 1688, path: "/a/1.png")])
+        #expect(result.files == ["/a/notes.md"])
+        // A call that names nothing, and a result from a Mac that tells of no files.
+        let bare = try JSONDecoder().decode(Tool.self, from: Data(#"{"name":"SendUserFile","kind":"files"}"#.utf8))
+        #expect(bare.kind == .files(caption: nil, paths: []))
+        let plain = try JSONDecoder().decode(CallResult.self, from: Data(#"{"call":"c","output":"ok","pictures":[{"index":2}]}"#.utf8))
+        #expect(plain.files.isEmpty)
+        #expect(plain.pictures == [PicturePlace(index: 2)])
+    }
+
     @Test func parsesPairingLinks() {
         let id = String(repeating: "ab", count: 32)
         let link = PairingLink("aeon://pair?id=\(id)&token=tok&name=Sam%27s%20Mac")
