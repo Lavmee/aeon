@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes this Mac the GitHub Actions runner that builds Aeon for iOS (.github/workflows/ios.yml):
-# the core and its tests on the simulator, the app, and later archives for TestFlight.
+# the core and its tests on the simulator, and the app.
 #
 #   scripts/setup-mac-runner.sh [--token TOKEN] [--name NAME] [--reconfigure]
 #
@@ -144,4 +144,3 @@ if pmset -g | grep -qE '^ *sleep +[1-9]'; then
   echo "  · the Mac sleeps when idle, and a sleeping runner takes no jobs: System Settings ›"
   echo "    Energy › Prevent automatic sleeping when the display is off (or: sudo pmset -c sleep 0)"
 fi
-echo "The first archive for TestFlight may ask to use your signing key: Always Allow."

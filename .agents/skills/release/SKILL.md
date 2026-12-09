@@ -143,9 +143,24 @@ starting.
 ## TestFlight
 
 - `gh workflow run TestFlight` (`.github/workflows/testflight.yml`) archives the official build
-  (`AEON_CHAT_SDK=1`) on the owner's Mac and uploads it to App Store Connect. Start it only when
+  (`AEON_CHAT_SDK=1`) on GitHub's runner and uploads it to App Store Connect. Start it only when
   the owner asks for a TestFlight build in so many words.
 - Before it, the `iOS` workflow is green on the same commit.
+- It runs on the `xcode-27` image with the Xcode the app is developed with (`DEVELOPER_DIR` in the
+  workflow). When the owner's Xcode moves on, the workflow follows, once the image has that one
+  (`images/macos/xcode-27-arm64-Readme.md` in `actions/runner-images`).
+- The private ForeskoChatSDK comes with a read-only deploy key of `Foresko/ForeskoChatSDK`, whose
+  private half is the secret `CHAT_SDK_KEY`. A new one, run by the owner:
+
+  ```sh
+  ssh-keygen -t ed25519 -N '' -C 'aeon TestFlight' -f chat-sdk-key
+  gh repo deploy-key add chat-sdk-key.pub -R Foresko/ForeskoChatSDK -t 'aeon TestFlight'
+  gh secret set CHAT_SDK_KEY -R Lavmee/aeon < chat-sdk-key
+  rm chat-sdk-key chat-sdk-key.pub
+  ```
+
+- Nothing of the run is cached or kept as an artifact: the repository is public, and the SDK in
+  either would be open to anyone.
 - Signing and the upload go through the App Store Connect API key in the secrets `ASC_KEY_ID`,
   `ASC_ISSUER_ID` and `ASC_KEY`. The key has the Admin role: App Manager isn't let near cloud
   distribution certificates, and without them there is no App Store profile.
@@ -153,9 +168,7 @@ starting.
   as App Store Connect takes no suffix. Built from a branch, it is the project's
   `MARKETING_VERSION`.
 - The build number is the time: `YYYYMMDD.HHMM` in UTC.
-- The runner doesn't clean its folder between runs, so the workflow removes
-  `Signing.local.xcconfig` before archiving. It also checks that ForeskoChatSDK went into the
-  build.
+- The workflow checks that ForeskoChatSDK went into the build.
 
 ## Rust and dependencies
 
@@ -169,8 +182,8 @@ starting.
 
 ## The runners
 
-The workflows run on the owner's machines, but for the push relay's image (`CI`) and releases
-(`Release`), which run on GitHub's own runners.
+The workflows run on the owner's machines, but for the push relay's image (`CI`), releases
+(`Release`) and `TestFlight`, which run on GitHub's own runners.
 
 ### The Linux runner
 
