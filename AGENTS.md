@@ -167,8 +167,10 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   `rank`, `raises_open: false`), which the apps get with `list_agents` and go by
   (`AgentInfo.canMoveOpen`). Up is possible
   through an answer to a permission: "Allow All Edits" is `setMode acceptEdits` in
-  `updated_permissions`, as "Yes, allow all edits" in Claude Code; the desktop follows the mode the
-  process reports (`system/status`) and switches its menu itself. A session at the desktop can't
+  `updated_permissions`, as "Yes, allow all edits" in Claude Code, and "Allow and Use Auto"
+  (`allow_always` with the scope `auto`, offered on any call's permission in a session below Auto)
+  is `setMode auto`, which Claude Code takes unless `disableAutoMode` is set; the desktop follows
+  the mode the process reports (`system/status`) and switches its menu itself. A session at the desktop can't
   change its own model and effort (`set_session_model` refuses "self"), so the mod substitutes them
   in every request of the main loop (`turn.step`), keeps the phone's choice in `$.state`
   (`plugin/types/index.d.ts`), and over the field on the Mac draws "📱 From the phone: …" with an
@@ -260,6 +262,10 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   with `open -g`, only while the app runs (`Sidebar::take_in`): the app imports the transcript as
   a session of its own, on the same file, opens it and comes to the front (its own handler of the
   link focuses the window, `-g` or not); it starts no Claude there until a message is sent in it.
+  The session's mode there is the `permissionMode` of the last message in the transcript's last
+  256 KB, and the app's default, "Ask", when a longer turn followed that message: a session
+  started in Auto mostly comes out asking, and the link takes nothing but `session`. Getting Auto
+  back from the phone is the "Allow and Use Auto" answer to a permission.
   Not earlier: the app won't import while a process is in a turn there, and a process it started
   beside the daemon's would fork the history. Its other links don't fit: `claude://code/new` only
   fills in a draft, and the desktop's `start_session` would tie the session to the one whose mod

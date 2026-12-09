@@ -1561,13 +1561,19 @@ final class SessionModel {
     }
 
     /// The mode the session goes on in after the reply: a plan's, or the agent's that edits
-    /// without asking.
+    /// without asking, or its Auto.
     private func mode(after reply: Reply) -> String? {
         switch reply {
         case .approve(let mode): mode
         case .allowAlways("edits"): agentInfo?.mode(of: .acceptEdits)?.id
+        case .allowAlways("auto"): agentInfo?.mode(of: .auto)?.id
         default: nil
         }
+    }
+
+    /// Whether the agent has a mode of this kind among those a person picks.
+    func offersMode(_ kind: AgentMode.Kind) -> Bool {
+        agentInfo?.mode(of: kind)?.offered == true
     }
 
     /// What one of the agent's modes is; none until the Mac has listed them.

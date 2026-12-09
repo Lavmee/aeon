@@ -10,6 +10,25 @@ use serde_json::{Map, Value, json};
 /// The plan's modes a phone offers, as Claude Code names them: asking before each edit, or not.
 const PLAN_MODES: [&str; 2] = ["default", "acceptEdits"];
 
+/// The scopes Claude allows from now on, each a permission mode the session goes on in.
+const EDITS: &str = "edits";
+const AUTO: &str = "auto";
+
+/// The mode that lets a scope through: the answer to any call may set the session's mode, which
+/// is the only way up for a session open in the desktop app, whose own switch only lowers it from
+/// within. Claude Code leaves the mode as it is where Auto is turned off (`disableAutoMode`).
+fn mode_of(scope: &str) -> Option<&'static str> {
+    match scope {
+        EDITS => Some("acceptEdits"),
+        AUTO => Some("auto"),
+        _ => None,
+    }
+}
+
+fn always(scope: &str) -> Offer {
+    Offer::AllowAlways { scope: scope.into() }
+}
+
 /// What Claude asks about the call, and the replies it takes.
 pub fn ask(tool: &Tool) -> Ask {
     // Every refusal carries what Claude reads of it: the person's note, or that the questions
@@ -22,9 +41,9 @@ pub fn ask(tool: &Tool) -> Ask {
         }
         // Claude Code's "Yes, allow all edits" lets every file change through, new files too.
         ToolKind::Edit { .. } | ToolKind::Write { .. } => {
-            (AskKind::Permission, vec![Offer::Allow, Offer::AllowAlways { scope: "edits".into() }, deny])
+            (AskKind::Permission, vec![Offer::Allow, always(EDITS), always(AUTO), deny])
         }
-        _ => (AskKind::Permission, vec![Offer::Allow, deny]),
+        _ => (AskKind::Permission, vec![Offer::Allow, always(AUTO), deny]),
     };
     Ask { kind, offers }
 }
@@ -74,8 +93,8 @@ pub fn verdict(reply: Reply, tool: &Tool, input: &Value) -> Result<Verdict, Stri
         |message| Verdict { decision: DesktopDecision::Deny, message, updated_input: None, updated_permissions: None };
     Ok(match reply {
         Reply::Allow => allow(None, None),
-        // Claude Code's own "Yes, allow all edits": the session takes edits without asking.
-        Reply::AllowAlways { .. } => allow(None, Some(set_mode("acceptEdits"))),
+        // As Claude Code's own "Yes, allow all edits": the session goes on in the scope's mode.
+        Reply::AllowAlways { scope } => allow(None, mode_of(&scope).map(set_mode)),
         Reply::Deny { message } | Reply::Revise { message } => deny(message),
         Reply::Answers { answers } => allow(Some(with_answers(input, &answers)), None),
         Reply::Approve { mode } => allow(None, mode.as_deref().map(set_mode)),
@@ -144,6 +163,7 @@ mod tests {
         assert!(verdict(Reply::Approve { mode: None }, &command, &input).is_err());
         let always = Reply::AllowAlways { scope: "edits".into() };
         assert!(verdict(always.clone(), &command, &input).is_err(), "a command can't turn on accepting edits");
+        assert!(verdict(Reply::AllowAlways { scope: "everything".into() }, &command, &input).is_err());
         let write = json!({"file_path": "/a", "content": "x"});
         assert!(verdict(always, &tool("Write", &write), &write).is_ok(), "a new file is an edit too");
         let plan = tool("ExitPlanMode", &json!({"plan": "x"}));
@@ -157,6 +177,21 @@ mod tests {
         let verdict = verdict(reply, &tool("Edit", &input), &input).unwrap();
         assert_eq!(verdict.updated_permissions.unwrap()[0]["mode"], "acceptEdits");
         assert_eq!(verdict.updated_input, None, "the edit runs as Claude asked it");
+    }
+
+    #[test]
+    fn any_call_can_put_the_session_in_auto() {
+        let input = json!({"command": "ls"});
+        let reply = Reply::AllowAlways { scope: "auto".into() };
+        let verdict = verdict(reply, &tool("Bash", &input), &input).unwrap();
+        assert_eq!(verdict.decision, DesktopDecision::Allow);
+        assert_eq!(
+            verdict.updated_permissions.unwrap(),
+            json!([{"type": "setMode", "mode": "auto", "destination": "session"}])
+        );
+        let questions = json!({"questions": []});
+        let auto = Reply::AllowAlways { scope: "auto".into() };
+        assert!(super::verdict(auto, &tool("AskUserQuestion", &questions), &questions).is_err());
     }
 
     #[test]

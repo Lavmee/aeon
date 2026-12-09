@@ -53,7 +53,7 @@ pub enum Offer {
     /// The call runs, this once.
     Allow,
     /// The call runs, and so do the calls of `scope` from now on without asking: `edits`, the
-    /// session's file edits.
+    /// session's file edits; `auto`, what the agent's mode that decides by itself lets through.
     AllowAlways { scope: String },
     /// The call doesn't run; with `note`, the agent reads why (`Reply::Deny`'s `message`).
     Deny {
