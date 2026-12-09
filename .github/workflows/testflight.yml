@@ -6,10 +6,28 @@
 #
 # Nothing here is cached or kept as an artifact: the repository is public, and the SDK in either
 # would be open to anyone.
+#
+# Built from a tag, the build also goes to TestFlight's external testers (the external job and
+# scripts/testflight-external.mjs): the external group, What to Test from the release's feat, fix
+# and perf commits, and Beta App Review. `-f external=false` keeps it internal; `-f build=<number>`
+# gives an uploaded build to them without building anything.
 name: TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      external:
+        description: Built from a tag, give the build to the external testers too
+        type: boolean
+        default: true
+      build:
+        description: Build nothing, give this uploaded build (its number) to the external testers
+        type: string
+        default: ""
+      what_to_test:
+        description: What to Test for the external testers, in place of the release's commits
+        type: string
+        default: ""
 
 concurrency:
   group: testflight
@@ -17,8 +35,12 @@ concurrency:
 
 jobs:
   upload:
+    if: inputs.build == ''
     runs-on: xcode-27
     timeout-minutes: 90
+    outputs:
+      build: ${{ steps.number.outputs.build }}
+      version: ${{ steps.archive.outputs.version }}
     env:
       # The Xcode the app is developed with: the image's default one is older.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -65,7 +87,11 @@ jobs:
       # Each upload needs a build number of its own, higher than the last: the time does it, and
       # stays above those uploaded from Xcode by hand.
       - name: Build number
-        run: echo "BUILD=$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))" >> "$GITHUB_ENV"
+        id: number
+        run: |
+          build="$(date -u +%Y%m%d).$((10#$(date -u +%H%M)))"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
       # The app's version is the release's: built from the tag v0.5.0, it is 0.5.0. App Store
       # Connect takes no suffix, so v0.6.0-rc.1 is 0.6.0. Built from a branch, it is the project's.
@@ -80,6 +106,7 @@ jobs:
 
       # The official app, with its chat: the private ForeskoChatSDK, not the open one of ios/AeonChat.
       - name: Archive
+        id: archive
         env:
           AEON_CHAT_SDK: "1"
           ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
@@ -93,7 +120,9 @@ jobs:
             || { echo "::error::the archive has the open chat, not ForeskoChatSDK"; exit 1; }
           # Declared in the project, so that no build waits in TestFlight for the export question.
           plist="$ARCHIVE/Products/Applications/Aeon.app/Info.plist"
-          echo "Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") ($BUILD)"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version ($BUILD)"
           echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"
 
       - name: Upload to TestFlight
@@ -121,3 +150,51 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
           echo "Build $BUILD uploaded: it shows in TestFlight once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
+
+  # Apple processes the build before it can go anywhere, which takes minutes and needs no Mac: this
+  # waits on GitHub's Linux runner. The group is the repository variable TESTFLIGHT_GROUP, or the
+  # only external group there is. Beta App Review needs the app's Test Information in App Store
+  # Connect, which the owner fills in.
+  external:
+    needs: upload
+    # Runs after the upload, or by itself when given a build: a skipped upload doesn't stop it.
+    if: >-
+      !cancelled() && (inputs.build != '' ||
+      (github.ref_type == 'tag' && inputs.external && needs.upload.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tags, for the commits since the last release.
+          fetch-depth: 0
+
+      # What to Test is the subjects of the feat, fix and perf commits since the last release
+      # (prereleases don't count), as testers read them: no type, a capital letter.
+      - name: What to Test
+        env:
+          GIVEN: ${{ inputs.what_to_test }}
+        run: |
+          if [ -n "$GIVEN" ]; then
+            notes=$GIVEN
+          else
+            last=$(git describe --tags --abbrev=0 --exclude '*-*' HEAD^ 2>/dev/null || true)
+            notes=$(git log --no-merges --format=%s ${last:+"$last..HEAD"} \
+              | sed -nE 's/^(feat|fix|perf)(\([^)]*\))?!?: (.+)$/\3/p' \
+              | awk '{ print "- " toupper(substr($0, 1, 1)) substr($0, 2) }')
+            [ -n "$notes" ] || notes="Fixes and improvements."
+          fi
+          printf '%s\n' "$notes"
+          { echo "WHAT_TO_TEST<<WHAT_TO_TEST_END"; printf '%s\n' "$notes"; echo "WHAT_TO_TEST_END"; } >> "$GITHUB_ENV"
+
+      - name: External testers
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          BUILD: ${{ inputs.build || needs.upload.outputs.build }}
+          VERSION: ${{ needs.upload.outputs.version }}
+          TESTFLIGHT_GROUP: ${{ vars.TESTFLIGHT_GROUP }}
+        run: |
+          BUNDLE_ID=$(sed -n 's/^AEON_BUNDLE_ID *= *//p' ios/Aeon/Signing.xcconfig) node scripts/testflight-external.mjs

@@ -171,6 +171,19 @@ starting.
   `MARKETING_VERSION`.
 - The build number is the time: `YYYYMMDD.HHMM` in UTC.
 - The workflow checks that ForeskoChatSDK went into the build.
+- Built from a tag, the build also goes to the external testers: the `external` job
+  (`scripts/testflight-external.mjs`, on GitHub's Linux runner) waits until Apple has processed it,
+  writes its What to Test, adds it to the external group and submits it to Beta App Review.
+  - The group is the repository variable `TESTFLIGHT_GROUP`, or the only external group the app
+    has.
+  - What to Test is the subjects of the `feat`, `fix` and `perf` commits since the last release,
+    in English; `-f what_to_test=...` gives other words.
+  - Beta App Review takes the app's Test Information in App Store Connect (a contact, notes for the
+    reviewer), which the owner fills in. The first build of each version waits for the review, up
+    to a day; later builds of the same version usually don't.
+  - `-f external=false` keeps a build internal. `-f build=<number>` builds nothing and gives an
+    uploaded build to the external testers: a build from before this job, or one whose review
+    submission failed.
 
 ## Rust and dependencies
 
