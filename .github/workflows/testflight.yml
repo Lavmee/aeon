@@ -22,8 +22,6 @@ jobs:
     env:
       # The Xcode the app is developed with: the image's default one is older.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
-      EXPORT: ${{ runner.temp }}/export
       KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
@@ -83,6 +81,7 @@ jobs:
       - name: Archive
         env:
           AEON_CHAT_SDK: "1"
+          ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
         run: |
           xcodebuild -quiet -project ios/Aeon/Aeon.xcodeproj -scheme Aeon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -scmProvider system \
@@ -97,6 +96,9 @@ jobs:
           echo "ITSAppUsesNonExemptEncryption: $(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>&1)"
 
       - name: Upload to TestFlight
+        env:
+          ARCHIVE: ${{ runner.temp }}/Aeon.xcarchive
+          EXPORT: ${{ runner.temp }}/export
         run: |
           team=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$ARCHIVE/Info.plist")
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
