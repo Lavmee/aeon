@@ -272,6 +272,11 @@ final class SessionModel {
     private static let openLines: UInt64 = 1500
     /// How many lines a session asks the Mac for when it has none kept.
     private static let tailLines: UInt64 = 400
+    /// How far before the end the kept lines may stop for the rest to come: further back, the
+    /// session opens at the end instead, as one with none kept would, and what came between
+    /// comes with the top row. The rest shows only once all of it has come, which for a long
+    /// day's work through a relay takes minutes.
+    private static let catchUpLines: UInt64 = 1000
     /// How many earlier lines the top row brings at a time.
     private static let pageLines: UInt64 = 500
 
@@ -613,8 +618,8 @@ final class SessionModel {
             watching?.finish()
             watching = nil
         }
-        let events = host.subscribe(sessionId: sessionId, fromLine: from, tail: from == nil ? Self.tailLines : nil,
-                                    watching: says)
+        let events = host.subscribe(sessionId: sessionId, fromLine: from,
+                                    tail: from == nil ? Self.tailLines : Self.catchUpLines, watching: says)
         for try await event in events {
             switch event {
             case .record(let line):
@@ -639,9 +644,17 @@ final class SessionModel {
                     await startOver()
                     return
                 }
-                let shown = transcript.nextLine == nil ? 0 : transcript.messages.count
-                apply(backlog.lines, first: first)
-                showFromEnd(after: shown)
+                if let from, let first, first > from {
+                    // The Mac sent the session's end: what was kept doesn't join up with it. The
+                    // chat starts over there, and the store keeps these lines in place of the old.
+                    backlog.lines.removeAll { $0.line < first }
+                    await rebuild(with: backlog.lines, from: first)
+                    historyGeneration += 1
+                } else {
+                    let shown = transcript.nextLine == nil ? 0 : transcript.messages.count
+                    apply(backlog.lines, first: first)
+                    showFromEnd(after: shown)
+                }
                 isOpening = false
                 if !backlog.lines.isEmpty {
                     keeping.yield(backlog.lines)

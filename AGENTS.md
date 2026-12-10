@@ -582,7 +582,11 @@ looked for: walking the home folder would ask for access to Documents.
   are dropped once. Beside them it keeps
   the ends of the turns it ran (`TurnEnd`), which the transcript doesn't have, by the Mac's number
   of the line each goes before: they stay when the lines are dropped, and the chat built anew puts
-  them back after their turn's last records.
+  them back after their turn's last records. A chat catches up on what came since its kept lines
+  and shows it only once all of it has come: a session that ran all day while the phone was away
+  is megabytes, minutes through the relay. So it asks for at most `catchUpLines` (`subscribe` with
+  `from_line` and `tail`), and when `caught_up`'s `first_line` is past its kept lines, it starts
+  over there, as a chat opened for the first time.
 - New `.swift` files join the project by themselves (synchronized groups: the iPhone's `Aeon/`,
   the Mac's `AeonMac/`, `Common/` in both, the extension's `Notifications/`); no need to touch
   `project.pbxproj`. A file name is unique within a target: `Common/` and `Aeon/` can't both have
