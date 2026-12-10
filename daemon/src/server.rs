@@ -215,11 +215,7 @@ async fn dispatch(
             let index = daemon.index.clone();
             let p = path.clone();
             let (offset, line) = tokio::task::spawn_blocking(move || -> Result<(u64, u64)> {
-                let line = match (from_line, tail) {
-                    (Some(line), _) => line,
-                    (None, Some(tail)) => index.locate(&p, u64::MAX)?.1.saturating_sub(tail),
-                    (None, None) => 0,
-                };
+                let line = backlog_start(from_line, tail, index.locate(&p, u64::MAX)?.1);
                 let (offset, count) = index.locate(&p, line)?;
                 Ok((offset, line.min(count)))
             })
@@ -804,6 +800,21 @@ fn needs_timeline(daemon: &Daemon, session_id: &str, timeline: Option<bool>) -> 
     Ok(())
 }
 
+/// The line a subscription's backlog begins at, in a transcript of `count` lines: `from_line`, or
+/// `tail` lines before the end; with both, `from_line` unless it is further back than that. Lines
+/// kept long ago would otherwise bring everything since, which a client shows only once it has it
+/// all: minutes through a relay. A `from_line` past the end stays, so that `caught_up` tells the
+/// client the transcript got shorter.
+fn backlog_start(from_line: Option<u64>, tail: Option<u64>, count: u64) -> u64 {
+    let end = tail.map(|tail| count.saturating_sub(tail));
+    match (from_line, end) {
+        (Some(from), Some(end)) => from.max(end),
+        (Some(from), None) => from,
+        (None, Some(end)) => end,
+        (None, None) => 0,
+    }
+}
+
 /// How a client asked for transcript lines.
 fn form(timeline: Option<bool>) -> Form {
     if timeline == Some(true) { Form::Record } else { Form::Entry }
@@ -1244,5 +1255,21 @@ mod tests {
         assert_eq!(id.len(), 36);
         assert_eq!(&id[14..15], "4");
         assert!(crate::sessions::is_valid_session_id(&id));
+    }
+
+    #[test]
+    fn a_client_far_behind_gets_the_end() {
+        use super::backlog_start;
+        // Close enough to the end: everything since its kept lines.
+        assert_eq!(backlog_start(Some(80), Some(50), 100), 80);
+        // Further back than `tail`: the last `tail` lines, as a client that kept nothing gets.
+        assert_eq!(backlog_start(Some(10), Some(50), 100), 50);
+        assert_eq!(backlog_start(None, Some(50), 100), 50);
+        assert_eq!(backlog_start(None, Some(500), 100), 0);
+        // A client that didn't give `tail` gets everything, as it always did.
+        assert_eq!(backlog_start(Some(10), None, 100), 10);
+        assert_eq!(backlog_start(None, None, 100), 0);
+        // Past the end, so that the client learns the transcript got shorter.
+        assert_eq!(backlog_start(Some(120), Some(50), 100), 120);
     }
 }

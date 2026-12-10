@@ -119,6 +119,9 @@ pub enum Request {
     /// Streams transcript entries from `from_line` (0-based), then keeps
     /// streaming new entries as they are appended. Without `from_line`,
     /// `tail` starts that many lines before the end (default: from the start).
+    /// With both, the backlog begins at `from_line` unless that is more than `tail` lines before
+    /// the end: then there, and `CaughtUp::first_line` says so. A session of an agent with a host
+    /// of its own, and a daemon from before, begin at `from_line` whatever `tail` says.
     Subscribe {
         session_id: String,
         from_line: Option<u64>,
