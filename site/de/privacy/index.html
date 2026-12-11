@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Aeon – Datenschutzerklärung</title>
-  <meta name="description" content="Was Aeon, die iPhone-App für Ihre eigenen Sitzungen von Claude Code und DeepSeek Harness, mit Ihren Daten macht.">
+  <meta name="description" content="Was Aeon, die iPhone-App für Ihre eigenen Sitzungen von Antigravity Desktop App, DeepSeek Harness und Claude Code, mit Ihren Daten macht.">
   <link rel="canonical" href="https://aeon.annexflow.tech/de/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,14 +16,14 @@
   </header>
 
   <h1>Datenschutzerklärung</h1>
-  <p class="secondary">Gültig ab 9. Dezember 2026. Dies ist eine Übersetzung: Weicht sie von der
+  <p class="secondary">Gültig ab 11. Dezember 2026. Dies ist eine Übersetzung: Weicht sie von der
   <a href="/privacy/" hreflang="en">englischen Fassung</a> ab, gilt die englische Fassung.</p>
 
-  <p>Aeon ist eine iPhone-App, mit der Sie die Sitzungen von Claude Code und DeepSeek Harness auf
-  Ihrem eigenen Mac oder Linux-Server verfolgen und steuern. Sie arbeitet mit Aeon auf diesem
-  Computer zusammen: der App in der Menüleiste und dem Dienst <code>aeond</code>. „Wir“ bezeichnet
-  in dieser Erklärung den Entwickler von Aeon, der die App im App Store veröffentlicht und ihr
-  Push-Relay betreibt.</p>
+  <p>Aeon ist eine iPhone-App, mit der Sie die Sitzungen von Antigravity Desktop App, DeepSeek
+  Harness und Claude Code auf Ihrem eigenen Mac oder Linux-Server verfolgen und steuern. Sie
+  arbeitet mit Aeon auf diesem Computer zusammen: der App in der Menüleiste und dem Dienst
+  <code>aeond</code>. „Wir“ bezeichnet in dieser Erklärung den Entwickler von Aeon, der die App im
+  App Store veröffentlicht und ihr Push-Relay betreibt.</p>
 
   <h2>Kurz gesagt</h2>
   <ul>
@@ -38,17 +38,17 @@
 
   <h2>Ihr Telefon und Ihr Computer</h2>
   <p>Sie koppeln Aeon mit einem Computer, indem Sie einen QR-Code darauf scannen. Alles, was die App
-  zeigt, kommt von diesem Computer: die Sitzungen von Claude Code und DeepSeek Harness, die Namen
-  und Ordner Ihrer Projekte, die Nutzungslimits von Claude. Was Sie senden (Nachrichten, Antworten
-  auf ihre Fragen, Fotos und Dateien), geht nur an diesen Computer.</p>
+  zeigt, kommt von diesem Computer: die Sitzungen von Antigravity Desktop App, DeepSeek Harness und
+  Claude Code, die Namen und Ordner Ihrer Projekte, die Nutzungslimits von Claude. Was Sie senden
+  (Nachrichten, Antworten auf ihre Fragen, Fotos und Dateien), geht nur an diesen Computer.</p>
   <p>Auf dem Telefon speichert Aeon die gekoppelten Computer, einen Schlüssel, an dem diese das
   Telefon erkennen, einen Cache der geöffneten Sitzungen, Ihre Einstellungen und die Schlüssel für
   Mitteilungen. Die Schlüssel liegen im iOS-Schlüsselbund. All das bleibt auf dem Telefon und
   verschwindet, wenn Sie die App löschen.</p>
   <p>Auf dem Computer speichert Aeon die damit gekoppelten Telefone (ihre Namen und öffentlichen
-  Schlüssel), seinen eigenen Schlüssel, einen Index der Sitzungen von Claude Code und DeepSeek
-  Harness sowie die Fotos und Dateien, die Sie vom Telefon gesendet haben. All das bleibt auf Ihrem
-  Computer.</p>
+  Schlüssel), seinen eigenen Schlüssel, einen Index der Sitzungen von Antigravity Desktop App,
+  DeepSeek Harness und Claude Code sowie die Fotos und Dateien, die Sie vom Telefon gesendet haben.
+  All das bleibt auf Ihrem Computer.</p>
   <p>Claude Sync (Settings › Claude Sync) kopiert das Gedächtnis, die Skills, Plugins und
   Einstellungen von Claude Code zwischen Ihren Computern. Das läuft über Ihr Telefon, nicht über
   uns.</p>
@@ -76,6 +76,14 @@
   gilt die <a href="https://www.anthropic.com/legal/privacy">Datenschutzerklärung</a> von Anthropic.
   Aeon steht in keiner Verbindung zu Anthropic.</p>
 
+  <h2>Antigravity Desktop App und Google</h2>
+  <p>Für Antigravity Desktop App installiert Aeon ein Sidecar-Plugin in Antigravity auf Ihrem
+  Computer, das dessen Sitzungen dort an Aeon weitergibt. Aeon kommuniziert nicht mit Google und
+  sieht nie Ihre Anmeldung bei Antigravity oder Ihre API-Schlüssel. Ihre Nachrichten erreichen das
+  Modell über Antigravity Desktop App, so als hätten Sie sie am Computer eingetippt, und für sie
+  gilt die Datenschutzerklärung von Google und des Modellanbieters. Aeon steht in keiner Verbindung
+  zu Google.</p>
+
   <h2>DeepSeek Harness und DeepSeek</h2>
   <p>Für DeepSeek Harness fügt Aeon der App DeepSeek Harness auf Ihrem Computer ein Plugin hinzu,
   das deren Sitzungen dort an Aeon weitergibt. Aeon kommuniziert nicht mit DeepSeek und sieht nie
@@ -96,7 +104,7 @@
   <h2>Mitteilungen</h2>
   <p>Mitteilungen sind optional; Sie können sie in den Einstellungen von Aeon oder in den
   iOS-Einstellungen ausschalten. Wenn sie eingeschaltet sind, gibt iOS Aeon ein Geräte-Token vom
-  Apple Push Notification Service. Ihr Computer sendet eine Mitteilung, wenn Claude auf Ihre
+  Apple Push Notification Service. Ihr Computer sendet eine Mitteilung, wenn ein Agent auf Ihre
   Entscheidung wartet oder mit seiner Antwort fertig ist, über unser Push-Relay unter
   <code>push.aeon.annexflow.tech</code>, das sie an Apple übergibt.</p>
   <ul>
@@ -125,6 +133,8 @@
     <li>Apple: der App Store und Push-Mitteilungen.</li>
     <li>n0: Relay- und DNS-Server für die Verbindung zwischen Ihren Geräten.</li>
     <li>GitHub: die Versionen von Aeon; dort sucht Ihr Computer nach Updates und lädt sie herunter.</li>
+    <li>Google und der Anbieter des Modells, das Antigravity Desktop App nutzt: über Antigravity
+    Desktop App auf Ihrem Computer, nicht über Aeon.</li>
     <li>Anthropic: über das Claude Code auf Ihrem Computer, nicht über Aeon.</li>
     <li>Der Anbieter des Modells, das DeepSeek Harness nutzt (DeepSeek, bei seinen eigenen
     Modellen): über DeepSeek Harness auf Ihrem Computer, nicht über Aeon.</li>
