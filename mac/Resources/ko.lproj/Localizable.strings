@@ -67,3 +67,15 @@
 "Open Update Log" = "업데이트 로그 열기";
 "Update Automatically" = "자동으로 업데이트";
 "Agents" = "에이전트";
+"Settings" = "설정";
+"Devices" = "기기";
+"Daemon" = "데몬";
+"Connected" = "연결됨";
+"Working" = "작업 중";
+"Add Plugin" = "플러그인 추가";
+"Update Plugin" = "플러그인 업데이트";
+"Update" = "업데이트";
+"Remove" = "제거";
+"This Mac" = "이 Mac";
+"Choose…" = "선택…";
+"Auto" = "자동";

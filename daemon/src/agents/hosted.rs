@@ -202,6 +202,29 @@ impl Hosted {
         agents
     }
 
+    /// Live snapshot of enabled hosted agents for `status.json`: id, whether its plugin is
+    /// connected, how many sessions it holds, and how many of those are currently busy.
+    pub fn status_snapshot(&self, presences: &HashMap<String, DesktopPresence>) -> Vec<(String, bool, usize, usize)> {
+        let state = self.state.lock().unwrap();
+        let mut out: Vec<(String, bool, usize, usize)> = state
+            .agents
+            .iter()
+            .filter(|(id, _)| self.policy.enabled(id))
+            .map(|(id, a)| {
+                let connected = a.link.is_some();
+                let sessions = a.known.sessions.len();
+                let busy = if connected {
+                    a.known.sessions.keys().filter(|sid| presences.get(*sid).is_some_and(|p| p.busy)).count()
+                } else {
+                    0
+                };
+                (id.clone(), connected, sessions, busy)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// The agent whose host has this session, ignoring policy.
     pub fn any_agent_of(&self, session: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
@@ -1270,6 +1293,61 @@ mod tests {
         assert_eq!(hosted.sessions().len(), 1);
         assert!(hosted.knows("s1"));
         assert!(desktop.presence("s1").is_some());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn status_snapshot_respects_policy_connection_and_busy_count() {
+        let home = std::env::temp_dir().join(format!("aeon-hosted-snapshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let store = crate::store::Store::open(Some(home.clone())).unwrap();
+        let policy = Arc::new(crate::agents::Policy::new(store.clone(), None));
+        let desktop = Arc::new(Desktop::new(DecisionRoute::WhileOpen));
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone(), policy));
+        let path = home.join(aeon_proto::host::SOCKET);
+        tokio::spawn(serve(hosted.clone(), path.clone()));
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut host = FakeHost::connect(&path).await;
+        host.say(HostFrame::Hello {
+            agent: agent(),
+            version: "0.2.2".into(),
+            plugin: "0.1.0".into(),
+            protocol: 1,
+            launch: None,
+        })
+        .await;
+        host.say(HostFrame::Sessions {
+            sessions: vec![session("s1", true), session("s2", false)],
+            removed: Vec::new(),
+            full: true,
+        })
+        .await;
+        assert!(matches!(host.hear().await, DaemonFrame::Welcome { protocol: 1, .. }));
+        for _ in 0..200 {
+            if hosted.online("s1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(hosted.status_snapshot(&desktop.presences()), vec![("dsh".to_string(), true, 2, 1)]);
+
+        // Disabling the agent excludes it from the snapshot even while still connected.
+        store.set_agent_enabled("dsh", false).unwrap();
+        assert!(hosted.status_snapshot(&desktop.presences()).is_empty());
+
+        // Re-enabling and disconnecting reports connected=false and busy=0.
+        store.set_agent_enabled("dsh", true).unwrap();
+        drop(host);
+        for _ in 0..200 {
+            if !hosted.online("s1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(hosted.status_snapshot(&desktop.presences()), vec![("dsh".to_string(), false, 2, 0)]);
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

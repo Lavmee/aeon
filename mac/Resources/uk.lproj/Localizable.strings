@@ -67,3 +67,15 @@
 "Open Update Log" = "Відкрити журнал оновлення";
 "Update Automatically" = "Оновлювати автоматично";
 "Agents" = "Агенти";
+"Settings" = "Параметри";
+"Devices" = "Пристрої";
+"Daemon" = "Демон";
+"Connected" = "Підключено";
+"Working" = "Працює";
+"Add Plugin" = "Додати плагін";
+"Update Plugin" = "Оновити плагін";
+"Update" = "Оновити";
+"Remove" = "Видалити";
+"This Mac" = "Цей Mac";
+"Choose…" = "Вибрати…";
+"Auto" = "Авто";

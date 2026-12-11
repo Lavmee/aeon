@@ -67,3 +67,15 @@
 "Open Update Log" = "अपडेट लॉग खोलें";
 "Update Automatically" = "अपने-आप अपडेट करें";
 "Agents" = "एजेंट";
+"Settings" = "सेटिंग्ज़";
+"Devices" = "डिवाइस";
+"Daemon" = "डीमन";
+"Connected" = "कनेक्टेड";
+"Working" = "कार्यरत";
+"Add Plugin" = "प्लगइन जोड़ें";
+"Update Plugin" = "प्लगइन अपडेट करें";
+"Update" = "अपडेट करें";
+"Remove" = "हटाएँ";
+"This Mac" = "यह Mac";
+"Choose…" = "चुनें…";
+"Auto" = "स्वतः";

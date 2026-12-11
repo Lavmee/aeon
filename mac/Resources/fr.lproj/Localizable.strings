@@ -67,3 +67,15 @@
 "Open Update Log" = "Ouvrir le journal de mise à jour";
 "Update Automatically" = "Mettre à jour automatiquement";
 "Agents" = "Agents";
+"Settings" = "Réglages";
+"Devices" = "Appareils";
+"Daemon" = "Démon";
+"Connected" = "Connecté";
+"Working" = "En cours";
+"Add Plugin" = "Ajouter le module";
+"Update Plugin" = "Mettre à jour le module";
+"Update" = "Mettre à jour";
+"Remove" = "Supprimer";
+"This Mac" = "Ce Mac";
+"Choose…" = "Choisir…";
+"Auto" = "Auto";

@@ -14,6 +14,8 @@ struct DaemonStatus: Decodable, Equatable {
     let running: [Run]
     /// Sessions open in Claude Code on this Mac with the aeon mod (absent from older daemons).
     let desktop: [DesktopSession]?
+    /// Enabled hosted agents the daemon has heard from (absent from older daemons).
+    let agents: [HostedAgent]?
     /// How the daemon updates itself (absent from older daemons).
     let update: Update?
     /// Harnesses disabled on this daemon (absent when all are enabled or on older daemons).
@@ -46,6 +48,13 @@ struct DaemonStatus: Decodable, Equatable {
         let sessionId: String
         let surface: String?
         let busy: Bool
+    }
+
+    struct HostedAgent: Decodable, Equatable, Identifiable {
+        let id: String
+        let connected: Bool
+        let sessions: Int
+        let busy: Int
     }
 
     struct Update: Decodable, Equatable {

@@ -67,3 +67,15 @@
 "Open Update Log" = "Update-Protokoll öffnen";
 "Update Automatically" = "Automatisch aktualisieren";
 "Agents" = "Agenten";
+"Settings" = "Einstellungen";
+"Devices" = "Geräte";
+"Daemon" = "Daemon";
+"Connected" = "Verbunden";
+"Working" = "Aktiv";
+"Add Plugin" = "Plugin hinzufügen";
+"Update Plugin" = "Plugin aktualisieren";
+"Update" = "Aktualisieren";
+"Remove" = "Entfernen";
+"This Mac" = "Dieser Mac";
+"Choose…" = "Auswählen …";
+"Auto" = "Auto";
