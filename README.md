@@ -1,45 +1,33 @@
 # aeon
 
-A daemon for the Mac through which a phone watches and drives Claude Code and DeepSeek Harness
-sessions over [iroh](https://iroh.computer): direct QUIC with NAT traversal, a relay as the fallback, mDNS on the
-local network. Pairing is by public key, with no open ports. The iPhone app and the Mac menu bar
-app are both called Aeon. The daemon runs on a Linux server too (Debian, Ubuntu): see "Linux
-server".
+A daemon for the Mac through which a phone watches and drives Antigravity Desktop App,
+DeepSeek Harness and Claude Code sessions over [iroh](https://iroh.computer): direct QUIC with NAT
+traversal, a relay as the fallback, mDNS on the local network. Pairing is by public key, with no
+open ports. The iPhone app and the Mac menu bar app are both called Aeon. The daemon runs on a
+Linux server too (Debian, Ubuntu): see "Linux server".
 
 Aeon is free and open source (MIT or Apache-2.0, at your choice; see "License"). It is an
-unofficial project, not affiliated with or endorsed by Anthropic; Claude and Claude Code are
-trademarks of Anthropic. Aeon only runs the Claude Code you installed and signed in to yourself,
-and never touches your sign-in data (see "How Aeon treats Claude"). Nor is it affiliated with
-DeepSeek, whose DeepSeek Harness it reaches through a plugin (see "DeepSeek Harness").
+unofficial project, not affiliated with or endorsed by Google, DeepSeek or Anthropic; Claude and
+Claude Code are trademarks of Anthropic. Aeon reaches Antigravity Desktop App and DeepSeek
+Harness through their plugins (see "Antigravity Desktop App" and "DeepSeek Harness"), only runs
+the Claude Code you installed and signed in to yourself, and never touches your sign-in data (see
+"How Aeon treats Claude").
 
-```
-proto/   protocol types and NDJSON framing (goes into the iOS client through uniffi)
-daemon/  aeond, the server on the Mac
-mac/     Aeon, the menu bar app (SwiftUI); it runs aeond
-plugin/  the aeon mod for Claude Code: ties the sessions open on the Mac to the daemon
-dsh-plugin/  aeon-dsh, the plugin for DeepSeek Harness: serves its sessions to the daemon
-cli/     aeon, a terminal client in place of the phone, for testing
-apns/    signing and sending pushes to APNs, shared by the daemon and the push relay
-push-relay/  aeon-push, the push relay for the App Store app
-scripts/install.sh     — installs or updates aeond from a release (see "Installing")
-scripts/build-app.sh   — builds dist/Aeon.app
-scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
-scripts/install-dsh-plugin.sh — adds the DeepSeek Harness plugin of a clone to DeepSeek Harness
-scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
-```
+## Supported harnesses
 
-## Before you start: the Claude CLI on the Mac
+The tiers below reflect active development priority and how quickly each harness tracks upstream
+changes:
 
-The daemon runs `claude` headless, and that CLI must be signed in. The copy inside the Claude
-desktop app isn't signed in on its own, and the phone then gets "Not logged in". Install the CLI
-and sign in once:
+| Tier | Harness | How it connects | Support & status |
+| --- | --- | --- | --- |
+| **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in open projects, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
+| **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
+| **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
 
-```bash
-curl -fsSL https://claude.ai/install.sh | bash
-claude   # then /login
-```
-
-Then, in the Aeon menu: "Claude → Find Automatically" and "Restart Daemon".
+Harnesses can be toggled per host: in the Mac menu bar app under **Agents** (`Claude Code`,
+`Antigravity`, `DeepSeek Harness`), from a terminal with `aeond agents`,
+`aeond agents enable <agent>` and `aeond agents disable <agent>` (persisted in `agents.json`;
+aliases `cc`, `agy`, `dsh`), or for a single run with `aeond serve --agents agy,dsh`.
 
 ## Installing
 
@@ -86,47 +74,28 @@ Automatically, Only Check, Don't Check). `--mode auto` is the default. The scrip
 `update.log` in the daemon's home (`~/Library/Application Support/aeond` on a Mac,
 `~/.config/aeond` on Linux).
 
-## Sessions open in Claude on the Mac (the mod)
+## Antigravity Desktop App (the `aeon-agy` plugin)
 
-When a session is open in the Claude desktop app or in a terminal, the phone works right in it,
-rather than starting a second Claude on the same history. The `aeon` mod ([plugin/](plugin/))
-does this; Claude Code loads it into every interactive session. The mod:
+With Antigravity Desktop App on the Mac, the phone works in its sessions too. The list shows them
+beside the other agents, marked "Antigravity", and a new session starts in any project already open
+in Antigravity. The `aeon-agy` plugin ([agy-plugin/](agy-plugin/)) runs as a sidecar with a
+`PreInvocation` hook and serves Antigravity's sessions to the daemon over `agents.sock`:
 
-- keeps a long request open with the daemon (up to 25 s), which returns as soon as a message or
-  Stop comes from the phone, or the phone opens or closes the session: commands arrive at once,
-  and an idle session calls the daemon a couple of times a minute. Without the daemon it polls
-  less and less often, down to once in 30 s; no request ever holds up a turn;
-- sends the phone's messages into the session as if typed there (`/command` runs the command),
-  stops the turn on Stop, and tells the daemon which slash commands the session has;
-- while the session is open on the phone, sends permission requests there. "Decide on Mac" puts
-  the question back in the desktop's or terminal's own dialog; without an answer from the phone
-  in 3 minutes it goes back there by itself. While nobody uses the Mac, permissions, Claude's
-  questions and plans of any session wait for the phone up to an hour, and the phone gets a
-  notification; as soon as someone works on the Mac again, the question goes back to its window.
+- live transcripts, new sessions in open Antigravity projects, messages, model and effort,
+  `/compact`, Stop (through the `PreInvocation` cancel hook), search, images, and pinned order;
+- Antigravity must be running; permission modes, remote approval and question cards, and editing or
+  unsending queued messages aren't exposed by Antigravity's API yet.
 
-The installer (see "Installing") puts it in on a Mac. By hand, once (sessions already open pick
-up the mod once reopened):
+Installing: choose "Add Aeon to Antigravity" in the Aeon menu; after an update of Aeon brings a
+newer plugin, the menu says "Update Aeon in Antigravity". From a clone, with `tsc` installed:
 
 ```bash
-claude plugin marketplace add Lavmee/aeon   # or the path of a clone
-claude plugin install aeon@aeon
+scripts/install-agy-plugin.sh
 ```
 
-Installed from a clone, the mod is read straight from its `plugin/`: a change takes effect in
-sessions started after it (or after `/reload-plugins` in an open one).
-
-If the mod of the earlier name, `cc-remote`, is installed, remove it first, or both will poll the
-daemon:
-
-```bash
-claude plugin uninstall cc-remote@cc-remote && claude plugin marketplace remove cc-remote
-```
-
-The mod talks to the daemon over HTTP on the Unix socket
-`~/Library/Application Support/aeond/bridge.sock` (0600; the daemon also checks the process's
-uid). Without the daemon every call fails quietly, and the session behaves as without the mod.
-The mod leaves alone the runs the daemon starts itself (`AEON_DAEMON_RUN=1`) and headless
-`claude -p` with no interface.
+This puts the plugin in `~/.gemini/config/plugins/aeon` and enables the `aeon/aeon-agy` sidecar in
+`~/.gemini/config/config.json`. The plugin reads no Antigravity sign-in data and talks only to the
+daemon on the Mac.
 
 ## DeepSeek Harness (the `aeon-dsh` plugin)
 
@@ -318,10 +287,12 @@ inside the `.app` and runs as its child process:
   `~/Library/Logs/aeond.log`;
 - Updates: the version, "Check for Updates", "Update Automatically", and "Update to …" over the
   menu when a release is out (see "Updates");
+- Agents: enable or disable `Claude Code`, `Antigravity` and `DeepSeek Harness` live;
+- with Antigravity on the Mac, "Add Aeon to Antigravity" (see "Antigravity Desktop App");
 - with DeepSeek Harness on the Mac, "Add Aeon to DeepSeek Harness" (see "DeepSeek Harness").
 
-`build-app.sh` builds the DSH plugin the app carries with `tsc` (`npm install --global
-typescript`).
+`build-app.sh` builds the Antigravity and DSH plugins the app carries with `tsc` (`npm install
+--global typescript`).
 
 The app takes `PATH` from a login shell (`$SHELL -ilc`), so that the daemon and Claude's tools
 see what they see in a terminal. The daemon holds a pipe on its stdin and exits with the app, even
@@ -392,24 +363,6 @@ How it differs from a Mac:
 - Sessions open in a terminal on the server (tmux, SSH) are driven through the mod, as on a Mac:
   `--with-mod` of either script installs it into the server's Claude Code.
 - There are no pinned sessions and no desktop window: those are part of the Claude desktop app.
-
-### Claude's memory and settings across computers
-
-The phone carries Claude Code between any two computers it is paired with: Settings › Claude Sync.
-From where to where, one way or both, and what exactly, by checkbox:
-
-- projects' memory. Claude Code keeps it by the project's path, and paths differ between
-  machines, so projects are known by their `git remote`: clone the project on the server, and its
-  memory follows. The newer wins, deletions don't carry, and `MEMORY.md` merges line by line;
-- skills (but `synced`, which the account syncs);
-- mods: installed there from the same marketplace, and a folder marketplace from a clone of the
-  same repository;
-- `settings.json` keys: off by default, as they may hold paths.
-
-The choice is kept per pair; "When the App Opens" syncs what is picked by itself, at most once in
-15 minutes. The computers never talk to each other: each one's daemon gives its list
-(`claude_inventory`) and reads and writes files (`claude_read`, `claude_write`), and the phone
-decides what goes where. To see the list from a terminal: `aeon claude`.
 
 ## Push relay (`aeon-push`)
 
@@ -544,35 +497,14 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Claude Code's mod API is in early access and may change between versions. So may DeepSeek
   Harness's plugin API: the plugin's `engines.dsh` names the DSH versions it takes.
 - DeepSeek Harness's plan mode isn't one of its permission presets, and the phone doesn't show it.
+- Antigravity Desktop App must be running with the target folder opened as a project, and
+  Antigravity's API doesn't expose permission modes, remote approval and question cards, or editing
+  and unsending queued messages yet.
 - A run started from the phone outlives its stream: if the connection drops mid-turn (the app went
   to the background), Claude goes on, its questions wait for the phone up to an hour, and the
   phone, back, takes the run over (`attach_run`): the questions, Stop and the live line come back.
 - Pushes come if the developer team's APNs key is on the Mac, or the app's build names a push relay
   (see "Notifications" and "Push relay").
-
-## How Aeon treats Claude
-
-Aeon is a remote for the Claude Code you already have. To stay within Anthropic's rules for
-third-party apps ([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
-[Consumer Terms](https://www.anthropic.com/legal/consumer-terms)), it holds to this:
-
-- It runs only your `claude`, as Anthropic ships it: Aeon doesn't bundle, ship or change it. You
-  sign in to Claude yourself, with Anthropic's own sign-in (`/login`).
-- It never reads, stores or passes on Claude's tokens or passwords, doesn't offer to sign in to
-  Claude.ai through itself, and never calls Anthropic's API. It takes the subscription's limits
-  only from Claude Code's own events (`rate_limit_event`).
-- It spends your subscription or your API key, as if you were at the Mac. Aeon is free, sells
-  nothing and pays for nobody.
-- A person starts every turn: a message, an answer to a question, or a button on the phone. There
-  are no scheduled runs and no automatic answers.
-- There is no "Claude" and no Anthropic mark in its name or icon.
-
-The mod and the daemon rely on what Anthropic doesn't promise to keep: Claude Code's mod API
-(early access), the desktop app's tools (`ccd_session_mgmt`, `ccd_turn`) and its session files,
-which the daemon only reads. An update of Claude may break some of it.
-
-Changes that stray from these rules (reading tokens, calling unofficial APIs, running Claude
-without a person) are not taken into the project, even if they work. Forks answer for themselves.
 
 ## Privacy
 
@@ -587,8 +519,8 @@ without a person) are not taken into the project, even if they work. Forks answe
   neither tokens nor words (see "Push relay"). It is the project's only server, and only the App
   Store app needs it.
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
-  Aeon adds nothing to them. DeepSeek Harness sends its requests to its model's provider in the
-  same way.
+  Aeon adds nothing to them. Antigravity Desktop App and DeepSeek Harness send their requests to
+  their models' providers in the same way.
 - The daemon asks GitHub for its latest release every six hours and downloads it from there
   (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
   `aeond update --mode off` stops it, as does Don't Check in the apps' Settings › Updates.
@@ -615,6 +547,26 @@ A bug goes in an issue (the form asks for versions and logs), a vulnerability pr
 Everything builds, the iOS app included: only the official build's chat is closed, and without it
 the app takes the open one (see "The app's chat").
 
+### Repository layout
+
+```
+proto/   protocol types and NDJSON framing (goes into the iOS client through uniffi)
+daemon/  aeond, the server on the Mac
+mac/     Aeon, the menu bar app (SwiftUI); it runs aeond
+plugin/  the aeon mod for Claude Code: ties the sessions open on the Mac to the daemon
+dsh-plugin/  aeon-dsh, the plugin for DeepSeek Harness: serves its sessions to the daemon
+agy-plugin/  aeon-agy, the plugin for Antigravity Desktop App: serves its sessions to the daemon
+cli/     aeon, a terminal client in place of the phone, for testing
+apns/    signing and sending pushes to APNs, shared by the daemon and the push relay
+push-relay/  aeon-push, the push relay for the App Store app
+scripts/install.sh     — installs or updates aeond from a release (see "Installing")
+scripts/build-app.sh   — builds dist/Aeon.app
+scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
+scripts/install-dsh-plugin.sh — adds the DeepSeek Harness plugin of a clone to DeepSeek Harness
+scripts/install-agy-plugin.sh — adds the Antigravity plugin of a clone to Antigravity
+scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
+```
+
 ### The app's chat
 
 The official App Store app's chat is `ForeskoChatSDK`. It is a closed package: it is used only in
@@ -629,6 +581,108 @@ the SDK, anything else the open chat. The TestFlight workflow and the iOS check 
 builds both); for Xcode to build with the SDK, you need access to its repository and
 `launchctl setenv AEON_CHAT_SDK 1`, then a restart of Xcode (after a switch, File › Packages ›
 Reset Package Caches).
+
+## Claude Code (Tier 3)
+
+Claude Code is in Tier 3 maintenance mode (see "Supported harnesses"). If you don't use it, you can
+turn it off in the **Agents** menu or with `aeond agents disable cc`.
+
+### The Claude CLI on the Mac
+
+If you use Claude Code, the daemon runs `claude` headless, and that CLI must be signed in. Other
+harnesses don't need `claude`. The copy inside the Claude desktop app isn't signed in on its own,
+and the phone then gets "Not logged in". Install the CLI and sign in once:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+claude   # then /login
+```
+
+Then, in the Aeon menu: "Claude → Find Automatically" and "Restart Daemon".
+
+### Sessions open in Claude on the Mac (the mod)
+
+When a session is open in the Claude desktop app or in a terminal, the phone works right in it,
+rather than starting a second Claude on the same history. The `aeon` mod ([plugin/](plugin/))
+does this; Claude Code loads it into every interactive session. The mod:
+
+- keeps a long request open with the daemon (up to 25 s), which returns as soon as a message or
+  Stop comes from the phone, or the phone opens or closes the session: commands arrive at once,
+  and an idle session calls the daemon a couple of times a minute. Without the daemon it polls
+  less and less often, down to once in 30 s; no request ever holds up a turn;
+- sends the phone's messages into the session as if typed there (`/command` runs the command),
+  stops the turn on Stop, and tells the daemon which slash commands the session has;
+- while the session is open on the phone, sends permission requests there. "Decide on Mac" puts
+  the question back in the desktop's or terminal's own dialog; without an answer from the phone
+  in 3 minutes it goes back there by itself. While nobody uses the Mac, permissions, Claude's
+  questions and plans of any session wait for the phone up to an hour, and the phone gets a
+  notification; as soon as someone works on the Mac again, the question goes back to its window.
+
+The installer (see "Installing") puts it in on a Mac. By hand, once (sessions already open pick
+up the mod once reopened):
+
+```bash
+claude plugin marketplace add Lavmee/aeon   # or the path of a clone
+claude plugin install aeon@aeon
+```
+
+Installed from a clone, the mod is read straight from its `plugin/`: a change takes effect in
+sessions started after it (or after `/reload-plugins` in an open one).
+
+If the mod of the earlier name, `cc-remote`, is installed, remove it first, or both will poll the
+daemon:
+
+```bash
+claude plugin uninstall cc-remote@cc-remote && claude plugin marketplace remove cc-remote
+```
+
+The mod talks to the daemon over HTTP on the Unix socket
+`~/Library/Application Support/aeond/bridge.sock` (0600; the daemon also checks the process's
+uid). Without the daemon every call fails quietly, and the session behaves as without the mod.
+The mod leaves alone the runs the daemon starts itself (`AEON_DAEMON_RUN=1`) and headless
+`claude -p` with no interface.
+
+### Claude's memory and settings across computers
+
+The phone carries Claude Code between any two computers it is paired with: Settings › Claude Sync.
+From where to where, one way or both, and what exactly, by checkbox:
+
+- projects' memory. Claude Code keeps it by the project's path, and paths differ between
+  machines, so projects are known by their `git remote`: clone the project on the server, and its
+  memory follows. The newer wins, deletions don't carry, and `MEMORY.md` merges line by line;
+- skills (but `synced`, which the account syncs);
+- mods: installed there from the same marketplace, and a folder marketplace from a clone of the
+  same repository;
+- `settings.json` keys: off by default, as they may hold paths.
+
+The choice is kept per pair; "When the App Opens" syncs what is picked by itself, at most once in
+15 minutes. The computers never talk to each other: each one's daemon gives its list
+(`claude_inventory`) and reads and writes files (`claude_read`, `claude_write`), and the phone
+decides what goes where. To see the list from a terminal: `aeon claude`.
+
+### How Aeon treats Claude
+
+Aeon is a remote for the Claude Code you already have. To stay within Anthropic's rules for
+third-party apps ([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
+[Consumer Terms](https://www.anthropic.com/legal/consumer-terms)), it holds to this:
+
+- It runs only your `claude`, as Anthropic ships it: Aeon doesn't bundle, ship or change it. You
+  sign in to Claude yourself, with Anthropic's own sign-in (`/login`).
+- It never reads, stores or passes on Claude's tokens or passwords, doesn't offer to sign in to
+  Claude.ai through itself, and never calls Anthropic's API. It takes the subscription's limits
+  only from Claude Code's own events (`rate_limit_event`).
+- It spends your subscription or your API key, as if you were at the Mac. Aeon is free, sells
+  nothing and pays for nobody.
+- A person starts every turn: a message, an answer to a question, or a button on the phone. There
+  are no scheduled runs and no automatic answers.
+- There is no "Claude" and no Anthropic mark in its name or icon.
+
+The mod and the daemon rely on what Anthropic doesn't promise to keep: Claude Code's mod API
+(early access), the desktop app's tools (`ccd_session_mgmt`, `ccd_turn`) and its session files,
+which the daemon only reads. An update of Claude may break some of it.
+
+Changes that stray from these rules (reading tokens, calling unofficial APIs, running Claude
+without a person) are not taken into the project, even if they work. Forks answer for themselves.
 
 ## License
 
