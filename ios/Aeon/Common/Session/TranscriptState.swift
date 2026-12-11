@@ -193,7 +193,7 @@ struct TranscriptState: Sendable {
                 // Claude's words as it thinks read as the rest of what it says: they are often its
                 // only account of what it is about to do. It still owes its reply.
                 openGroupIndex = nil
-                messages.append(ChatMessage(id: id, .incoming, text, date: date))
+                messages.append(.custom(id: id, .incoming, ThoughtText(text: text), date: date))
                 awaitingClaude = true
                 startReply(thinking: true)
             case .thinking:
@@ -536,6 +536,40 @@ struct TranscriptState: Sendable {
     mutating func setEarlier(_ state: EarlierMessages.State) {
         guard messages.first?.id == EarlierMessages.id else { return }
         messages[0].custom = ChatCustomContent(EarlierMessages(state: state))
+    }
+
+    /// Recorded thought texts in the chat, in display order.
+    var thoughtTextEntries: [(id: String, thought: ThoughtText)] {
+        messages.compactMap { message in
+            guard let thought = message.custom?.value(as: ThoughtText.self) else { return nil }
+            return (message.id, thought)
+        }
+    }
+
+    /// Stores an on-device translation on a thought row, updating its custom value only when changed.
+    mutating func setThoughtTranslation(_ translation: String?, showsOriginal: Bool? = nil, at index: Int) {
+        guard messages.indices.contains(index), var thought = messages[index].custom?.value(as: ThoughtText.self) else { return }
+        let nextOriginal = translation == nil ? false : (showsOriginal ?? thought.showsOriginal)
+        guard thought.translation != translation || thought.showsOriginal != nextOriginal else { return }
+        thought.translation = translation
+        thought.showsOriginal = nextOriginal
+        messages[index].custom = ChatCustomContent(thought)
+    }
+
+    /// Toggles a thought row between its translation and its original text, returning the new state.
+    @discardableResult
+    mutating func toggleThoughtOriginal(at index: Int) -> Bool? {
+        guard messages.indices.contains(index), var thought = messages[index].custom?.value(as: ThoughtText.self) else { return nil }
+        thought.showsOriginal.toggle()
+        messages[index].custom = ChatCustomContent(thought)
+        return thought.showsOriginal
+    }
+
+    /// Clears translations from every thought row when thought translation is turned off.
+    mutating func clearThoughtTranslations() {
+        for index in messages.indices {
+            setThoughtTranslation(nil, at: index)
+        }
     }
 
     /// The files the edits since `index` changed, and their lines together: what a turn changed.

@@ -80,6 +80,13 @@ struct SettingsView: View {
                     } label: {
                         row("Claude Sync", systemImage: "arrow.triangle.2.circlepath")
                     }
+                    NavigationLink {
+                        Form { ThoughtTranslationSection() }
+                            .navigationTitle("Translate Thoughts")
+                    } label: {
+                        row("Translate Thoughts", systemImage: "translate",
+                            value: ThoughtTranslation.shared.isEnabled ? String(localized: "On") : nil)
+                    }
                 }
                 Section {
                     NavigationLink { ThisPhoneScreen() } label: { row("This iPhone", systemImage: "iphone") }

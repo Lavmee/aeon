@@ -123,6 +123,8 @@ final class SessionModel {
     /// latest of its words, a few seconds apart.
     private(set) var liveThoughtSince: Date?
     private(set) var thoughtExcerpt: String?
+    private(set) var translatedThoughtExcerpt: String?
+    private(set) var showsOriginalLiveThought = false
     /// Permission requests nobody has answered, in the order they came.
     private(set) var openPrompts: [PermissionRequest] = []
     /// The plan Claude last wrote, for the line over the composer.
@@ -200,6 +202,10 @@ final class SessionModel {
     /// Claude's words of the thought under way, as they stream.
     @ObservationIgnored private var liveThought = ""
     @ObservationIgnored private var excerptShownAt = Date.distantPast
+    @ObservationIgnored private var pendingThoughtExcerpt: String?
+    @ObservationIgnored private var originalThoughtIDs: Set<String> = []
+    @ObservationIgnored private var translationTask: Task<Void, Never>?
+    @ObservationIgnored private var liveThoughtTranslationTask: Task<Void, Never>?
     /// The run got its `result` and was told no more input is coming.
     @ObservationIgnored private var runIsClosing = false
     /// The connection to the run was lost, usually with the app in the background, and Claude may
@@ -442,7 +448,8 @@ final class SessionModel {
         if isCatchingUp { return LiveStatus(kind: .reconnecting(to: hostName), since: nil, excerpt: nil) }
         guard currentToolText == nil else { return nil }
         if phase == .working, liveThoughtSince != nil {
-            return LiveStatus(kind: .thinking, since: liveThoughtSince, excerpt: thoughtExcerpt)
+            return LiveStatus(kind: .thinking, since: liveThoughtSince, excerpt: thoughtExcerpt,
+                              translatedExcerpt: translatedThoughtExcerpt, showsOriginalExcerpt: showsOriginalLiveThought)
         }
         let thinks = phase == .working ? runThinks ?? thinksFirst : thinksFirst
         if awaitingClaude, !replyStarted, thinks {
@@ -560,6 +567,7 @@ final class SessionModel {
         isLoaded = true
         showFromEnd(after: 0)
         sync()
+        syncThoughtTranslations()
         await showQueued()
     }
 
@@ -634,6 +642,11 @@ final class SessionModel {
                         showTurnEnds(upTo: line.line + 1)
                     }
                     sync()
+                    if line.record.items.contains(where: {
+                        if case .thinking(let text) = $0 { !text.isEmpty } else { false }
+                    }) {
+                        syncThoughtTranslations()
+                    }
                     keeping.yield([line])
                 } else {
                     backlog.lines.append(line)
@@ -742,6 +755,7 @@ final class SessionModel {
             }
         }
         sync()
+        syncThoughtTranslations()
         for (toolUseId, request) in requestsAwaitingTool where transcript.toolMessageIndex[toolUseId] != nil {
             requestsAwaitingTool[toolUseId] = nil
             attach(request, toTool: toolUseId)
@@ -749,6 +763,10 @@ final class SessionModel {
     }
 
     private func startOver() async {
+        translationTask?.cancel()
+        translationTask = nil
+        originalThoughtIDs = []
+        endLiveThought()
         unfinished = nil
         await store.forget(host: hostId, session: sessionId)
         turnEnds = []
@@ -828,6 +846,7 @@ final class SessionModel {
         }
         refreshPrompts()
         sync()
+        syncThoughtTranslations()
     }
 
     /// What the composer and the list read, from the transcript, assigned only when it changed.
@@ -1470,12 +1489,82 @@ final class SessionModel {
         }
     }
 
+    /// Switches a recorded thought row between its translation and its original text.
+    func toggleThoughtOriginal(messageID: String) {
+        guard let index = index(of: messageID),
+              let showsOriginal = transcript.toggleThoughtOriginal(at: index)
+        else { return }
+        if showsOriginal {
+            originalThoughtIDs.insert(messageID)
+        } else {
+            originalThoughtIDs.remove(messageID)
+        }
+    }
+
+    /// Switches the live thinking snippet between its translation and its original text.
+    func toggleLiveThoughtOriginal() {
+        showsOriginalLiveThought.toggle()
+    }
+
+    /// Translates recorded thoughts and the active live snippet when enabled, or clears
+    /// translations when disabled.
+    func syncThoughtTranslations() {
+        translationTask?.cancel()
+        translationTask = nil
+
+        guard ThoughtTranslation.shared.isEnabled else {
+            liveThoughtTranslationTask?.cancel()
+            liveThoughtTranslationTask = nil
+            pendingThoughtExcerpt = nil
+            translatedThoughtExcerpt = nil
+            showsOriginalLiveThought = false
+            transcript.clearThoughtTranslations()
+            return
+        }
+
+        var missing: [(id: String, text: String)] = []
+        for entry in transcript.thoughtTextEntries where entry.thought.translation == nil {
+            if let hit = ThoughtTranslation.shared.cached(entry.thought.text), let index = index(of: entry.id) {
+                transcript.setThoughtTranslation(hit, showsOriginal: originalThoughtIDs.contains(entry.id), at: index)
+            } else {
+                missing.append((entry.id, entry.thought.text))
+            }
+        }
+
+        if !missing.isEmpty {
+            let ordered = Array(missing.reversed())
+            translationTask = Task { [weak self] in
+                for item in ordered {
+                    if Task.isCancelled { return }
+                    guard let translated = await ThoughtTranslation.shared.translate(item.text) else { continue }
+                    guard let self, !Task.isCancelled, let index = self.index(of: item.id) else { continue }
+                    self.transcript.setThoughtTranslation(translated, showsOriginal: self.originalThoughtIDs.contains(item.id), at: index)
+                }
+            }
+        }
+
+        if liveThoughtSince != nil, let excerpt = pendingThoughtExcerpt ?? thoughtExcerpt, translatedThoughtExcerpt == nil {
+            if let hit = ThoughtTranslation.shared.cached(excerpt) {
+                thoughtExcerpt = excerpt
+                translatedThoughtExcerpt = hit
+                pendingThoughtExcerpt = nil
+            } else {
+                translateLiveExcerpt(excerpt)
+            }
+        }
+    }
+
     /// Claude begins a thought.
     private func beginThought() {
+        liveThoughtTranslationTask?.cancel()
+        liveThoughtTranslationTask = nil
+        pendingThoughtExcerpt = nil
         liveThought = ""
         excerptShownAt = .distantPast
         liveThoughtSince = .now
         thoughtExcerpt = nil
+        translatedThoughtExcerpt = nil
+        showsOriginalLiveThought = false
     }
 
     /// More words of the thought under way.
@@ -1484,16 +1573,51 @@ final class SessionModel {
         liveThought += words
         // A new line every few seconds: one for each word would flicker.
         guard Date.now.timeIntervalSince(excerptShownAt) >= 3, let excerpt = LiveStatus.excerpt(of: liveThought),
-              excerpt != thoughtExcerpt
+              excerpt != (pendingThoughtExcerpt ?? thoughtExcerpt)
         else { return }
-        thoughtExcerpt = excerpt
         excerptShownAt = .now
+
+        guard ThoughtTranslation.shared.isEnabled else {
+            thoughtExcerpt = excerpt
+            translatedThoughtExcerpt = nil
+            return
+        }
+        if let hit = ThoughtTranslation.shared.cached(excerpt) {
+            liveThoughtTranslationTask?.cancel()
+            liveThoughtTranslationTask = nil
+            pendingThoughtExcerpt = nil
+            thoughtExcerpt = excerpt
+            translatedThoughtExcerpt = hit
+            return
+        }
+        if showsOriginalLiveThought {
+            thoughtExcerpt = excerpt
+            translatedThoughtExcerpt = nil
+        }
+        translateLiveExcerpt(excerpt)
+    }
+
+    private func translateLiveExcerpt(_ excerpt: String) {
+        liveThoughtTranslationTask?.cancel()
+        pendingThoughtExcerpt = excerpt
+        liveThoughtTranslationTask = Task { [weak self] in
+            let translated = await ThoughtTranslation.shared.translate(excerpt)
+            guard let self, !Task.isCancelled, self.liveThoughtSince != nil else { return }
+            self.pendingThoughtExcerpt = nil
+            self.thoughtExcerpt = excerpt
+            self.translatedThoughtExcerpt = translated
+        }
     }
 
     private func endLiveThought() {
+        liveThoughtTranslationTask?.cancel()
+        liveThoughtTranslationTask = nil
+        pendingThoughtExcerpt = nil
         liveThought = ""
         if liveThoughtSince != nil { liveThoughtSince = nil }
         if thoughtExcerpt != nil { thoughtExcerpt = nil }
+        if translatedThoughtExcerpt != nil { translatedThoughtExcerpt = nil }
+        if showsOriginalLiveThought { showsOriginalLiveThought = false }
     }
 
     /// The turn's end in the chat, as the run measured it: for a subscription, which pays nothing
@@ -1929,6 +2053,8 @@ struct LiveStatus: Hashable, Sendable {
     let kind: Kind
     let since: Date?
     let excerpt: String?
+    var translatedExcerpt: String? = nil
+    var showsOriginalExcerpt: Bool = false
 
     /// The last sentence Claude finished thinking, short enough for two lines; `nil` until one ends.
     static func excerpt(of thought: String) -> String? {

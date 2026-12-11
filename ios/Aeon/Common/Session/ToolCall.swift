@@ -117,13 +117,26 @@ struct Thought: Hashable, Sendable {
         return rest == 0 ? String(localized: "\(seconds / 60)m") : String(localized: "\(seconds / 60)m \(rest)s")
     }
 
-    /// `Thought for 9 seconds`, for VoiceOver.
+    /// A thought for 9 minutes, for VoiceOver.
     var spokenTitle: String {
         guard let seconds else { return String(localized: "Thought") }
         let value = max(1, seconds)
         if value < 60 { return String(localized: "Thought for \(value) seconds") }
         let minutes = value / 60
         return String(localized: "Thought for \(minutes) minutes")
+    }
+}
+
+/// A thought whose words the transcript recorded, with its optional on-device translation and
+/// whether the user switched it back to the original.
+struct ThoughtText: Hashable, Sendable {
+    let text: String
+    var translation: String? = nil
+    var showsOriginal = false
+
+    var displayed: String {
+        if let translation, !showsOriginal { return translation }
+        return text
     }
 }
 

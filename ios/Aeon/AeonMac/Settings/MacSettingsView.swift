@@ -68,6 +68,7 @@ private struct GeneralSettings: View {
             } footer: {
                 Text("The model and the mode can be changed in each session, in the composer.")
             }
+            ThoughtTranslationSection()
         }
         .formStyle(.grouped)
     }

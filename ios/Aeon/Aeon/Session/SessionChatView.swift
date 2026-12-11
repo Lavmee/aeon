@@ -43,6 +43,8 @@ struct SessionChatView: View {
                     EarlierMessagesView(row: row)
                 } else if let status = message.custom?.value(as: LiveStatus.self) {
                     LiveStatusView(status: status)
+                } else if let thought = message.custom?.value(as: ThoughtText.self) {
+                    ThoughtTextView(id: message.id, thought: thought)
                 } else if let step = message.custom?.value(as: NextStep.self) {
                     NextStepRow(step: step)
                 }
@@ -50,6 +52,9 @@ struct SessionChatView: View {
         }
         .onChange(of: colorScheme, initial: true) {
             scheme.value = colorScheme
+        }
+        .onChange(of: ThoughtTranslation.shared.revision) {
+            model.syncThoughtTranslations()
         }
         .chatEmptyState(
             title: model.isLoaded ? String(localized: "Nothing here yet") : String(localized: "Loading…"),

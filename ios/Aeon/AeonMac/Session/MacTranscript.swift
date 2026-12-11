@@ -63,6 +63,9 @@ struct MacTranscript: View {
                 }
             }
         }
+        .onChange(of: ThoughtTranslation.shared.revision) {
+            model.syncThoughtTranslations()
+        }
     }
 
     /// What a scroll to a found line waits on: the line, and the rows as they come.
@@ -85,6 +88,8 @@ struct MacTranscript: View {
             EarlierMessagesView(row: earlier)
         } else if let status = message.custom?.value(as: LiveStatus.self) {
             LiveStatusView(status: status)
+        } else if let thought = message.custom?.value(as: ThoughtText.self) {
+            ThoughtTextView(id: message.id, thought: thought)
         } else if message.direction == .incoming {
             MarkdownBlocks(markdown: message.text)
         } else {
