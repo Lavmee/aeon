@@ -67,3 +67,15 @@
 "Open Update Log" = "فتح سجل التحديث";
 "Update Automatically" = "التحديث تلقائيًا";
 "Agents" = "الوكلاء";
+"Settings" = "الإعدادات";
+"Devices" = "الأجهزة";
+"Daemon" = "الخدمة";
+"Connected" = "متصل";
+"Working" = "يعمل";
+"Add Plugin" = "إضافة المكوّن";
+"Update Plugin" = "تحديث المكوّن";
+"Update" = "تحديث";
+"Remove" = "إزالة";
+"This Mac" = "جهاز Mac هذا";
+"Choose…" = "اختيار…";
+"Auto" = "تلقائي";

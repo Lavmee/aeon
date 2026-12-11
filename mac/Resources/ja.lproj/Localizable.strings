@@ -67,3 +67,15 @@
 "Open Update Log" = "アップデートのログを開く";
 "Update Automatically" = "自動的にアップデート";
 "Agents" = "エージェント";
+"Settings" = "設定";
+"Devices" = "デバイス";
+"Daemon" = "デーモン";
+"Connected" = "接続済み";
+"Working" = "実行中";
+"Add Plugin" = "プラグインを追加";
+"Update Plugin" = "プラグインを更新";
+"Update" = "アップデート";
+"Remove" = "削除";
+"This Mac" = "このMac";
+"Choose…" = "選択…";
+"Auto" = "自動";

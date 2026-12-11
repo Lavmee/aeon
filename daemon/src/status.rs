@@ -27,6 +27,9 @@ struct Status {
     running: Vec<RunStatus>,
     /// Sessions open in Claude Code on this Mac with the aeon mod loaded.
     desktop: Vec<DesktopStatus>,
+    /// Enabled hosted agents the daemon has heard from (Antigravity, DeepSeek Harness, etc.).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    agents: Vec<HostedAgentStatus>,
     /// How the daemon updates itself, and a newer release.
     update: crate::update::Report,
     /// Harnesses currently disabled by `agents.json` or `--agents`.
@@ -64,6 +67,14 @@ struct DesktopStatus {
     busy: bool,
 }
 
+#[derive(Serialize)]
+struct HostedAgentStatus {
+    id: String,
+    connected: bool,
+    sessions: usize,
+    busy: usize,
+}
+
 pub async fn heartbeat(daemon: &Daemon, endpoint: &Endpoint) {
     let mut relay = endpoint.home_relay_status();
     let mut last_policy = daemon.policy.fingerprint();
@@ -99,6 +110,13 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
         })
         .collect();
     let home_relay = relays.iter().find(|r| r.is_connected());
+    let presences = daemon.desktop.presences();
+    let agents = daemon
+        .hosted
+        .status_snapshot(&presences)
+        .into_iter()
+        .map(|(id, connected, sessions, busy)| HostedAgentStatus { id, connected, sessions, busy })
+        .collect();
     let status = Status {
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION"),
@@ -120,9 +138,7 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
             })
             .collect(),
         running,
-        desktop: daemon
-            .desktop
-            .presences()
+        desktop: presences
             .into_iter()
             // Another agent's sessions, open in its own window, aren't Claude Code's.
             .filter(|(session_id, _)| {
@@ -130,6 +146,7 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
             })
             .map(|(session_id, p)| DesktopStatus { session_id, surface: p.surface, busy: p.busy })
             .collect(),
+        agents,
         update: crate::update::report(daemon.store.home()),
         disabled_agents: daemon.policy.disabled(),
         updated_at_ms: now_ms(),

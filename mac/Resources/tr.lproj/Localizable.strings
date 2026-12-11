@@ -67,3 +67,15 @@
 "Open Update Log" = "Güncelleme Günlüğünü Aç";
 "Update Automatically" = "Otomatik Güncelle";
 "Agents" = "Ajanlar";
+"Settings" = "Ayarlar";
+"Devices" = "Aygıtlar";
+"Daemon" = "Arka Plan Servisi";
+"Connected" = "Bağlı";
+"Working" = "Çalışıyor";
+"Add Plugin" = "Eklenti Ekle";
+"Update Plugin" = "Eklentiyi Güncelle";
+"Update" = "Güncelle";
+"Remove" = "Kaldır";
+"This Mac" = "Bu Mac";
+"Choose…" = "Seç…";
+"Auto" = "Otomatik";

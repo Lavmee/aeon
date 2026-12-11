@@ -275,6 +275,18 @@ final class DaemonController {
         actionError = error.localizedDescription
     }
 
+    func clearActionError() {
+        actionError = nil
+    }
+
+    var isDaemonManaged: Bool {
+        phase != .external
+    }
+
+    func hostedAgent(_ id: String) -> DaemonStatus.HostedAgent? {
+        status?.agents?.first { $0.id == id }
+    }
+
     func revoke(_ device: DaemonStatus.Device) async {
         actionError = nil
         do {

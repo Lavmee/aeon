@@ -67,3 +67,15 @@
 "Open Update Log" = "打开更新日志";
 "Update Automatically" = "自动更新";
 "Agents" = "智能体";
+"Settings" = "设置";
+"Devices" = "设备";
+"Daemon" = "守护进程";
+"Connected" = "已连接";
+"Working" = "运行中";
+"Add Plugin" = "添加插件";
+"Update Plugin" = "更新插件";
+"Update" = "更新";
+"Remove" = "移除";
+"This Mac" = "这台 Mac";
+"Choose…" = "选择…";
+"Auto" = "自动";

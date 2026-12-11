@@ -67,3 +67,15 @@
 "Open Update Log" = "打開更新記錄";
 "Update Automatically" = "自動更新";
 "Agents" = "代理程式";
+"Settings" = "設定";
+"Devices" = "裝置";
+"Daemon" = "背景服務";
+"Connected" = "已連線";
+"Working" = "執行中";
+"Add Plugin" = "加入外掛程式";
+"Update Plugin" = "更新外掛程式";
+"Update" = "更新";
+"Remove" = "移除";
+"This Mac" = "這台 Mac";
+"Choose…" = "選擇…";
+"Auto" = "自動";
