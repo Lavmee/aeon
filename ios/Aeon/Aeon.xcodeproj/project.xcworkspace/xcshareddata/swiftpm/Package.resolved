@@ -1,13 +1,13 @@
 {
-  "originHash" : "e0cb9aa6323e89a4d52e351c56454e531fe3f2564a37361536938c042c8836f8",
+  "originHash" : "f32aae4f89ac198ffa7f399ca3bbf5fba91a56957deecc4ca7992c0a62dd2b5a",
   "pins" : [
     {
       "identity" : "foreskochatsdk",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Foresko/ForeskoChatSDK.git",
       "state" : {
-        "revision" : "271eaebf7d121012c7f496a12fe6d2f1a82bfddb",
-        "version" : "0.4.22"
+        "revision" : "44a3e1be518d9dad74d601a30d516f225037dbb2",
+        "version" : "0.4.23"
       }
     }
   ],
