@@ -44,27 +44,51 @@ struct ThoughtStep: View {
 /// between its on-device translation and original text.
 struct ThoughtTextView: View {
     @Environment(SessionModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var toggleTick = 0
     let id: String
     let thought: ThoughtText
 
+    private var isShowingTranslation: Bool {
+        thought.translation != nil && !thought.showsOriginal
+    }
+
+    private var transitionAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.3)
+    }
+
+    private var textTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(BlurReplaceTransition.blurReplace)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            MarkdownBlocks(markdown: thought.displayed)
+            ZStack(alignment: .topLeading) {
+                MarkdownBlocks(markdown: thought.displayed)
+                    .id(isShowingTranslation)
+                    .transition(textTransition)
+            }
             if thought.translation != nil {
                 HStack(spacing: 4) {
                     Image(systemName: "translate")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.inkSecondary)
+                        .symbolEffect(.bounce, value: reduceMotion ? 0 : toggleTick)
                         .accessibilityHidden(true)
                     (thought.showsOriginal ? Text("Original") : Text("Translated"))
                         .foregroundStyle(.inkSecondary)
+                        .contentTransition(.opacity)
                     Text("·")
                         .foregroundStyle(.inkSecondary)
                         .accessibilityHidden(true)
                     Button {
-                        model.toggleThoughtOriginal(messageID: id)
+                        toggleTick += 1
+                        withAnimation(transitionAnimation) {
+                            model.toggleThoughtOriginal(messageID: id)
+                        }
                     } label: {
-                        thought.showsOriginal ? Text("Show Translation") : Text("Show Original")
+                        (thought.showsOriginal ? Text("Show Translation") : Text("Show Original"))
+                            .contentTransition(.opacity)
                     }
                     .fontWeight(.medium)
                     .foregroundStyle(.accent)
@@ -73,8 +97,12 @@ struct ThoughtTextView: View {
                     .contentShape(.rect)
                 }
                 .font(.footnote)
+                .transition(.opacity)
             }
         }
+        .animation(transitionAnimation, value: isShowingTranslation)
+        .animation(transitionAnimation, value: thought.translation != nil)
+        .sensoryFeedback(.selection, trigger: toggleTick)
         #if os(iOS)
         .frame(maxWidth: 560, alignment: .leading)
         #endif
@@ -158,9 +186,18 @@ struct ThinkingNowRow: View {
     let now: Date
     @Environment(SessionModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var toggleTick = 0
 
     private var displayedExcerpt: String? {
         !showsOriginal ? (translatedExcerpt ?? excerpt) : excerpt
+    }
+
+    private var transitionAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.28)
+    }
+
+    private var textTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(BlurReplaceTransition.blurReplace)
     }
 
     var body: some View {
@@ -186,25 +223,32 @@ struct ThinkingNowRow: View {
                 }
                 .font(.subheadline)
                 if let displayedExcerpt {
-                    Text(displayedExcerpt)
-                        .font(.footnote)
-                        .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
-                        .padding(.leading, 23)
-                        .id(displayedExcerpt)
-                        .transition(.opacity)
+                    ZStack(alignment: .topLeading) {
+                        Text(displayedExcerpt)
+                            .font(.footnote)
+                            .foregroundStyle(.inkSecondary)
+                            .lineLimit(2)
+                            .id(displayedExcerpt)
+                            .transition(textTransition)
+                    }
+                    .padding(.leading, 23)
                 }
             }
             .accessibilityElement(children: .combine)
             if translatedExcerpt != nil, excerpt != nil {
                 Button {
-                    model.toggleLiveThoughtOriginal()
+                    toggleTick += 1
+                    withAnimation(transitionAnimation) {
+                        model.toggleLiveThoughtOriginal()
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "translate")
                             .font(.system(size: 11, weight: .medium))
+                            .symbolEffect(.bounce, value: reduceMotion ? 0 : toggleTick)
                             .accessibilityHidden(true)
-                        showsOriginal ? Text("Show Translation") : Text("Show Original")
+                        (showsOriginal ? Text("Show Translation") : Text("Show Original"))
+                            .contentTransition(.opacity)
                     }
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.accent)
@@ -213,9 +257,13 @@ struct ThinkingNowRow: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 23)
+                .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: displayedExcerpt)
+        .animation(transitionAnimation, value: displayedExcerpt)
+        .animation(transitionAnimation, value: showsOriginal)
+        .animation(transitionAnimation, value: translatedExcerpt != nil)
+        .sensoryFeedback(.selection, trigger: toggleTick)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
