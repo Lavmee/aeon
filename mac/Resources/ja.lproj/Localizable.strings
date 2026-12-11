@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "Aeon を追加するには DeepSeek Harness を一度開いてください";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "先に DeepSeek Harness を終了してください。プラグインは終了中にのみ追加できます";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness がプラグインを受け付けませんでした: %@";
+"Add Aeon to Antigravity" = "Aeon を Antigravity に追加";
+"Update Aeon in Antigravity" = "Antigravity の Aeon をアップデート";
+"Adding Aeon to Antigravity…" = "Aeon を Antigravity に追加しています…";
+"Antigravity didn’t take the plugin: %@" = "Antigravity がプラグインを受け付けませんでした: %@";
 "Open at Login" = "ログイン時に開く";
 "Open Log" = "ログを開く";
 "Start Daemon" = "デーモンを起動";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "%@ へのアップデートに失敗しました";
 "Open Update Log" = "アップデートのログを開く";
 "Update Automatically" = "自動的にアップデート";
+"Agents" = "エージェント";

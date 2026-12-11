@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "Buka DeepSeek Harness sekali untuk menambahkan Aeon";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "Tutup DeepSeek Harness dulu: plugin hanya bisa ditambahkan saat aplikasi tertutup";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness tidak menerima plugin: %@";
+"Add Aeon to Antigravity" = "Tambahkan Aeon ke Antigravity";
+"Update Aeon in Antigravity" = "Perbarui Aeon di Antigravity";
+"Adding Aeon to Antigravity…" = "Menambahkan Aeon ke Antigravity…";
+"Antigravity didn’t take the plugin: %@" = "Antigravity tidak menerima plugin: %@";
 "Open at Login" = "Buka saat Masuk";
 "Open Log" = "Buka Log";
 "Start Daemon" = "Mulai Daemon";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "Pembaruan ke %@ tidak berhasil";
 "Open Update Log" = "Buka Log Pembaruan";
 "Update Automatically" = "Perbarui Otomatis";
+"Agents" = "Agen";

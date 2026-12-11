@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "Aeon을 추가하려면 DeepSeek Harness를 한 번 여십시오";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "먼저 DeepSeek Harness를 종료하십시오. 닫혀 있을 때만 플러그인을 추가할 수 있습니다";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness가 플러그인을 받지 않았습니다: %@";
+"Add Aeon to Antigravity" = "Antigravity에 Aeon 추가";
+"Update Aeon in Antigravity" = "Antigravity의 Aeon 업데이트";
+"Adding Aeon to Antigravity…" = "Antigravity에 Aeon 추가 중…";
+"Antigravity didn’t take the plugin: %@" = "Antigravity가 플러그인을 받지 않았습니다: %@";
 "Open at Login" = "로그인 시 열기";
 "Open Log" = "로그 열기";
 "Start Daemon" = "데몬 시작";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "%@(으)로 업데이트하지 못했습니다";
 "Open Update Log" = "업데이트 로그 열기";
 "Update Automatically" = "자동으로 업데이트";
+"Agents" = "에이전트";

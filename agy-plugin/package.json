@@ -1,0 +1,17 @@
+{
+  "name": "aeon-agy",
+  "version": "0.1.0",
+  "description": "Serves Antigravity sessions to Aeon's daemon, for the Aeon apps on the phone and the Mac",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "check": "tsc -p . --noEmit && tsc -p test",
+    "test": "node --test test/"
+  }
+}

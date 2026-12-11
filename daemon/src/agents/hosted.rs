@@ -52,6 +52,7 @@ pub struct Hosted {
     /// Where what each host said is kept: `<home>/hosts`.
     dir: PathBuf,
     desktop: Arc<Desktop>,
+    policy: Arc<crate::agents::Policy>,
     state: Mutex<State>,
     /// A host's sessions changed: lists phones watch look again.
     changed: watch::Sender<u64>,
@@ -147,7 +148,7 @@ impl Drop for Unfollow {
 
 impl Hosted {
     /// The hosts' agents as they were last heard of, from `<home>/hosts`.
-    pub fn load(home: &Path, desktop: Arc<Desktop>) -> Self {
+    pub fn load(home: &Path, desktop: Arc<Desktop>, policy: Arc<crate::agents::Policy>) -> Self {
         let dir = home.join("hosts");
         let mut agents = HashMap::new();
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -168,6 +169,7 @@ impl Hosted {
         Self {
             dir,
             desktop,
+            policy,
             state: Mutex::new(State { agents }),
             changed: watch::channel(0).0,
             joined: watch::channel(0).0,
@@ -187,29 +189,42 @@ impl Hosted {
         self.changed.subscribe()
     }
 
-    /// The agents of the hosts heard of.
+    /// The agents of the hosts heard of that are enabled by the daemon's policy.
     pub fn agents(&self) -> Vec<AgentInfo> {
         let state = self.state.lock().unwrap();
-        let mut agents: Vec<AgentInfo> = state.agents.values().map(|a| a.known.agent.clone()).collect();
+        let mut agents: Vec<AgentInfo> = state
+            .agents
+            .values()
+            .filter(|a| self.policy.enabled(&a.known.agent.id))
+            .map(|a| a.known.agent.clone())
+            .collect();
         agents.sort_by(|a, b| a.id.cmp(&b.id));
         agents
     }
 
-    /// The agent whose host has this session.
-    pub fn agent_of(&self, session: &str) -> Option<String> {
+    /// The agent whose host has this session, ignoring policy.
+    pub fn any_agent_of(&self, session: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
         state.agents.iter().find(|(_, a)| a.known.sessions.contains_key(session)).map(|(id, _)| id.clone())
     }
 
-    /// Whether the session is one of a host's.
+    /// The agent whose host has this session, when that agent is enabled.
+    pub fn agent_of(&self, session: &str) -> Option<String> {
+        self.any_agent_of(session).filter(|id| self.policy.enabled(id))
+    }
+
+    /// Whether the session is one of an enabled host's.
     pub fn knows(&self, session: &str) -> bool {
         self.agent_of(session).is_some()
     }
 
-    /// Whether the session's host is connected.
+    /// Whether the session's host is connected and enabled.
     pub fn online(&self, session: &str) -> bool {
         let state = self.state.lock().unwrap();
-        state.agents.values().any(|a| a.link.is_some() && a.known.sessions.contains_key(session))
+        state
+            .agents
+            .iter()
+            .any(|(id, a)| self.policy.enabled(id) && a.link.is_some() && a.known.sessions.contains_key(session))
     }
 
     /// The agent of the session when reaching it means opening the agent's app first: its host
@@ -219,7 +234,7 @@ impl Hosted {
         state
             .agents
             .iter()
-            .find(|(_, a)| a.known.sessions.contains_key(session))
+            .find(|(id, a)| self.policy.enabled(id) && a.known.sessions.contains_key(session))
             .filter(|(_, a)| a.link.is_none() && a.known.app().is_some())
             .map(|(id, _)| id.clone())
     }
@@ -230,11 +245,16 @@ impl Hosted {
         state.agents.get(agent).map_or_else(|| agent.to_string(), |a| a.known.agent.name.clone())
     }
 
-    /// Every session of the hosts, as the list has them; what they are doing comes from `Desktop`.
+    /// Every session of the enabled hosts, as the list has them; what they are doing comes from `Desktop`.
     pub fn sessions(&self) -> Vec<SessionInfo> {
         let mut sessions: Vec<SessionInfo> = {
             let state = self.state.lock().unwrap();
-            state.agents.iter().flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s))).collect()
+            state
+                .agents
+                .iter()
+                .filter(|(agent, _)| self.policy.enabled(agent))
+                .flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s)))
+                .collect()
         };
         for session in &mut sessions {
             session.git_branch = session.cwd.as_deref().and_then(|cwd| self.branches.of(Path::new(cwd)));
@@ -250,17 +270,57 @@ impl Hosted {
         s.title.clone().or_else(|| s.last_prompt.clone()).or(folder)
     }
 
-    /// The models the agent's host last offered; none for an agent no host has.
+    /// The models the agent's host last offered; none for an agent no host has or that is disabled.
     pub fn models(&self, agent: &str) -> Option<Vec<ModelOption>> {
+        if !self.policy.enabled(agent) {
+            return None;
+        }
         Some(self.state.lock().unwrap().agents.get(agent)?.known.models.clone())
     }
 
     /// The slash commands the agent's sessions in `cwd` can run, or, before the host listed that
-    /// folder, those of another: they differ little. None for an agent no host has.
+    /// folder, those of another: they differ little. None for an agent no host has or that is
+    /// disabled.
     pub fn commands(&self, agent: &str, cwd: &str) -> Option<Vec<SlashCommand>> {
+        if !self.policy.enabled(agent) {
+            return None;
+        }
         let state = self.state.lock().unwrap();
         let commands = &state.agents.get(agent)?.known.commands;
         Some(commands.get(cwd).or_else(|| commands.values().next()).cloned().unwrap_or_default())
+    }
+
+    /// Reconciles `Desktop` state and notifies `watch_sessions` subscribers after `agents.json`
+    /// changes on disk.
+    pub fn sync_policy(&self) {
+        let updates = {
+            let state = self.state.lock().unwrap();
+            let mut out = Vec::new();
+            for (agent, entry) in &state.agents {
+                if !self.policy.enabled(agent) {
+                    for id in entry.known.sessions.keys() {
+                        out.push((id.clone(), None));
+                    }
+                } else if entry.link.is_some() {
+                    for (id, s) in &entry.known.sessions {
+                        out.push((id.clone(), Some((presence(&s.state), s.state.busy_since_ms))));
+                    }
+                }
+            }
+            out
+        };
+        for (id, state) in updates {
+            match state {
+                None => {
+                    self.desktop.host_state(&id, None, None);
+                    self.desktop.abandon(&id);
+                }
+                Some((presence, busy_since)) => {
+                    self.desktop.host_state(&id, Some(presence), busy_since);
+                }
+            }
+        }
+        self.changed.send_modify(|n| *n = n.wrapping_add(1));
     }
 
     // MARK: What clients do
@@ -307,7 +367,12 @@ impl Hosted {
             Some(session) => self.agent_of(session).into_iter().collect(),
             None => {
                 let state = self.state.lock().unwrap();
-                state.agents.iter().filter(|(_, a)| a.link.is_some()).map(|(id, _)| id.clone()).collect()
+                state
+                    .agents
+                    .iter()
+                    .filter(|(id, a)| self.policy.enabled(id) && a.link.is_some())
+                    .map(|(id, _)| id.clone())
+                    .collect()
             }
         };
         let mut found = Found { messages: Vec::new(), sessions: Vec::new() };
@@ -400,6 +465,9 @@ impl Hosted {
         model: Option<String>,
         effort: Option<String>,
     ) -> Result<String> {
+        if !self.policy.enabled(agent) {
+            bail!("{} is disabled on this Mac", self.name(agent));
+        }
         if !self.state.lock().unwrap().agents.contains_key(agent) {
             bail!("this Mac has no agent {agent}");
         }
@@ -581,7 +649,7 @@ impl Hosted {
                         None => false,
                     }
                 };
-                if known {
+                if known && self.policy.enabled(agent) {
                     self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
                     self.changed.send_modify(|n| *n = n.wrapping_add(1));
                 }
@@ -599,7 +667,9 @@ impl Hosted {
             HostFrame::Decision(decision) => self.decision(agent, link, decision),
             HostFrame::Settled { session, id } => self.desktop.settled(&session, &request_id(agent, &id)),
             HostFrame::Context { session, tokens, window, parts, compact_at } => {
-                self.desktop.host_context(&session, ContextUsage { tokens, window, parts, compact_at });
+                if self.policy.enabled(agent) {
+                    self.desktop.host_context(&session, ContextUsage { tokens, window, parts, compact_at });
+                }
             }
             HostFrame::Models { models } => {
                 let mut state = self.state.lock().unwrap();
@@ -657,13 +727,15 @@ impl Hosted {
             entry.dirty = true;
             (open, closed)
         };
-        for (session, state) in open {
-            self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+        if self.policy.enabled(agent) {
+            for (session, state) in open {
+                self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+            }
+            for session in closed {
+                self.desktop.host_state(&session, None, None);
+            }
+            self.changed.send_modify(|n| *n = n.wrapping_add(1));
         }
-        for session in closed {
-            self.desktop.host_state(&session, None, None);
-        }
-        self.changed.send_modify(|n| *n = n.wrapping_add(1));
     }
 
     fn to_follow(&self, agent: &str, link: u64, follow: u64, event: FollowEvent) {
@@ -683,6 +755,14 @@ impl Hosted {
     /// for the daemon alone goes to the agent's window when no phone can have it, or none answered
     /// it in time.
     fn decision(self: &Arc<Self>, agent: &str, link: u64, decision: HostDecision) {
+        if !self.policy.enabled(agent) {
+            self.send(
+                agent,
+                link,
+                DaemonFrame::Decide { session: decision.session, id: decision.id, reply: Reply::Pass },
+            );
+            return;
+        }
         let request_id = request_id(agent, &decision.id);
         let ask = PermissionAsk {
             request_id: request_id.clone(),
@@ -921,7 +1001,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let desktop = Arc::new(Desktop::new(route));
-        let hosted = Arc::new(Hosted::load(&home, desktop.clone()));
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone(), Arc::new(crate::agents::Policy::allow_all())));
         let path = home.join(aeon_proto::host::SOCKET);
         tokio::spawn(serve(hosted.clone(), path.clone()));
         while !path.exists() {
@@ -1136,9 +1216,60 @@ mod tests {
         // A client that opens it now waits for the agent's app, which only a Mac opens.
         let starts = cfg!(target_os = "macos").then(|| "dsh".to_string());
         assert_eq!(hosted.starts("s1"), starts);
-        let again = Hosted::load(&home, Arc::new(Desktop::new(DecisionRoute::WhileOpen)));
+        let again = Hosted::load(
+            &home,
+            Arc::new(Desktop::new(DecisionRoute::WhileOpen)),
+            Arc::new(crate::agents::Policy::allow_all()),
+        );
         assert_eq!(again.sessions().len(), 1, "listed while the host is down, as it last said");
         assert_eq!(again.agents(), vec![agent()]);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[tokio::test]
+    async fn disabled_agent_is_hidden_until_enabled_again() {
+        let home = std::env::temp_dir().join(format!("aeon-hosted-policy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let store = crate::store::Store::open(Some(home.clone())).unwrap();
+        store.set_agent_enabled("dsh", false).unwrap();
+        let policy = Arc::new(crate::agents::Policy::new(store.clone(), None));
+        let desktop = Arc::new(Desktop::new(DecisionRoute::WhileOpen));
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone(), policy));
+        let path = home.join(aeon_proto::host::SOCKET);
+        tokio::spawn(serve(hosted.clone(), path.clone()));
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut host = FakeHost::connect(&path).await;
+        host.say(HostFrame::Hello {
+            agent: agent(),
+            version: "0.2.2".into(),
+            plugin: "0.1.0".into(),
+            protocol: 1,
+            launch: None,
+        })
+        .await;
+        host.say(HostFrame::Sessions { sessions: vec![session("s1", true)], removed: Vec::new(), full: true }).await;
+        assert!(matches!(host.hear().await, DaemonFrame::Welcome { protocol: 1, .. }));
+        for _ in 0..200 {
+            if hosted.any_agent_of("s1").is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(hosted.agents().is_empty());
+        assert!(hosted.sessions().is_empty());
+        assert!(!hosted.knows("s1"));
+        assert!(desktop.presence("s1").is_none());
+        assert!(hosted.create("dsh", "/work/app".into(), "m1".into(), "hi".into(), None, None, None).await.is_err());
+
+        store.set_agent_enabled("dsh", true).unwrap();
+        hosted.sync_policy();
+        assert_eq!(hosted.agents(), vec![agent()]);
+        assert_eq!(hosted.sessions().len(), 1);
+        assert!(hosted.knows("s1"));
+        assert!(desktop.presence("s1").is_some());
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

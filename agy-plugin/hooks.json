@@ -1,0 +1,11 @@
+{
+  "aeon-cancel": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/pre-invocation.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}

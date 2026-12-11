@@ -1,0 +1,7 @@
+{
+  "display_name": "Aeon",
+  "description": "Serves Antigravity sessions to Aeon's daemon, for the Aeon apps on the phone and the Mac.",
+  "command": "node",
+  "args": ["../../lib/index.js"],
+  "restart_policy": "always"
+}

@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "Aeon’u eklemek için DeepSeek Harness’i bir kez açın";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "Önce DeepSeek Harness’ten çıkın: eklentileri yalnızca kapalıyken alır";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness eklentiyi almadı: %@";
+"Add Aeon to Antigravity" = "Aeon’u Antigravity’ye ekle";
+"Update Aeon in Antigravity" = "Antigravity’deki Aeon’u güncelle";
+"Adding Aeon to Antigravity…" = "Aeon, Antigravity’ye ekleniyor…";
+"Antigravity didn’t take the plugin: %@" = "Antigravity eklentiyi almadı: %@";
 "Open at Login" = "Girişte Aç";
 "Open Log" = "Günlüğü Aç";
 "Start Daemon" = "Hizmeti Başlat";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "%@ sürümüne güncelleme tamamlanamadı";
 "Open Update Log" = "Güncelleme Günlüğünü Aç";
 "Update Automatically" = "Otomatik Güncelle";
+"Agents" = "Ajanlar";

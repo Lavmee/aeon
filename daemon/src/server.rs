@@ -44,9 +44,10 @@ const SETTLE: Duration = Duration::from_millis(250);
 pub struct Daemon {
     pub store: Store,
     pub projects_dir: PathBuf,
-    pub claude_bin: PathBuf,
+    pub claude_bin: Option<PathBuf>,
     pub host_name: String,
     pub allow_bypass: bool,
+    pub policy: Arc<agents::Policy>,
     /// Sessions this daemon is running Claude in right now.
     pub running: Mutex<HashMap<String, RunInfo>>,
     /// Open connections per device, so status can show them and revoking can drop them.
@@ -211,6 +212,8 @@ async fn dispatch(
             subscribe_hosted(daemon, &session_id, from_line, tail, watch.unwrap_or(true), reader, send).await
         }
         Request::Subscribe { session_id, from_line, tail, watch, timeline } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let index = daemon.index.clone();
             let p = path.clone();
@@ -233,6 +236,8 @@ async fn dispatch(
             write_frame(send, &Response::HistoryEnd { from_line: page.from_line }).await
         }
         Request::History { session_id, before_line, limit, timeline } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             let path = sessions::find_session_file(&daemon.projects_dir, &session_id)?;
             let from_line = before_line.saturating_sub(limit.clamp(1, 2000));
             let index = daemon.index.clone();
@@ -264,6 +269,10 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::Desktop { session_id, action } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            if !daemon.hosted.knows(&session_id) {
+                ensure_claude_enabled(daemon)?;
+            }
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
         }
@@ -272,6 +281,8 @@ async fn dispatch(
             bail!("Pin this session in {} on the Mac", daemon.hosted.name(&agent))
         }
         Request::Pin { session_id, pinned } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             let sidebar = daemon.sidebar.clone();
             let id = session_id.clone();
             let app_id = tokio::task::spawn_blocking(move || sidebar.shown().rows.remove(&id))
@@ -282,13 +293,19 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::ListAgents => {
-            let mut agents = agents::list();
+            let mut agents = if daemon.policy.enabled(agents::claude::ID) { agents::list() } else { Vec::new() };
             agents.extend(daemon.hosted.agents());
             write_frame(send, &Response::Agents { agents }).await
         }
         Request::ListCommands { cwd, agent } => {
             let commands = match agent.as_deref() {
-                agent if agents::is_claude(agent) => daemon.commands.for_phone(&cwd),
+                agent if agents::is_claude(agent) => {
+                    if daemon.policy.enabled(agents::claude::ID) {
+                        daemon.commands.for_phone(&cwd)
+                    } else {
+                        Vec::new()
+                    }
+                }
                 Some(agent) => daemon.hosted.commands(agent, &cwd).unwrap_or_default(),
                 None => Vec::new(),
             };
@@ -297,7 +314,13 @@ async fn dispatch(
         Request::ListModels { agent } => {
             let models = match agent.as_deref() {
                 agent if agents::is_claude(agent) => {
-                    daemon.models.for_phone(&daemon.claude_bin, daemon.store.home()).await
+                    if daemon.policy.enabled(agents::claude::ID)
+                        && let Some(claude_bin) = &daemon.claude_bin
+                    {
+                        daemon.models.for_phone(claude_bin, daemon.store.home()).await
+                    } else {
+                        Vec::new()
+                    }
                 }
                 Some(agent) => daemon.hosted.models(agent).unwrap_or_default(),
                 None => Vec::new(),
@@ -320,6 +343,8 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::WithdrawMessage { session_id, id } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             if daemon.desktop.withdraw(&session_id, &id) || daemon.held.withdraw(&session_id, &id) {
                 tracing::info!(session = %session_id, "message taken back before Claude read it");
                 write_frame(send, &Response::Done).await
@@ -328,6 +353,8 @@ async fn dispatch(
             }
         }
         Request::EditMessage { session_id, id, text } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             if text.trim().is_empty() {
                 bail!("empty message");
             }
@@ -338,6 +365,8 @@ async fn dispatch(
             }
         }
         Request::SendMessageNow { session_id, id } => {
+            check_disabled_hosted(daemon, &session_id)?;
+            ensure_claude_enabled(daemon)?;
             if daemon.desktop.send_now(&session_id, &id)? {
                 tracing::info!(session = %session_id, "message sent into the turn under way");
                 write_frame(send, &Response::Done).await
@@ -348,19 +377,25 @@ async fn dispatch(
             }
         }
         Request::ClaudeInventory => {
+            ensure_claude_enabled(daemon)?;
             let files = daemon.claude_files.clone();
             let inventory = tokio::task::spawn_blocking(move || files.inventory()).await?;
             write_frame(send, &Response::ClaudeInventory { inventory }).await
         }
         Request::ClaudeRead { paths } => {
+            ensure_claude_enabled(daemon)?;
             let files = daemon.claude_files.clone();
             let files = tokio::task::spawn_blocking(move || files.read(&paths)).await??;
             write_frame(send, &Response::ClaudeFiles { files }).await
         }
         Request::ClaudeWrite { files, settings, plugins } => {
+            ensure_claude_enabled(daemon)?;
             let claude_files = daemon.claude_files.clone();
             let written = tokio::task::spawn_blocking(move || claude_files.write(&files, &settings)).await??;
-            let plugins = crate::claude_files::install(&daemon.claude_bin, &plugins).await;
+            let plugins = match &daemon.claude_bin {
+                Some(bin) => crate::claude_files::install(bin, &plugins).await,
+                None => Vec::new(),
+            };
             tracing::info!(peer = %peer.fmt_short(), written, plugins = plugins.len(), "claude files written");
             write_frame(send, &Response::ClaudeWritten { written, plugins }).await
         }
@@ -371,6 +406,10 @@ async fn dispatch(
             write_frame(send, &Response::Image { media_type: picture.media_type, data: picture.data }).await
         }
         Request::Image { source } => {
+            if let ImageSource::Line { session_id, .. } = &source {
+                check_disabled_hosted(daemon, session_id)?;
+                ensure_claude_enabled(daemon)?;
+            }
             let index = daemon.index.clone();
             let projects_dir = daemon.projects_dir.clone();
             let uploads = uploads::dir(daemon.store.home());
@@ -415,6 +454,12 @@ async fn dispatch(
             write_frame(send, &Response::Done).await
         }
         Request::Run { session_id, cwd, prompt, permission_mode, model, thinking, effort, fast, rejoins, events } => {
+            if let Some(id) = &session_id {
+                check_disabled_hosted(daemon, id)?;
+            }
+            ensure_claude_enabled(daemon)?;
+            let claude_bin =
+                daemon.claude_bin.clone().context("can't find the `claude` executable; pass --claude-bin")?;
             if let Some(mode) = &permission_mode {
                 if !PERMISSION_MODES.contains(&mode.as_str()) {
                     bail!("unknown permission mode {mode}");
@@ -466,7 +511,7 @@ async fn dispatch(
             let started =
                 new_session.then(|| (daemon.sidebar.clone(), daemon.projects_dir.clone(), session_id.clone()));
             let spec = RunSpec {
-                claude_bin: daemon.claude_bin.clone(),
+                claude_bin,
                 cwd,
                 read_dirs: vec![uploads::dir(daemon.store.home())],
                 limits: daemon.limits.clone(),
@@ -836,29 +881,33 @@ async fn read(tail: &mut Option<Tail>, max: u64) -> Result<Batch> {
 /// open on the Mac filled in.
 async fn list_page(daemon: &Daemon, limit: Option<usize>, before_ms: Option<u64>) -> Result<(Vec<SessionInfo>, bool)> {
     let limit = limit.unwrap_or(50).clamp(1, 500);
-    let dir = daemon.projects_dir.clone();
-    let index = daemon.index.clone();
-    let sidebar = daemon.sidebar.clone();
-    let (mut sessions, more) = tokio::task::spawn_blocking(move || -> Result<(Vec<SessionInfo>, bool)> {
-        let files = Index::files(&dir)?;
-        index.retain(&files);
-        let mut out = Vec::with_capacity(limit);
-        let mut candidates = files.iter().filter(|f| before_ms.is_none_or(|b| f.modified_ms() < b)).peekable();
-        while out.len() < limit {
-            let Some(file) = candidates.next() else { break };
-            match index.summary(file) {
-                Ok(Some(info)) => out.push(info),
-                Ok(None) => {}
-                Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
+    let (mut sessions, more) = if daemon.policy.enabled(agents::claude::ID) {
+        let dir = daemon.projects_dir.clone();
+        let index = daemon.index.clone();
+        let sidebar = daemon.sidebar.clone();
+        tokio::task::spawn_blocking(move || -> Result<(Vec<SessionInfo>, bool)> {
+            let files = Index::files(&dir)?;
+            index.retain(&files);
+            let mut out = Vec::with_capacity(limit);
+            let mut candidates = files.iter().filter(|f| before_ms.is_none_or(|b| f.modified_ms() < b)).peekable();
+            while out.len() < limit {
+                let Some(file) = candidates.next() else { break };
+                match index.summary(file) {
+                    Ok(Some(info)) => out.push(info),
+                    Ok(None) => {}
+                    Err(e) => tracing::debug!(path = %file.path.display(), "skipping session: {e:#}"),
+                }
             }
-        }
-        let shown = sidebar.shown();
-        for info in &mut out {
-            shown.mark(info);
-        }
-        Ok((out, candidates.peek().is_some()))
-    })
-    .await??;
+            let shown = sidebar.shown();
+            for info in &mut out {
+                shown.mark(info);
+            }
+            Ok((out, candidates.peek().is_some()))
+        })
+        .await??
+    } else {
+        (Vec::new(), false)
+    };
     // Other agents' sessions go in by when they changed. One that falls past the page comes on a
     // later one: the page's last session is where the next begins.
     let mut hosted: Vec<SessionInfo> =
@@ -932,7 +981,7 @@ async fn search(
             write_frame(send, &Response::SearchHits { sessions, messages }).await?;
         }
     }
-    if hosted_only {
+    if hosted_only || !daemon.policy.enabled(agents::claude::ID) {
         return write_frame(send, &Response::SearchEnd { more: false, before_ms: None }).await;
     }
     let files = match &session_id {
@@ -1085,7 +1134,8 @@ async fn watch_sessions(
             .filter(|id| {
                 !on_page.contains(id.as_str())
                     && !daemon.hosted.knows(id)
-                    && sessions::find_session_file(&daemon.projects_dir, id).is_err()
+                    && (!daemon.policy.enabled(agents::claude::ID)
+                        || sessions::find_session_file(&daemon.projects_dir, id).is_err())
             })
             .cloned()
             .collect();
@@ -1104,6 +1154,22 @@ async fn watch_sessions(
             write_frame(send, &frame).await?;
         }
     }
+}
+
+fn ensure_claude_enabled(daemon: &Daemon) -> Result<()> {
+    if !daemon.policy.enabled(agents::claude::ID) {
+        bail!("Claude Code is disabled on this Mac");
+    }
+    Ok(())
+}
+
+fn check_disabled_hosted(daemon: &Daemon, session_id: &str) -> Result<()> {
+    if let Some(agent) = daemon.hosted.any_agent_of(session_id)
+        && !daemon.policy.enabled(&agent)
+    {
+        bail!("{} is disabled on this Mac", daemon.hosted.name(&agent));
+    }
+    Ok(())
 }
 
 fn desktop_state(presence: Option<DesktopPresence>, messages: Option<Vec<HeldMessage>>) -> Response {

@@ -12,13 +12,24 @@ use crate::index::Index;
 use crate::server::Daemon;
 
 /// What waits now, without the sessions' names: the sessions open on the Mac, then the daemon's
-/// runs.
+/// runs, filtered by the daemon's enabled harnesses.
 pub fn waiting(daemon: &Daemon) -> Vec<(String, PermissionAsk, Holder)> {
-    let mut asks: Vec<_> =
-        daemon.desktop.waiting().into_iter().map(|(session, ask)| (session, ask, Holder::Desktop)).collect();
-    let runs: Vec<_> = daemon.running.lock().unwrap().iter().map(|(id, run)| (id.clone(), run.asks.clone())).collect();
-    for (session, run) in runs {
-        asks.extend(run.lock().unwrap().iter().map(|ask| (session.clone(), ask.clone(), Holder::Run)));
+    let mut asks: Vec<_> = daemon
+        .desktop
+        .waiting()
+        .into_iter()
+        .filter(|(session, _)| match daemon.hosted.any_agent_of(session) {
+            Some(agent) => daemon.policy.enabled(&agent),
+            None => daemon.policy.enabled(crate::agents::claude::ID),
+        })
+        .map(|(session, ask)| (session, ask, Holder::Desktop))
+        .collect();
+    if daemon.policy.enabled(crate::agents::claude::ID) {
+        let runs: Vec<_> =
+            daemon.running.lock().unwrap().iter().map(|(id, run)| (id.clone(), run.asks.clone())).collect();
+        for (session, run) in runs {
+            asks.extend(run.lock().unwrap().iter().map(|ask| (session.clone(), ask.clone(), Holder::Run)));
+        }
     }
     asks
 }

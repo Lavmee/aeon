@@ -52,6 +52,10 @@ command -v tsc >/dev/null || { echo "tsc not found: npm install --global typescr
 rm -rf "$ROOT/dsh-plugin/lib"
 tsc -p "$ROOT/dsh-plugin"
 
+echo "→ Antigravity plugin (TypeScript)"
+rm -rf "$ROOT/agy-plugin/lib"
+tsc -p "$ROOT/agy-plugin"
+
 echo "→ assembling bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -67,6 +71,10 @@ cp -R "$ROOT/mac/Resources/"*.lproj "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/dsh-plugin"
 cp -R "$ROOT/dsh-plugin/package.json" "$ROOT/dsh-plugin/cordis.patch.yml" "$ROOT/dsh-plugin/lib" \
   "$APP/Contents/Resources/dsh-plugin/"
+# The plugin the menu adds to Antigravity (AntigravityPlugin.swift).
+mkdir -p "$APP/Contents/Resources/agy-plugin"
+cp -R "$ROOT/agy-plugin/plugin.json" "$ROOT/agy-plugin/hooks.json" "$ROOT/agy-plugin/sidecars" \
+  "$ROOT/agy-plugin/scripts" "$ROOT/agy-plugin/lib" "$APP/Contents/Resources/agy-plugin/"
 
 # The app's version is the daemon's: a release is tagged with it.
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/daemon/Cargo.toml" | head -1)"

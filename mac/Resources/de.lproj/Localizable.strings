@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "Öffne DeepSeek Harness einmal, um Aeon hinzuzufügen";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "Beende zuerst DeepSeek Harness: Plug-ins lassen sich nur hinzufügen, solange es geschlossen ist";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness hat das Plug-in nicht übernommen: %@";
+"Add Aeon to Antigravity" = "Aeon zu Antigravity hinzufügen";
+"Update Aeon in Antigravity" = "Aeon in Antigravity aktualisieren";
+"Adding Aeon to Antigravity…" = "Aeon wird zu Antigravity hinzugefügt …";
+"Antigravity didn’t take the plugin: %@" = "Antigravity hat das Plug-in nicht übernommen: %@";
 "Open at Login" = "Bei der Anmeldung öffnen";
 "Open Log" = "Protokoll öffnen";
 "Start Daemon" = "Daemon starten";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "Das Update auf %@ ist fehlgeschlagen";
 "Open Update Log" = "Update-Protokoll öffnen";
 "Update Automatically" = "Automatisch aktualisieren";
+"Agents" = "Agenten";

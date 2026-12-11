@@ -90,6 +90,10 @@ extension ShapeStyle where Self == Color {
     static var agentDsh: Color { Color(light: 0x0B8C98, dark: 0x36C6D1) }
     static var agentDshInk: Color { Color(light: 0x066672, dark: 0x5DD5DE) }
     static var agentDshSoft: Color { Color(light: 0x0B8C98, 0.13, dark: 0x36C6D1, 0.18) }
+    /// Antigravity's sessions: indigo.
+    static var agentAntigravity: Color { Color(light: 0x5B5BD6, dark: 0x8E8EF8) }
+    static var agentAntigravityInk: Color { Color(light: 0x4343B5, dark: 0xA9A9FF) }
+    static var agentAntigravitySoft: Color { Color(light: 0x5B5BD6, 0.13, dark: 0x8E8EF8, 0.18) }
 
     // MARK: Diffs
 
