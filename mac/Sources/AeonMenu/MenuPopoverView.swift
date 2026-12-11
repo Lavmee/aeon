@@ -31,6 +31,9 @@ struct MenuPopoverView: View {
         }
         .frame(width: 316)
         .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { proxy in
+            WindowSizeFitter(size: proxy.size)
+        })
         .onDisappear {
             resetNavigation()
         }
@@ -96,9 +99,7 @@ struct MenuPopoverView: View {
             Spacer(minLength: 4)
 
             IconHoverButton(systemName: "gearshape", help: String(localized: "Settings")) {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    page = .settings
-                }
+                page = .settings
             }
             .overlay(alignment: .topTrailing) {
                 if hasUpdateFailure {
@@ -486,9 +487,7 @@ struct MenuPopoverView: View {
 
         return VStack(alignment: .leading, spacing: 2) {
             PopoverRow {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    page = .devices
-                }
+                page = .devices
             } content: {
                 Image(systemName: "laptopcomputer.and.iphone")
                     .font(.system(size: 12.5))
@@ -568,10 +567,8 @@ struct MenuPopoverView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             SubpageHeader(title: Text("Devices")) {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    confirmingRevokeId = nil
-                    page = .main
-                }
+                confirmingRevokeId = nil
+                page = .main
             } trailing: {
                 IconHoverButton(systemName: "qrcode", help: String(localized: "Pair a Phone")) {
                     startPairingFromPopover()
@@ -683,9 +680,7 @@ struct MenuPopoverView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             SubpageHeader(title: Text("Settings")) {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    page = .main
-                }
+                page = .main
             } trailing: {
                 if let version = controller.status?.version {
                     Text("Version \(version)")
@@ -863,6 +858,32 @@ struct MenuPopoverView: View {
 }
 
 // MARK: - Components
+
+/// Resizes the `MenuBarExtra` panel to fit SwiftUI's current page while keeping its top edge
+/// anchored below the menu bar.
+private struct WindowSizeFitter: NSViewRepresentable {
+    let size: CGSize
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard size.width > 0, size.height > 0 else { return }
+        let size = self.size
+        Task { @MainActor in
+            guard let window = view.window else { return }
+            let target = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+            let current = window.frame
+            guard abs(current.width - target.width) > 0.5 || abs(current.height - target.height) > 0.5 else { return }
+            let frame = NSRect(
+                x: current.origin.x,
+                y: current.maxY - target.height,
+                width: target.width,
+                height: target.height
+            )
+            window.setFrame(frame, display: true)
+        }
+    }
+}
 
 private struct SectionTitle: View {
     let text: Text
