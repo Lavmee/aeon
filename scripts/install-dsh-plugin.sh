@@ -28,6 +28,18 @@ command -v tsc >/dev/null || { echo "tsc not found: npm install --global typescr
 rm -rf "$ROOT/dsh-plugin/lib"
 tsc -p "$ROOT/dsh-plugin"
 
+# pnpm skips re-copying an injected `file:` directory when its path in the lockfile is unchanged,
+# so an existing install must be removed before re-adding.
+PROFILE_PKG="${DSH_HOME:-$HOME/.dsh}/profiles/desktop/package.json"
+if [ -f "$PROFILE_PKG" ] && node -e '
+  const pkg = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const has = ["dependencies", "devDependencies", "optionalDependencies"]
+    .some((k) => pkg[k] && Object.prototype.hasOwnProperty.call(pkg[k], "aeon-dsh"));
+  process.exit(has ? 0 : 1);
+' "$PROFILE_PKG"; then
+  "$CLI" plugin --profile desktop remove aeon-dsh
+fi
+
 # pnpm copies the package's files (package.json's `files`) into the profile, and DSH lists the
 # bundle there.
 "$CLI" plugin --profile desktop add "file:$ROOT/dsh-plugin"

@@ -3,10 +3,16 @@ import SwiftUI
 
 @main
 struct AeonApp: App {
+    // SwiftUI can invoke `App.init()` more than once at launch; keeping one shared instance avoids
+    // starting a second `DaemonController` that leaks and spawns duplicate `aeond` processes.
+    @MainActor private static let sharedController = DaemonController()
+
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var controller = DaemonController()
+    private let controller: DaemonController
 
     init() {
+        let controller = Self.sharedController
+        self.controller = controller
         AppDelegate.controller = controller
     }
 
