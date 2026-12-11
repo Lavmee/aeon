@@ -24,7 +24,7 @@ final class HarnessPlugin {
     }
 
     static let bundleId = "com.deepseek.dsh"
-    static let package = "aeon-dsh"
+    nonisolated static let package = "aeon-dsh"
 
     private(set) var state = State.absent
     private(set) var installing = false
@@ -82,9 +82,10 @@ final class HarnessPlugin {
         }
         installing = true
         let copy = self.copy
+        let profile = self.profile
         let cli = app.appendingPathComponent("Contents/Resources/runtime/cli/bin/dsh")
         Task {
-            let failure = await Task.detached { Self.add(carried, from: copy, cli: cli) }.value
+            let failure = await Task.detached { Self.add(carried, from: copy, into: profile, cli: cli) }.value
             installing = false
             if let failure { error = String(localized: "DeepSeek Harness didn’t take the plugin: \(failure)") }
             refresh()
@@ -92,7 +93,7 @@ final class HarnessPlugin {
     }
 
     /// Copies the plugin to `copy` and has DSH's CLI add it from there: what went wrong, if anything.
-    nonisolated private static func add(_ carried: URL, from copy: URL, cli: URL) -> String? {
+    nonisolated private static func add(_ carried: URL, from copy: URL, into profile: URL, cli: URL) -> String? {
         let files = FileManager.default
         do {
             if files.fileExists(atPath: copy.path) { try files.removeItem(at: copy) }
@@ -101,9 +102,30 @@ final class HarnessPlugin {
         } catch {
             return error.localizedDescription
         }
+        // pnpm skips re-copying an injected `file:` directory when its path in the profile's
+        // lockfile has not changed, so an existing install must be removed before re-adding.
+        if isDeclared(in: profile),
+           let failure = run(cli, arguments: ["plugin", "--profile", "desktop", "remove", package]) {
+            return failure
+        }
+        return run(cli, arguments: ["plugin", "--profile", "desktop", "add", "file:\(copy.path)"])
+    }
+
+    nonisolated private static func isDeclared(in profile: URL) -> Bool {
+        guard let data = try? Data(contentsOf: profile.appendingPathComponent("package.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        for section in ["dependencies", "devDependencies", "optionalDependencies"] {
+            if let deps = manifest[section] as? [String: Any], deps[package] != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    nonisolated private static func run(_ cli: URL, arguments: [String]) -> String? {
         let process = Process()
         process.executableURL = cli
-        process.arguments = ["plugin", "--profile", "desktop", "add", "file:\(copy.path)"]
+        process.arguments = arguments
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
