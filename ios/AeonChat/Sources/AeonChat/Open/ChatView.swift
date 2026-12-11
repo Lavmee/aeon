@@ -2,10 +2,11 @@
 import SwiftUI
 
 /// The open chat: the rows from the bottom up, and the composer under them, over the keyboard. It
-/// does what the app needs of ForeskoChatSDK's chat, plainly: it starts at the newest row and follows
-/// new ones, keeps its place when an earlier page goes in above (rows have stable ids), and draws the
-/// app's own rows with `chatCustomMessage`. What it lacks is the SDK's polish: the composer moving
-/// with the keyboard frame by frame, full Markdown, the keyboard brought up ahead of time.
+/// does what the app needs of ForeskoChatSDK's chat, plainly: it starts at the newest row and
+/// follows new ones while at the bottom (keeping the viewport still when scrolled up), keeps its
+/// place when an earlier page goes in above (rows have stable ids), and draws the app's own rows
+/// with `chatCustomMessage`. What it lacks is the SDK's polish: the composer moving with the
+/// keyboard frame by frame, full Markdown, the keyboard brought up ahead of time.
 public struct ChatView<Composer: View>: View {
     private let messageCount: Int
     private let message: (Int) -> ChatMessage
@@ -17,7 +18,8 @@ public struct ChatView<Composer: View>: View {
     @Environment(\.chatCustom) private var custom
     @Environment(\.chatEmpty) private var empty
     @Environment(\.chatRetry) private var retry
-    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var isAtBottom = true
+    @State private var isInteracting = false
 
     public init(messageCount: Int, message: @escaping (Int) -> ChatMessage, @ViewBuilder composer: () -> Composer) {
         self.messageCount = messageCount
@@ -27,21 +29,48 @@ public struct ChatView<Composer: View>: View {
 
     public var body: some View {
         let messages = (0..<messageCount).map(message)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(messages) { message in
-                    row(message)
-                        .id(message.id)
+        let followsBottom = isAtBottom && !isInteracting
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(messages) { message in
+                        row(message)
+                            .id(message.id)
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+            // From the newest row; a short history sits at the bottom, by the composer, or at the top.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(look.shortHistory == .bottom ? .bottom : .top, for: .alignment)
+            .defaultScrollAnchor(followsBottom ? .bottom : .top, for: .sizeChanges)
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.visibleRect.maxY >= geo.contentSize.height - 12
+            } action: { _, atBottom in
+                isAtBottom = atBottom
+            }
+            .onScrollPhaseChange { _, phase in
+                isInteracting = phase == .interacting
+            }
+            .onChange(of: HistoryEdges(messages)) { old, new in
+                guard new.count > old.count else { return }
+                // Earlier page inserted above the current top: keep the previous first content row at the top.
+                if old.count > 1, new.last == old.last,
+                   new.first != old.first || (old.second != nil && new.second != old.second) {
+                    let anchor: String? = if new.first != old.first, let first = old.first, messages.contains(where: { $0.id == first }) {
+                        first
+                    } else {
+                        old.second
+                    }
+                    if let anchor { proxy.scrollTo(anchor, anchor: .top) }
+                } else if new.last != old.last, new.lastIsOutgoing, !isAtBottom, let last = new.last {
+                    // User sent a message while scrolled up: return to the bottom to show it.
+                    isAtBottom = true
+                    withAnimation(.smooth) { proxy.scrollTo(last, anchor: .bottom) }
                 }
             }
-            .scrollTargetLayout()
-            .padding(.vertical, 12)
         }
-        // From the newest row; a short history sits at the bottom, by the composer, or at the top.
-        .defaultScrollAnchor(look.shortHistory == .bottom ? .bottom : .top)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .scrollPosition($position)
-        .scrollDismissesKeyboard(.interactively)
         // Over the history, above the composer: with the keyboard up it stays clear of the field.
         .overlay {
             if messages.isEmpty, let empty {
@@ -106,6 +135,23 @@ public struct ChatView<Composer: View>: View {
             }
         }
         .frame(maxWidth: 560, alignment: outgoing ? .trailing : .leading)
+    }
+
+    /// The edges of the message list, used to tell prepended earlier pages from newly sent messages.
+    private struct HistoryEdges: Equatable {
+        let count: Int
+        let first: String?
+        let second: String?
+        let last: String?
+        let lastIsOutgoing: Bool
+
+        init(_ messages: [ChatMessage]) {
+            count = messages.count
+            first = messages.first?.id
+            second = messages.count > 1 ? messages[1].id : nil
+            last = messages.last?.id
+            lastIsOutgoing = messages.last?.direction == .outgoing
+        }
     }
 }
 #endif
