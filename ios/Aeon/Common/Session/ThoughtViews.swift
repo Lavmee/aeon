@@ -40,6 +40,48 @@ struct ThoughtStep: View {
     }
 }
 
+/// A thought whose words the transcript recorded, rendered as Markdown with an optional toggle
+/// between its on-device translation and original text.
+struct ThoughtTextView: View {
+    @Environment(SessionModel.self) private var model
+    let id: String
+    let thought: ThoughtText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MarkdownBlocks(markdown: thought.displayed)
+            if thought.translation != nil {
+                HStack(spacing: 4) {
+                    Image(systemName: "translate")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.inkSecondary)
+                        .accessibilityHidden(true)
+                    (thought.showsOriginal ? Text("Original") : Text("Translated"))
+                        .foregroundStyle(.inkSecondary)
+                    Text("·")
+                        .foregroundStyle(.inkSecondary)
+                        .accessibilityHidden(true)
+                    Button {
+                        model.toggleThoughtOriginal(messageID: id)
+                    } label: {
+                        thought.showsOriginal ? Text("Show Translation") : Text("Show Original")
+                    }
+                    .fontWeight(.medium)
+                    .foregroundStyle(.accent)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 28)
+                    .contentShape(.rect)
+                }
+                .font(.footnote)
+            }
+        }
+        #if os(iOS)
+        .frame(maxWidth: 560, alignment: .leading)
+        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Icon and title 8 points apart, the icon in a 14-point column: the steps' rhythm.
 private struct StepLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -62,7 +104,9 @@ struct LiveStatusView: View {
             switch status.kind {
             case .thinking:
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ThinkingNowRow(since: status.since, excerpt: status.excerpt, now: context.date)
+                    ThinkingNowRow(since: status.since, excerpt: status.excerpt,
+                                   translatedExcerpt: status.translatedExcerpt,
+                                   showsOriginal: status.showsOriginalExcerpt, now: context.date)
                 }
             case .writing:
                 working(String(localized: "Writing…"))
@@ -109,44 +153,71 @@ struct LiveStatusView: View {
 struct ThinkingNowRow: View {
     let since: Date?
     let excerpt: String?
+    let translatedExcerpt: String?
+    let showsOriginal: Bool
     let now: Date
+    @Environment(SessionModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var displayedExcerpt: String? {
+        !showsOriginal ? (translatedExcerpt ?? excerpt) : excerpt
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                // The symbol's own effect: an endless animation begun on appearing would carry the
-                // row's own moves along with it.
-                Image(systemName: "lightbulb")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.inkSecondary)
-                    .symbolEffect(.pulse.wholeSymbol, options: .repeat(.continuous), isActive: !reduceMotion)
-                    .frame(width: 15)
-                    .accessibilityHidden(true)
-                Text("Thinking…")
-                    .fontWeight(.medium)
-                    .shimmering()
-                if let elapsed {
-                    Text(elapsed)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    // The symbol's own effect: an endless animation begun on appearing would carry the
+                    // row's own moves along with it.
+                    Image(systemName: "lightbulb")
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.inkSecondary)
-                        .monospacedDigit()
+                        .symbolEffect(.pulse.wholeSymbol, options: .repeat(.continuous), isActive: !reduceMotion)
+                        .frame(width: 15)
+                        .accessibilityHidden(true)
+                    Text("Thinking…")
+                        .fontWeight(.medium)
+                        .shimmering()
+                    if let elapsed {
+                        Text(elapsed)
+                            .foregroundStyle(.inkSecondary)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.subheadline)
+                if let displayedExcerpt {
+                    Text(displayedExcerpt)
+                        .font(.footnote)
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(2)
+                        .padding(.leading, 23)
+                        .id(displayedExcerpt)
+                        .transition(.opacity)
                 }
             }
-            .font(.subheadline)
-            if let excerpt {
-                Text(excerpt)
-                    .font(.footnote)
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(2)
-                    .padding(.leading, 23)
-                    .id(excerpt)
-                    .transition(.opacity)
+            .accessibilityElement(children: .combine)
+            if translatedExcerpt != nil, excerpt != nil {
+                Button {
+                    model.toggleLiveThoughtOriginal()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "translate")
+                            .font(.system(size: 11, weight: .medium))
+                            .accessibilityHidden(true)
+                        showsOriginal ? Text("Show Translation") : Text("Show Original")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.accent)
+                    .frame(minHeight: 24)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 23)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: excerpt)
+        .animation(.easeInOut(duration: 0.2), value: displayedExcerpt)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     /// `0:07`, as the line over the field counts.
