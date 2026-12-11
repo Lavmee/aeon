@@ -29,6 +29,9 @@ struct Status {
     desktop: Vec<DesktopStatus>,
     /// How the daemon updates itself, and a newer release.
     update: crate::update::Report,
+    /// Harnesses currently disabled by `agents.json` or `--agents`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    disabled_agents: Vec<String>,
     updated_at_ms: u64,
 }
 
@@ -63,10 +66,16 @@ struct DesktopStatus {
 
 pub async fn heartbeat(daemon: &Daemon, endpoint: &Endpoint) {
     let mut relay = endpoint.home_relay_status();
+    let mut last_policy = daemon.policy.fingerprint();
     let mut tick = tokio::time::interval(HEARTBEAT);
     loop {
         tick.tick().await;
         daemon.drop_revoked();
+        let now_policy = daemon.policy.fingerprint();
+        if now_policy != last_policy {
+            last_policy = now_policy;
+            daemon.hosted.sync_policy();
+        }
         if let Err(e) = write(daemon, endpoint, relay.get()) {
             tracing::warn!("writing status.json: {e:#}");
         }
@@ -97,7 +106,7 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
         host_name: daemon.host_name.clone(),
         online: home_relay.is_some(),
         relay_url: home_relay.map(|r| r.url().to_string()),
-        claude_bin: daemon.claude_bin.display().to_string(),
+        claude_bin: daemon.claude_bin.as_ref().map_or_else(String::new, |p| p.display().to_string()),
         pairing_open: daemon.store.pairing_open(),
         devices: devices
             .iter()
@@ -116,10 +125,13 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
             .presences()
             .into_iter()
             // Another agent's sessions, open in its own window, aren't Claude Code's.
-            .filter(|(session_id, _)| !daemon.hosted.knows(session_id))
+            .filter(|(session_id, _)| {
+                daemon.policy.enabled(crate::agents::claude::ID) && !daemon.hosted.knows(session_id)
+            })
             .map(|(session_id, p)| DesktopStatus { session_id, surface: p.surface, busy: p.busy })
             .collect(),
         update: crate::update::report(daemon.store.home()),
+        disabled_agents: daemon.policy.disabled(),
         updated_at_ms: now_ms(),
     };
     write_snapshot(&daemon.store.home().join("status.json"), &serde_json::to_vec(&status)?)

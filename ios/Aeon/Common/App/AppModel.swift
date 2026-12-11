@@ -371,6 +371,7 @@ final class AppModel {
                         case .page(let page):
                             takeNewest(page, hostId: hostId)
                             failures = 0
+                            Task { await AgentCatalog.shared.refresh(hostId: hostId, host: remote, force: true) }
                             Task { await sendQueued(hostId: hostId) }
                             Task { await refreshKept(after: page, hostId: hostId) }
                         case .changed(let changed, let removed):
@@ -461,6 +462,14 @@ final class AppModel {
             sessionModels[Self.key(hostId, info.id)]?.listed(info)
         }
         lastRefreshAt = .now
+        let knownAgents = Set(AgentCatalog.shared.agents(hostId: hostId).map(\.id))
+        let hasUnlistedAgent = changed.contains { info in
+            let agentId = info.agent ?? "claude"
+            return !knownAgents.contains(agentId)
+        }
+        if (!removed.isEmpty || hasUnlistedAgent), let remote = remote(for: hostId) {
+            Task { await AgentCatalog.shared.refresh(hostId: hostId, host: remote, force: true) }
+        }
         Task {
             await store.save(changed, host: hostId)
             await store.remove(removed, host: hostId)
@@ -494,6 +503,7 @@ final class AppModel {
             let page = try await remote.listSessions(limit: 50)
             guard currentHostId == hostId else { return }
             takeNewest(page, hostId: hostId)
+            Task { await AgentCatalog.shared.refresh(hostId: hostId, host: remote, force: true) }
         } catch {
             guard currentHostId == hostId else { return }
             connection = .failed(explain(error))

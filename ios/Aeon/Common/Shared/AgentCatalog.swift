@@ -34,10 +34,17 @@ final class AgentCatalog {
         hostId.flatMap { lists[$0] } ?? []
     }
 
-    /// The name of a session's agent where it isn't the Mac's first, whose sessions name none and
-    /// carry no mark of it.
+    /// Whether `id` (or the Mac's default agent when nil) is served by an external host rather
+    /// than Claude Code directly.
+    func isHosted(_ id: String?, hostId: String?) -> Bool {
+        let resolved = id ?? agent(nil, hostId: hostId)?.id
+        return resolved != nil && resolved != "claude"
+    }
+
+    /// The name of a session's agent when it isn't Claude Code, whose sessions name none and carry
+    /// no mark of it.
     func tag(_ id: String?, hostId: String?) -> String? {
-        guard let id, id != agent(nil, hostId: hostId)?.id else { return nil }
+        guard let id, id != "claude" else { return nil }
         return name(id, hostId: hostId)
     }
 
@@ -54,9 +61,9 @@ final class AgentCatalog {
         return id == nil ? AgentInfo.firstProduct : name(id, hostId: hostId)
     }
 
-    /// Asks the Mac for its agents, unless it was asked in the last ten minutes.
-    func refresh(hostId: String, host: RemoteHost) async {
-        if let last = asked[hostId], Date.now.timeIntervalSince(last) < 600 { return }
+    /// Asks the Mac for its agents, unless it was asked in the last ten minutes (or `force` is set).
+    func refresh(hostId: String, host: RemoteHost, force: Bool = false) async {
+        if !force, let last = asked[hostId], Date.now.timeIntervalSince(last) < 600 { return }
         asked[hostId] = .now
         do {
             let agents = try await host.agents()

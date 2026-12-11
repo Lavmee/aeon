@@ -51,9 +51,9 @@ final class SessionModel {
     var agentName: String { AgentCatalog.shared.name(agent, hostId: hostId) }
     /// What tags call the agent: its product.
     var agentProduct: String { AgentCatalog.shared.product(agent, hostId: hostId) }
-    /// The agent isn't the Mac's first, Claude Code, which the daemon serves itself: it has a host
-    /// of its own, which keeps the session's model and mode.
-    var isHostedAgent: Bool { AgentCatalog.shared.tag(agent, hostId: hostId) != nil }
+    /// The agent isn't Claude Code, which the daemon serves itself: it has a host of its own, which
+    /// keeps the session's model and mode.
+    var isHostedAgent: Bool { AgentCatalog.shared.isHosted(agent, hostId: hostId) }
     /// The agent shows its decisions in its own window on the Mac as well as here, and the first
     /// answer counts: every hosted agent. Claude Code's window shows a decision only once the
     /// phones leave it.

@@ -36,6 +36,10 @@
 "Open DeepSeek Harness once to add Aeon to it" = "先開啟一次 DeepSeek Harness，才能將 Aeon 加入其中";
 "Quit DeepSeek Harness first: it takes plugins only while closed" = "請先結束 DeepSeek Harness：它只在關閉時接受外掛";
 "DeepSeek Harness didn’t take the plugin: %@" = "DeepSeek Harness 未接受外掛：%@";
+"Add Aeon to Antigravity" = "將 Aeon 加入 Antigravity";
+"Update Aeon in Antigravity" = "更新 Antigravity 中的 Aeon";
+"Adding Aeon to Antigravity…" = "正在將 Aeon 加入 Antigravity…";
+"Antigravity didn’t take the plugin: %@" = "Antigravity 未接受外掛：%@";
 "Open at Login" = "登入時打開";
 "Open Log" = "打開記錄";
 "Start Daemon" = "啟動守護程式";
@@ -62,3 +66,4 @@
 "The update to %@ didn’t go through" = "無法更新至 %@";
 "Open Update Log" = "打開更新記錄";
 "Update Automatically" = "自動更新";
+"Agents" = "代理程式";

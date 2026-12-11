@@ -1,0 +1,137 @@
+[
+  {
+    "line": 0,
+    "time": "2026-12-11T10:05:00Z",
+    "items": [
+      {
+        "type": "user",
+        "text": "Update the plan and write a file",
+        "pictures": [
+          {
+            "index": 0
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "cwd": "/work/demo"
+    }
+  },
+  {
+    "line": 1,
+    "time": "2026-12-11T10:05:01Z",
+    "items": [
+      {
+        "type": "call",
+        "id": "s1-0",
+        "tool": {
+          "name": "update_steps",
+          "kind": "todo",
+          "items": [
+            {
+              "text": "Edit file",
+              "status": "in_progress"
+            },
+            {
+              "text": "Verify",
+              "status": "pending"
+            }
+          ]
+        }
+      },
+      {
+        "type": "call",
+        "id": "s1-1",
+        "tool": {
+          "name": "write_file",
+          "subject": {
+            "path": "/work/demo/new.txt"
+          },
+          "kind": "write",
+          "content": "hello"
+        }
+      },
+      {
+        "type": "call",
+        "id": "s1-2",
+        "tool": {
+          "name": "edit_file",
+          "subject": {
+            "path": "/work/demo/old.txt"
+          },
+          "kind": "edit",
+          "edits": [
+            {
+              "old": "a",
+              "new": "b"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "context_tokens": 1500
+    }
+  },
+  {
+    "line": 2,
+    "time": "2026-12-11T10:05:02Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "s1-0",
+        "output": "OK"
+      }
+    ]
+  },
+  {
+    "line": 3,
+    "time": "2026-12-11T10:05:02Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "s1-1",
+        "output": "Created file.",
+        "hunks": []
+      }
+    ]
+  },
+  {
+    "line": 4,
+    "time": "2026-12-11T10:05:03Z",
+    "items": [
+      {
+        "type": "result",
+        "call": "s1-2",
+        "output": "Target not found",
+        "error": true
+      }
+    ]
+  },
+  {
+    "line": 5,
+    "time": "2026-12-11T10:05:04Z",
+    "items": [
+      {
+        "type": "notice",
+        "notice": {
+          "kind": "compacted"
+        }
+      }
+    ],
+    "meta": {
+      "compacted": {}
+    }
+  },
+  {
+    "line": 6,
+    "time": "2026-12-11T10:05:05Z",
+    "items": [
+      {
+        "type": "turn_error",
+        "kind": "rate_limit",
+        "text": "HTTP 429 rate limit exceeded"
+      }
+    ]
+  }
+]

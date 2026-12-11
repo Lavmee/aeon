@@ -157,7 +157,9 @@ struct MenuContent: View {
             Button("Find Automatically") { controller.resetClaude() }
                 .disabled(controller.claudeOverride == nil)
         }
+        agentsMenu
         harnessItems
+        antigravityItems
         Toggle("Open at Login", isOn: Binding(
             get: { controller.launchAtLogin },
             set: { controller.setLaunchAtLogin($0) }
@@ -178,6 +180,24 @@ struct MenuContent: View {
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")
+    }
+
+    @ViewBuilder
+    private var agentsMenu: some View {
+        Menu("Agents") {
+            agentToggle("claude", title: "Claude Code")
+            agentToggle("antigravity", title: "Antigravity")
+            agentToggle("dsh", title: "DeepSeek Harness")
+        }
+    }
+
+    private func agentToggle(_ id: String, title: String) -> some View {
+        Toggle(isOn: Binding(
+            get: { controller.isAgentEnabled(id) },
+            set: { on in Task { await controller.setAgent(id, enabled: on) } }
+        )) {
+            Text(verbatim: title)
+        }
     }
 
     @ViewBuilder
@@ -231,6 +251,27 @@ struct MenuContent: View {
         }
     }
 
+    /// Aeon's plugin in Antigravity, while Antigravity lacks it or has an older one.
+    @ViewBuilder
+    private var antigravityItems: some View {
+        let antigravity = controller.antigravity
+        if antigravity.installing {
+            Text("Adding Aeon to Antigravity…")
+        } else {
+            switch antigravity.state {
+            case .missing:
+                Button("Add Aeon to Antigravity") { antigravity.install() }
+            case .outdated:
+                Button("Update Aeon in Antigravity") { antigravity.install() }
+            case .absent, .current:
+                EmptyView()
+            }
+        }
+        if let error = antigravity.error {
+            Text("⚠︎ \(error)")
+        }
+    }
+
     @ViewBuilder
     private var updatesMenu: some View {
         let update = controller.status?.update
@@ -261,7 +302,7 @@ struct MenuContent: View {
     }
 
     private var claudeLabel: String {
-        let path = controller.status?.claudeBin ?? controller.claudeOverride
+        let path = (controller.status?.claudeBin).flatMap { $0.isEmpty ? nil : $0 } ?? controller.claudeOverride
         guard let path else { return String(localized: "automatic") }
         if path.contains("/Claude/claude-code/") { return String(localized: "from the Claude app") }
         return path.replacingOccurrences(of: NSHomeDirectory(), with: "~")

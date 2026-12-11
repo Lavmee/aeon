@@ -5,6 +5,7 @@
 //! - `devices.json`: paired phones, by endpoint id, with where each takes pushes.
 //! - `pairing.json`: the one pending pairing token, written by `aeond pair`.
 //! - `decisions.json`: where the decisions of sessions open on the Mac go, as a phone set it.
+//! - `agents.json`: which harnesses (`claude`, `antigravity`, `dsh`) are disabled on this host.
 //!
 //! The rest of the home belongs to the code that writes it: `daemon.lock` (one daemon per home)
 //! and `name` (the name a server goes by) in `main.rs`; `status.json` for the menu bar app in
@@ -13,6 +14,7 @@
 //! phones in `uploads.rs`; `update.json`, `update.sh` and `update.log` in `update.rs`; and a
 //! developer's own APNs key, `AuthKey_<key id>.p8`, read by `push.rs`.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -55,16 +57,26 @@ struct RouteFile {
     route: DecisionRoute,
 }
 
+/// `agents.json`.
+#[derive(Serialize, Deserialize, Default)]
+struct AgentsFile {
+    #[serde(default)]
+    disabled: BTreeSet<String>,
+}
+
 /// `devices.json` as read, and what told that file apart then: its modification time, size and
 /// inode. The time alone isn't enough on Linux, where it moves in steps of milliseconds; a write
 /// replaces the file (`write_private` renames), so a new inode tells it in any case.
 type DevicesRead = ((SystemTime, u64, u64), Vec<Device>);
+type AgentsRead = ((SystemTime, u64, u64), BTreeSet<String>);
 
 #[derive(Clone, Debug)]
 pub struct Store {
     home: PathBuf,
     /// `devices.json` as last read, by its modification time: every phone request asks.
     devices: std::sync::Arc<std::sync::Mutex<Option<DevicesRead>>>,
+    /// `agents.json` as last read, by its modification time.
+    agents: std::sync::Arc<std::sync::Mutex<Option<AgentsRead>>>,
 }
 
 /// What the home was called before Aeon: `cc-remoted`, beside it.
@@ -89,7 +101,7 @@ impl Store {
         move_old_home(&home)?;
         std::fs::create_dir_all(&home)?;
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700))?;
-        Ok(Self { home, devices: Default::default() })
+        Ok(Self { home, devices: Default::default(), agents: Default::default() })
     }
 
     pub fn home(&self) -> &Path {
@@ -210,6 +222,44 @@ impl Store {
 
     pub fn set_decision_route(&self, route: DecisionRoute) -> Result<()> {
         write_private(&self.home.join("decisions.json"), &serde_json::to_vec_pretty(&RouteFile { route })?)
+    }
+
+    /// Harnesses disabled in `agents.json`; empty when the file isn't present or can't be read.
+    pub fn disabled_agents(&self) -> BTreeSet<String> {
+        let path = self.home.join("agents.json");
+        let Ok(meta) = std::fs::metadata(&path) else {
+            *self.agents.lock().unwrap() = None;
+            return BTreeSet::new();
+        };
+        let Ok(mtime) = meta.modified() else {
+            return BTreeSet::new();
+        };
+        let key = (mtime, meta.len(), std::os::unix::fs::MetadataExt::ino(&meta));
+        if let Some((at, disabled)) = &*self.agents.lock().unwrap()
+            && *at == key
+        {
+            return disabled.clone();
+        }
+        let disabled = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<AgentsFile>(&bytes).ok())
+            .map(|file| file.disabled)
+            .unwrap_or_default();
+        *self.agents.lock().unwrap() = Some((key, disabled.clone()));
+        disabled
+    }
+
+    /// Enables or disables a harness (`claude`, `antigravity`, `dsh`) in `agents.json`.
+    pub fn set_agent_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        let mut disabled = self.disabled_agents();
+        if enabled {
+            disabled.remove(id);
+        } else {
+            disabled.insert(id.to_string());
+        }
+        write_private(&self.home.join("agents.json"), &serde_json::to_vec_pretty(&AgentsFile { disabled })?)?;
+        *self.agents.lock().unwrap() = None;
+        Ok(())
     }
 
     /// The paired devices that take push notifications.
@@ -343,6 +393,25 @@ mod tests {
         assert_eq!(store.push_targets().len(), 1);
         store.forget_push(&phone.to_string(), &target("new")).unwrap();
         assert!(store.push_targets().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn agents_json_persists_disabled_harnesses() {
+        let dir = std::env::temp_dir().join(format!("aeon-store-agents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(Some(dir.clone())).unwrap();
+        assert!(store.disabled_agents().is_empty());
+        store.set_agent_enabled("claude", false).unwrap();
+        store.set_agent_enabled("dsh", false).unwrap();
+        assert_eq!(store.disabled_agents(), BTreeSet::from(["claude".into(), "dsh".into()]));
+
+        // A fresh Store sees the saved file.
+        let reloaded = Store::open(Some(dir.clone())).unwrap();
+        assert_eq!(reloaded.disabled_agents(), BTreeSet::from(["claude".into(), "dsh".into()]));
+
+        reloaded.set_agent_enabled("claude", true).unwrap();
+        assert_eq!(reloaded.disabled_agents(), BTreeSet::from(["dsh".into()]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

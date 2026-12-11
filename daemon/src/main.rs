@@ -27,6 +27,7 @@ mod store;
 mod update;
 mod uploads;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -74,6 +75,14 @@ enum Command {
         /// pipe, so the daemon never outlives it.
         #[arg(long)]
         exit_with_stdin: bool,
+        /// Comma-separated harnesses to serve (`cc`, `agy`, `dsh`). Overrides `agents.json`.
+        #[arg(long, value_delimiter = ',')]
+        agents: Option<Vec<String>>,
+    },
+    /// Enable, disable or list harnesses served by this daemon.
+    Agents {
+        #[command(subcommand)]
+        action: Option<AgentsAction>,
     },
     /// Print a QR code a phone scans to pair. Valid for 10 minutes, once.
     Pair {
@@ -108,6 +117,14 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum AgentsAction {
+    /// Allow a harness (`cc`, `agy`, `dsh`) to be served.
+    Enable { agent: String },
+    /// Hide a harness (`cc`, `agy`, `dsh`) from clients and ignore its sessions.
+    Disable { agent: String },
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -128,21 +145,35 @@ async fn main() -> Result<()> {
     let store = Store::open(cli.home)?;
 
     match cli.command {
-        Command::Serve { projects_dir, claude_bin, allow_bypass, no_mdns, name, exit_with_stdin } => {
+        Command::Serve {
+            projects_dir,
+            claude_bin,
+            allow_bypass,
+            no_mdns,
+            name,
+            exit_with_stdin,
+            agents: allowed_arg,
+        } => {
             // One daemon per home: a second one would fight over the same endpoint id.
             let lock = std::fs::File::create(store.home().join("daemon.lock"))?;
             if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
                 eprintln!("aeond is already running for {}", store.home().display());
                 std::process::exit(EXIT_ALREADY_RUNNING);
             }
+            let allowed_agents = allowed_arg
+                .map(|list| list.into_iter().map(|s| agents::canonical(&s)).collect::<Result<BTreeSet<String>>>())
+                .transpose()?;
+            let policy = Arc::new(agents::Policy::new(store.clone(), allowed_agents));
             let projects_dir = match projects_dir {
                 Some(p) => p,
                 None => default_projects_dir()?,
             };
-            let claude_bin = match claude_bin {
-                Some(p) => p,
-                None => find_claude().context("can't find the `claude` executable; pass --claude-bin")?,
-            };
+            let claude_bin = claude_bin.or_else(find_claude);
+            if policy.enabled(agents::claude::ID) && claude_bin.is_none() {
+                tracing::warn!(
+                    "claude executable not found; Claude Code runs will fail until installed or --claude-bin is passed"
+                );
+            }
             let mut builder = Endpoint::builder(presets::N0)
                 .secret_key(store.secret_key()?)
                 .alpns(vec![ALPN.to_vec(), OLD_ALPN.to_vec()]);
@@ -154,7 +185,10 @@ async fn main() -> Result<()> {
             let devices = store.devices()?;
             eprintln!("aeond {}", env!("CARGO_PKG_VERSION"));
             eprintln!("  endpoint id : {}", endpoint.id());
-            eprintln!("  claude      : {}", claude_bin.display());
+            eprintln!(
+                "  claude      : {}",
+                claude_bin.as_ref().map_or_else(|| "not found".to_string(), |p| p.display().to_string())
+            );
             eprintln!("  transcripts : {}", projects_dir.display());
             eprintln!("  home        : {}", store.home().display());
             eprintln!("  paired      : {} device(s)", devices.len());
@@ -179,13 +213,14 @@ async fn main() -> Result<()> {
                 .ok();
             let route = store.decision_route();
             let desktop = Arc::new(desktop::Desktop::new(route));
-            let hosted = Arc::new(agents::hosted::Hosted::load(store.home(), desktop.clone()));
+            let hosted = Arc::new(agents::hosted::Hosted::load(store.home(), desktop.clone(), policy.clone()));
             let daemon = Arc::new(Daemon {
                 store,
                 projects_dir,
                 claude_bin,
                 host_name,
                 allow_bypass,
+                policy,
                 running: Mutex::new(Default::default()),
                 connections: Mutex::new(Default::default()),
                 next_conn_id: Default::default(),
@@ -295,6 +330,36 @@ async fn main() -> Result<()> {
         }
         Command::Id => println!("{}", store.secret_key()?.public()),
         Command::Update { check, mode } => update::command(store.home(), check, mode).await?,
+        Command::Agents { action } => match action {
+            None => {
+                let disabled = store.disabled_agents();
+                let mut ids: BTreeSet<String> = agents::KNOWN.iter().map(|s| (*s).to_string()).collect();
+                ids.extend(disabled.iter().cloned());
+                if let Ok(entries) = std::fs::read_dir(store.home().join("hosts")) {
+                    for entry in entries.flatten() {
+                        if entry.path().extension().is_some_and(|e| e == "json")
+                            && let Some(stem) = entry.path().file_stem().and_then(|s| s.to_str())
+                        {
+                            ids.insert(stem.to_string());
+                        }
+                    }
+                }
+                for id in ids {
+                    let state = if disabled.contains(&id) { "disabled" } else { "enabled" };
+                    println!("{id}  {state}");
+                }
+            }
+            Some(AgentsAction::Enable { agent }) => {
+                let id = agents::canonical(&agent)?;
+                store.set_agent_enabled(&id, true)?;
+                println!("{id}  enabled");
+            }
+            Some(AgentsAction::Disable { agent }) => {
+                let id = agents::canonical(&agent)?;
+                store.set_agent_enabled(&id, false)?;
+                println!("{id}  disabled");
+            }
+        },
     }
     Ok(())
 }

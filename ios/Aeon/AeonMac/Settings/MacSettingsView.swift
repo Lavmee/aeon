@@ -55,7 +55,7 @@ private struct GeneralSettings: View {
                     Text("Detailed View").tag(true)
                 }
                 // The modes of the shown Mac's first agent, which new sessions are of.
-                if let agent = AgentCatalog.shared.agent(nil, hostId: app.currentHostId) {
+                if let agent = AgentCatalog.shared.agent(nil, hostId: app.currentHostId), !agent.offeredModes.isEmpty {
                     Picker("Permission Mode", selection: Binding(get: { AgentMode.starting(from: mode, of: agent) }, set: {
                         mode = $0
                         AgentMode.lastPicked = $0

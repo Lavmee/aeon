@@ -33,6 +33,8 @@ final class DaemonController {
     private(set) var upToDate = false
     /// The mode just asked for, shown until `status.json` has it.
     private var updateModeAsked: String?
+    /// Agent toggles just asked for, shown until `status.json` reflects them.
+    private var agentToggleAsked: [String: Bool] = [:]
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var claudeOverride: String? {
@@ -43,6 +45,8 @@ final class DaemonController {
     let logURL: URL
     /// Aeon's plugin in DeepSeek Harness, which the menu offers to add.
     let harness: HarnessPlugin
+    /// Aeon's plugin in Antigravity, which the menu offers to add.
+    let antigravity = AntigravityPlugin()
     private let daemonURL: URL?
     private var process: Process?
     /// The daemon exits when this pipe closes, including when this app crashes.
@@ -83,8 +87,11 @@ final class DaemonController {
         var ticks = 0
         while true {
             refreshStatus()
-            // DSH and its profile change by hand, seldom: a look every few seconds is enough.
-            if ticks % 5 == 0 { harness.refresh() }
+            // DSH and Antigravity configs change by hand, seldom: a look every few seconds is enough.
+            if ticks % 5 == 0 {
+                harness.refresh()
+                antigravity.refresh()
+            }
             ticks += 1
             try? await Task.sleep(for: .seconds(1))
         }
@@ -202,6 +209,10 @@ final class DaemonController {
             .flatMap { Date().timeIntervalSince($0.updatedAt) < 8 ? $0 : nil }
         if fresh != status { status = fresh }
         if let asked = updateModeAsked, fresh?.update?.mode == asked { updateModeAsked = nil }
+        if let fresh {
+            let disabled = Set(fresh.disabledAgents ?? [])
+            agentToggleAsked = agentToggleAsked.filter { id, asked in !disabled.contains(id) != asked }
+        }
         if fresh != nil, process != nil, phase == .starting || phase.isFailure { phase = .running }
         if fresh == nil, process != nil, phase == .running {
             // Alive but silent: hung. Say so and start it again.
@@ -308,6 +319,21 @@ final class DaemonController {
             _ = try await runTool(["update", "--mode", mode])
         } catch {
             updateModeAsked = nil
+            actionError = error.localizedDescription
+        }
+    }
+
+    func isAgentEnabled(_ id: String) -> Bool {
+        agentToggleAsked[id] ?? !(status?.disabledAgents?.contains(id) ?? false)
+    }
+
+    func setAgent(_ id: String, enabled: Bool) async {
+        actionError = nil
+        agentToggleAsked[id] = enabled
+        do {
+            _ = try await runTool(["agents", enabled ? "enable" : "disable", id])
+        } catch {
+            agentToggleAsked.removeValue(forKey: id)
             actionError = error.localizedDescription
         }
     }

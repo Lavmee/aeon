@@ -23,6 +23,9 @@ struct AgentStyle {
         case "dsh":
             (color, ink, soft) = (.agentDsh, .agentDshInk, .agentDshSoft)
             fill = Color(light: 0x066672, dark: 0x36C6D1)
+        case "antigravity":
+            (color, ink, soft) = (.agentAntigravity, .agentAntigravityInk, .agentAntigravitySoft)
+            fill = Color(light: 0x4343B5, dark: 0x8E8EF8)
         default:
             (color, ink, soft) = (.inkSecondary, .inkSecondary, .fillMuted)
             fill = .inkSecondary

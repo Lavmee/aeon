@@ -107,9 +107,10 @@ struct SessionListMenu: View {
         }
     }
 
-    /// The shown agent's product where it isn't the Mac's first.
+    /// The shown agent's product when it isn't Claude Code.
     private var hostedAgentName: String? {
-        guard let shown = model.shownAgent, shown != AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id else { return nil }
+        let shown = model.shownAgent ?? AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id
+        guard let shown, shown != "claude" else { return nil }
         return AgentCatalog.shared.product(shown, hostId: model.currentHostId)
     }
 
@@ -193,10 +194,11 @@ private struct SessionPage: View {
 
     private var info: AgentInfo? { AgentCatalog.shared.agent(agent, hostId: model.currentHostId) }
 
-    /// The agent's product where it isn't the Mac's first.
+    /// The agent's product when it isn't Claude Code.
     private var hostedAgent: String? {
-        guard let agent, agent != AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id else { return nil }
-        return AgentCatalog.shared.product(agent, hostId: model.currentHostId)
+        let shown = agent ?? AgentCatalog.shared.agents(hostId: model.currentHostId).first?.id
+        guard let shown, shown != "claude" else { return nil }
+        return AgentCatalog.shared.product(shown, hostId: model.currentHostId)
     }
 
     /// - Parameter depth: how many sessions up the one it was started from is, in the Pinned section.

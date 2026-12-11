@@ -952,6 +952,10 @@ impl Desktop {
     }
 
     /// Hands back every permission of the session still held: its turn or the session ended.
+    pub fn abandon(&self, session: &str) {
+        self.abandon_pending(session);
+    }
+
     fn abandon_pending(&self, session: &str) {
         self.answer_pending(session, |_| true, Responder::drop_out);
     }

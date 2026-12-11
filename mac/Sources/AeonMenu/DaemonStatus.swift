@@ -16,6 +16,8 @@ struct DaemonStatus: Decodable, Equatable {
     let desktop: [DesktopSession]?
     /// How the daemon updates itself (absent from older daemons).
     let update: Update?
+    /// Harnesses disabled on this daemon (absent when all are enabled or on older daemons).
+    let disabledAgents: [String]?
     let updatedAtMs: UInt64
 
     struct Device: Decodable, Equatable, Identifiable {

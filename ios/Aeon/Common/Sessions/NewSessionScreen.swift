@@ -164,11 +164,11 @@ struct NewSessionScreen: View {
         AgentCatalog.shared.name(pickedAgent, hostId: model.currentHostId)
     }
 
-    /// The picked agent where it has a host of its own: not the Mac's first, which the daemon runs
-    /// itself.
+    /// The picked agent when it has a host of its own, rather than Claude Code.
     private var hostedAgent: String? {
-        guard let pickedAgent, pickedAgent != AgentCatalog.shared.agent(nil, hostId: model.currentHostId)?.id else { return nil }
-        return pickedAgent
+        let id = pickedAgent ?? AgentCatalog.shared.agent(nil, hostId: model.currentHostId)?.id
+        guard let id, id != "claude" else { return nil }
+        return id
     }
 
     private var models: [ModelOption] {

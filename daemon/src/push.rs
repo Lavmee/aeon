@@ -305,7 +305,7 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
                 match &*event {
                     DesktopEvent::Permission { session, ask, calls } => {
                         // A phone with the session open shows it already.
-                        if *calls && !daemon.desktop.watched(session) {
+                        if *calls && session_enabled(&daemon, session) && !daemon.desktop.watched(session) {
                             let body = waiting_text(ask);
                             alert(&daemon, &pusher, &host, session.clone(), Kind::Decision, async move { Some(body) });
                         }
@@ -348,7 +348,10 @@ pub async fn run(daemon: Arc<Daemon>, pusher: Arc<Pusher>) {
 
 /// A turn ended in a session no phone has open: a push says how, to the phones that asked.
 fn finished(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: &str) {
-    if daemon.desktop.watched(session) || wanting(daemon.store.push_targets(), Kind::Finished).is_empty() {
+    if !session_enabled(daemon, session)
+        || daemon.desktop.watched(session)
+        || wanting(daemon.store.push_targets(), Kind::Finished).is_empty()
+    {
         return;
     }
     let (daemon_for_turn, id) = (daemon.clone(), session.to_string());
@@ -365,6 +368,14 @@ fn finished(daemon: &Arc<Daemon>, pusher: &Arc<Pusher>, host: &str, session: &st
         };
         finished_text(&ending?)
     });
+}
+
+/// Whether the session's harness is enabled on this daemon.
+fn session_enabled(daemon: &Daemon, session: &str) -> bool {
+    match daemon.hosted.any_agent_of(session) {
+        Some(agent) => daemon.policy.enabled(&agent),
+        None => daemon.policy.enabled(crate::agents::claude::ID),
+    }
 }
 
 /// Sends a push about the session, titled by its name, with the words `body` finds; none when it

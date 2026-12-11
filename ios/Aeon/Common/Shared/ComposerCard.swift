@@ -213,7 +213,7 @@ struct RunSettingsButtons: View {
     @Environment(\.composerFrame) private var composer
 
     var body: some View {
-        if let agent {
+        if let agent, !agent.offeredModes.isEmpty {
             let title = mode.map(agent.modeName) ?? ""
             Menu {
                 PermissionModePicker(agent: agent, mode: $mode)
