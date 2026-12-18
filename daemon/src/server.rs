@@ -298,6 +298,10 @@ async fn dispatch(
             agents.extend(daemon.hosted.agents());
             write_frame(send, &Response::Agents { agents }).await
         }
+        Request::ListFolders { path } => {
+            let (path, folders) = tokio::task::spawn_blocking(move || crate::folders::list(path)).await??;
+            write_frame(send, &Response::Folders { path, folders }).await
+        }
         Request::ListCommands { cwd, agent } => {
             let commands = match agent.as_deref() {
                 agent if agents::is_claude(agent) => {
@@ -1333,6 +1337,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Desktop { .. } => "desktop",
         Request::Pin { .. } => "pin",
         Request::Upload { .. } => "upload",
+        Request::ListFolders { .. } => "list_folders",
         Request::ListCommands { .. } => "list_commands",
         Request::ListAgents => "list_agents",
         Request::ListModels { .. } => "list_models",

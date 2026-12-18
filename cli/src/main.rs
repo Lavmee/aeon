@@ -143,6 +143,10 @@ enum Command {
     /// The agents the Mac serves sessions of, with their permission modes, as the phone's mode
     /// menu offers them.
     Agents,
+    /// List subfolders on the paired computer, starting at home when no path is given.
+    Folders {
+        path: Option<String>,
+    },
     /// The slash commands a session in a folder can run from a phone, as its composer lists them.
     Commands {
         cwd: String,
@@ -463,6 +467,21 @@ async fn main() -> Result<()> {
                                 if agent.default_mode.as_ref() == Some(&mode.id) { "  (new sessions)" } else { "" };
                             println!("  {rank} {}  {} [{:?}]{offered}{first}", mode.id, mode.title, mode.kind);
                         }
+                    }
+                }
+                Some(Response::Error { message }) => bail!(message),
+                other => bail!("unexpected answer: {other:?}"),
+            }
+        }
+        Command::Folders { path } => {
+            let conn = connect(&endpoint, &home).await?;
+            let (mut send, mut recv) = request(&conn, &Request::ListFolders { path }).await?;
+            send.finish()?;
+            match recv.next::<Response>().await? {
+                Some(Response::Folders { path, folders }) => {
+                    let parent = PathBuf::from(path);
+                    for folder in folders {
+                        println!("{}", parent.join(folder).display());
                     }
                 }
                 Some(Response::Error { message }) => bail!(message),

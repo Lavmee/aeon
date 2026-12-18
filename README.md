@@ -291,7 +291,8 @@ What the app does:
 - Laid out like NewChat: on iPhone the session lies over the list in a drawer (swipe sideways or
   "≡"), on iPad the list is at the side; search and settings take the whole screen. A new session
   is an empty chat: the folder over the field, the mode and model in it, and the first message
-  starts it.
+  starts it. Pick a recent folder or tap **Browse** to open folders on the paired computer.
+  Tap **Choose** inside the folder where you want the session to start.
 - The composer as in Codex: a card with the text on top, the mode and model at the bottom left,
   and a round button on the right (send, and while Claude works, stop); over it, a line with where
   the session runs. Dictation is the keyboard's microphone button.
@@ -543,6 +544,7 @@ is in [llms.txt](llms.txt).
 | `watch_sessions {limit}` | `sessions {sessions, more}`, `limits {windows, observed_at_ms}`, then `sessions_changed {sessions, removed}` and new `limits` on every change |
 | `subscribe {session_id, from_line \| tail, timeline}` | `record {line, time, items, meta}` × N, `caught_up {next_line, first_line}`, then new `record` live; without `timeline`, `entry {line, entry}` |
 | `history {session_id, before_line, limit, timeline}` | `record` × N (the lines before `before_line`), `history_end {from_line}` |
+| `list_folders {path?}` | `folders {path, folders}` gives the names of the subfolders at that path or in the home folder |
 | `list_agents` | `agents {agents}`: the agents whose sessions the daemon serves (Claude Code first), each with its permission modes in its own menu's order; `list_models {agent}` and `list_commands {cwd, agent}` give its models and slash commands |
 | `run {session_id \| cwd, prompt, permission_mode, model, events}` | `run_event {event}` (a turn begins and ends, the agent thinks, compacts, leaves work in the background), `permission_request`, `run_finished`; without `events`, `claude {event}` (raw stream-json) in place of `run_event` |
 | `desktop {session_id, action}` | `done`; `action`: `message {text, id?}`, `interrupt`, `compact`, `set_mode {mode}` (only below the current one), `override {model?, effort?, title?}` (the model and effort over the Mac's menu; neither, to lift it). A message during a turn waits for its end |
@@ -610,6 +612,8 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   they can't reach each other directly, packets go through n0's public relays (iroh's developers),
   which see only ciphertext. So that the phone finds the Mac with no open ports, the Mac's id and
   its relay are published in n0's DNS service (`iroh.link`).
+- When you browse folders for a new session, the computer sends the paired phone the current
+  path and the names of its immediate subfolders. Browsing leaves file contents on the computer.
 - Aeon's code has no analytics and no crash reports. Transcripts stay on the Mac; the phone keeps
   its cache to itself.
 - Pushes go through Apple: either straight from the Mac with the developer's key, or through the

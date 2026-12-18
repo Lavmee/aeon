@@ -248,6 +248,11 @@ pub enum Request {
     /// The agents the daemon serves sessions of, with their permission modes. Answered with
     /// `Agents`.
     ListAgents,
+    /// Lists the immediate subfolders of an absolute path, or of the daemon user's home.
+    ListFolders {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
     /// The slash commands a session of `agent` (none: the first of `Agents`) in `cwd` can run
     /// from a phone, as the agent on the Mac last listed them for that folder (or for another,
     /// when it hasn't yet). Answered with `Commands`; an empty list when none was seen yet, or the
@@ -841,6 +846,11 @@ pub enum Response {
     /// `agent` is of.
     Agents {
         agents: Vec<agent::AgentInfo>,
+    },
+    /// The absolute path opened by `Request::ListFolders` and the names of its subfolders.
+    Folders {
+        path: String,
+        folders: Vec<String>,
     },
     /// The slash commands of `Request::ListCommands`, in the order the agent lists them.
     Commands {

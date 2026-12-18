@@ -39,6 +39,8 @@ public enum Request: Encodable, Sendable {
     case upload(name: String, data: Data)
     /// The agents the Mac serves sessions of, with their permission modes.
     case listAgents
+    /// Opens a folder on the paired computer. A missing path opens its home folder.
+    case listFolders(path: String?)
     /// The slash commands a session of `agent` (none: the Mac's first) in `cwd` can run.
     case listCommands(cwd: String, agent: String?)
     /// The models a run of `agent` (none: the Mac's first) can start with, as it lists them.
@@ -70,7 +72,7 @@ public enum Request: Encodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
-        case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
+        case path, paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
         case agent, mode, check, install, position
         case requestId = "request_id"
         case deviceName = "device_name"
@@ -168,6 +170,9 @@ public enum Request: Encodable, Sendable {
             try container.encode(data.base64EncodedString(), forKey: .data)
         case .listAgents:
             try container.encode("list_agents", forKey: .type)
+        case .listFolders(let path):
+            try container.encode("list_folders", forKey: .type)
+            try container.encodeIfPresent(path, forKey: .path)
         case .listCommands(let cwd, let agent):
             try container.encode("list_commands", forKey: .type)
             try container.encode(cwd, forKey: .cwd)

@@ -381,6 +381,19 @@ struct ProtocolTests {
         guard case .uploaded("/u/a.png") = reply else { Issue.record("uploaded"); return }
     }
 
+    @Test func browsesFoldersOnTheHost() throws {
+        let home = try JSONEncoder().encode(Request.listFolders(path: nil))
+        #expect(try JSONSerialization.jsonObject(with: home) as? [String: String] == ["type": "list_folders"])
+        let folder = try JSONEncoder().encode(Request.listFolders(path: "/home/me"))
+        #expect(try JSONSerialization.jsonObject(with: folder) as? [String: String] == ["type": "list_folders", "path": "/home/me"])
+        let frame = #"{"type":"folders","path":"/home/me","folders":["My project","Код"]}"#
+        guard case .folders(let path, let names) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+            Issue.record("folders"); return
+        }
+        #expect(path == "/home/me")
+        #expect(names == ["My project", "Код"])
+    }
+
     @Test func listsSlashCommands() throws {
         let request = try JSONEncoder().encode(Request.listCommands(cwd: "/Users/me/app", agent: nil))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])

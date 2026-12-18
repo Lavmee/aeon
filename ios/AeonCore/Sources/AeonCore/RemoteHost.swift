@@ -263,6 +263,16 @@ public final class RemoteHost: Sendable {
         }
     }
 
+    /// The absolute path and immediate subfolders on the paired computer, starting at home.
+    public func folders(at path: String?) async throws -> (path: String, folders: [String]) {
+        switch try await ask(.listFolders(path: path)) {
+        case .folders(let path, let folders): return (path, folders)
+        case .error(let message): throw RemoteError(message)
+        case nil: throw RemoteError.outdated
+        default: throw RemoteError("Unexpected answer from the host")
+        }
+    }
+
     /// The slash commands a session of `agent` (none: the Mac's first) in `cwd` can run, as the
     /// agent on the Mac last listed them; none from a Mac that hasn't seen any yet, and from an
     /// older one that doesn't tell.

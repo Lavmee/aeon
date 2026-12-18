@@ -3,7 +3,7 @@ import AeonCore
 import SwiftUI
 
 /// A new session: the agent, picked in the computer's chip as for the list of sessions (on the Mac,
-/// in the sidebar's), where it works, from the folders its recent sessions were in (DeepSeek
+/// in the sidebar's), where it works, in a recent folder or one on the computer (DeepSeek
 /// Harness's workspaces), and the composer with how the agent runs. Each agent's places are a page
 /// of their own, sliding as the agent changes. The first message starts the session, which then
 /// takes the screen.
@@ -23,8 +23,7 @@ struct NewSessionScreen: View {
     /// The first message while Claude starts with it, and after, if it didn't.
     @State private var first: ChatMessage?
     @State private var errorMessage: String?
-    @State private var isTypingFolder = false
-    @State private var typedFolder = ""
+    @State private var isBrowsing = false
     /// The message Claude starts with, files named: sent again by the bubble's retry.
     @State private var prompt = ""
 
@@ -93,10 +92,7 @@ struct NewSessionScreen: View {
                     PlaceList(agent: agent, choice: choice, folders: model.recentFolders(of: agent),
                               branches: model.recentBranches(of: agent), chosen: choice.folder(of: agent) ?? model.recentFolders(of: agent).first,
                               inWorkspaces: AgentCatalog.shared.agent(agent, hostId: model.currentHostId)?.workspaces == true,
-                              macName: model.host?.name ?? "Mac") {
-                        typedFolder = folder ?? ""
-                        isTypingFolder = true
-                    }
+                              browse: { isBrowsing = true })
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
@@ -122,19 +118,17 @@ struct NewSessionScreen: View {
                 }
             }
         }
-        .alert(inWorkspaces ? "Workspace on \(model.host?.word ?? "Mac")" : "Folder on \(model.host?.word ?? "Mac")",
-               isPresented: $isTypingFolder) {
-            TextField("/Users/…", text: $typedFolder)
-                .typedAsIs()
-            Button("Cancel", role: .cancel) {}
-            Button("Choose") {
-                let path = typedFolder.trimmingCharacters(in: .whitespaces)
-                if !path.isEmpty { choice.pick(path, for: pickedAgent) }
+        .sheet(isPresented: $isBrowsing) {
+            if let host = model.remote {
+                FolderBrowser(host: host, hostName: model.host?.name ?? "Mac", inWorkspaces: inWorkspaces,
+                              initialFolder: folder) { path in
+                    choice.pick(path, for: pickedAgent)
+                }
             }
-        } message: {
-            inWorkspaces
-                ? Text("The full path of the workspace to start \(agentName) in.")
-                : Text("The full path of the folder to start \(agentName) in.")
+        }
+        .onChange(of: model.currentHostId) {
+            isBrowsing = false
+            choice = FolderChoice()
         }
         .onAppear {
             if let initialFolder, choice.folder(of: pickedAgent) == nil { choice.pick(initialFolder, for: pickedAgent) }
@@ -293,9 +287,7 @@ final class FolderChoice {
     }
 }
 
-/// An agent's page of places: the folders its recent sessions were in with their branches (DeepSeek
-/// Harness's workspaces), the chosen one ticked in the agent's color, and another, typed or from
-/// further back.
+/// The folder browser and shortcuts to the agent's recent folders, with their branches.
 private struct PlaceList: View {
     let agent: String?
     let choice: FolderChoice
@@ -304,58 +296,50 @@ private struct PlaceList: View {
     let chosen: String?
     /// The agent's sessions run in its workspaces, which the page names so.
     let inWorkspaces: Bool
-    let macName: String
-    let typeFolder: () -> Void
-
-    /// As many as fit over the composer; the rest are under "Other Folder…".
-    private static let shown = 5
+    let browse: () -> Void
 
     var body: some View {
-        let listed = Self.listed(folders, chosen: chosen)
-        let rest = folders.filter { !listed.contains($0) }
         VStack(alignment: .leading, spacing: Metrics.headerGap) {
-            (inWorkspaces ? Text("Workspace") : Text("Folder"))
-                .font(Metrics.header)
-                .foregroundStyle(.inkSecondary)
-                .padding(.horizontal, 4)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(listed, id: \.self) { path in
-                    Button {
-                        choice.pick(path, for: agent)
-                    } label: {
-                        row(path, isChosen: chosen == path)
-                    }
-                    .buttonStyle(PlaceRowStyle())
+            HStack {
+                (inWorkspaces ? Text("Workspace") : Text("Folder"))
+                    .font(Metrics.header)
+                    .foregroundStyle(.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if chosen != nil {
+                    Button("Browse", systemImage: "folder", action: browse)
+                        .font(Metrics.header)
+                        .buttonStyle(.borderless)
                 }
-                Group {
-                    if rest.isEmpty {
-                        Button(action: typeFolder) { otherLabel }
-                    } else {
-                        Menu {
-                            ForEach(rest, id: \.self) { path in
-                                Button {
-                                    choice.pick(path, for: agent)
-                                } label: {
-                                    Text(URL(fileURLWithPath: path).lastPathComponent)
-                                    Text(verbatim: PathFormatting.short(path))
-                                }
-                            }
-                            Divider()
-                            Button("Enter a Path…", systemImage: "keyboard", action: typeFolder)
-                        } label: {
-                            otherLabel
-                        }
-                        #if os(macOS)
-                        .menuStyle(.button)
-                        .menuIndicator(.hidden)
-                        #endif
-                    }
-                }
-                .buttonStyle(PlaceRowStyle())
             }
-            .background(.surface, in: .rect(cornerRadius: Metrics.radius, style: .continuous))
-            .clipShape(.rect(cornerRadius: Metrics.radius, style: .continuous))
+            .padding(.horizontal, 4)
+            if let chosen {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach([chosen] + folders.filter { $0 != chosen }, id: \.self) { path in
+                                Button {
+                                    if path == chosen { browse() } else { choice.pick(path, for: agent) }
+                                } label: {
+                                    row(path, isChosen: chosen == path)
+                                }
+                                .buttonStyle(PlaceRowStyle())
+                            }
+                        }
+                        .background(.surface, in: .rect(cornerRadius: Metrics.radius, style: .continuous))
+                        .clipShape(.rect(cornerRadius: Metrics.radius, style: .continuous))
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: chosen) { reader.scrollTo(chosen, anchor: .top) }
+                }
+            } else {
+                Button(action: browse) {
+                    Label("Browse", systemImage: "folder")
+                        .frame(maxWidth: .infinity, minHeight: Metrics.rowHeight)
+                        .background(.surface, in: .rect(cornerRadius: Metrics.radius, style: .continuous))
+                }
+                .buttonStyle(.borderless)
+            }
         }
         .padding(.horizontal, Metrics.inset)
         .frame(maxWidth: Metrics.width)
@@ -403,37 +387,6 @@ private struct PlaceList: View {
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
-    private var otherLabel: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "plus")
-                .font(.system(size: Metrics.icon, weight: .semibold))
-                .frame(width: Metrics.tile, height: Metrics.tile)
-            Group {
-                #if os(macOS)
-                inWorkspaces ? Text("Other Workspace on \(macName)…") : Text("Other Folder on \(macName)…")
-                #else
-                inWorkspaces ? Text("Other Workspace…") : Text("Other Folder…")
-                #endif
-            }
-            .font(Metrics.other)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.accent)
-        .padding(.horizontal, 14)
-        .frame(minHeight: Metrics.otherHeight)
-        .contentShape(.rect)
-    }
-
-    /// The first recent folders, and the chosen one if it isn't among them: typed, or from further back.
-    private static func listed(_ folders: [String], chosen: String?) -> [String] {
-        var listed = Array(folders.prefix(shown))
-        if let chosen, !listed.contains(chosen) {
-            listed.insert(chosen, at: 0)
-            if listed.count > shown { listed.removeLast() }
-        }
-        return listed
-    }
-
     /// The design's measures: the iPhone's in its type sizes, the Mac's denser.
     private enum Metrics {
         #if os(macOS)
@@ -441,13 +394,11 @@ private struct PlaceList: View {
         static let headerGap: CGFloat = 12
         static let name = Font.system(size: 13, weight: .semibold)
         static let detail = Font.system(size: 12)
-        static let other = Font.system(size: 13, weight: .medium)
         static let icon: CGFloat = 14
         static let tile: CGFloat = 30
         static let tileRadius: CGFloat = 8
         static let tileFill = Color.macWindow
         static let rowHeight: CGFloat = 52
-        static let otherHeight: CGFloat = 44
         static let radius: CGFloat = 14
         static let inset: CGFloat = 28
         static let width: CGFloat = MacMetrics.column
@@ -456,13 +407,11 @@ private struct PlaceList: View {
         static let headerGap: CGFloat = 8
         static let name = Font.body.weight(.medium)
         static let detail = Font.footnote
-        static let other = Font.body
         static let icon: CGFloat = 15
         static let tile: CGFloat = 34
         static let tileRadius: CGFloat = 10
         static let tileFill = Color.chatPage
         static let rowHeight: CGFloat = 58
-        static let otherHeight: CGFloat = 52
         static let radius: CGFloat = 22
         static let inset: CGFloat = 16
         static let width: CGFloat = 560

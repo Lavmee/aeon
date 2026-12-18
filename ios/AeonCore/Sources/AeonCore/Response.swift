@@ -61,6 +61,8 @@ public enum Response: Decodable, Sendable {
     case uploaded(path: String)
     /// The agents of a `list_agents`: the first is the one a session without `agent` is of.
     case agents([AgentInfo])
+    /// The folder opened by `list_folders` and its subfolders' names.
+    case folders(path: String, folders: [String])
     /// The slash commands of a `list_commands`, in the agent's order.
     case commands([SlashCommand])
     /// The models of a `list_models`, in the agent's order: its default first.
@@ -80,7 +82,7 @@ public enum Response: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case type, paired, sessions, line, entry, event, message, open, busy, surface, path, more, removed, commands, models, agents, agent
-        case tokens, window, parts, error, system, tools, data, route, update
+        case folders, tokens, window, parts, error, system, tools, data, route, update
         case hookControl = "hook_control"
         case inventory, files, written, plugins, compacts, settings, id, waiting, settled, messages, steers
         case waitingFor = "waiting_for"
@@ -197,6 +199,8 @@ public enum Response: Decodable, Sendable {
             self = .uploaded(path: try c.decode(String.self, forKey: .path))
         case "agents":
             self = .agents(try c.decode([AgentInfo].self, forKey: .agents))
+        case "folders":
+            self = .folders(path: try c.decode(String.self, forKey: .path), folders: try c.decode([String].self, forKey: .folders))
         case "commands":
             self = .commands(try c.decode([SlashCommand].self, forKey: .commands))
         case "models":
