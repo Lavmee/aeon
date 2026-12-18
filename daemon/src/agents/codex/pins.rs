@@ -1,4 +1,4 @@
-//! Desktop keeps its sidebar order separately from App Server's list of threads.
+//! Codex Desktop and App Server share a built-in section with a stable ID.
 //! Only give a position to a thread App Server lists for this account.
 
 use std::collections::HashMap;
@@ -8,12 +8,118 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 use tokio::process::Command;
 
-use super::Session;
+use aeon_proto::PinPosition;
+use aeon_proto::host::HostFrame;
+use anyhow::{Context, Result, ensure};
+use serde_json::json;
+
+use super::{Host, Rpc, Session, string};
+
+// Codex reserves this ID even in an empty home. A user section can also be named
+// "Pinned", so never choose the destination by its display name.
+const PINNED: &str = "01984de2-8f74-7c91-a3b2-5c5e937cf318";
+
+async fn ordered(rpc: &mut Rpc) -> Result<Vec<String>> {
+    let params = json!({"sectionId":PINNED, "sortKey":"section_position", "limit":100,
+        "currentAccountOnly":true, "modelProviders":[], "useStateDbOnly":true,
+        "sourceKinds":["cli","vscode","appServer","exec"]});
+    rpc.pages("thread/list", params)
+        .await?
+        .iter()
+        .map(|t| {
+            ensure!(t["section"]["id"] == PINNED, "Codex did not filter the pinned section");
+            string(&t["id"]).context("missing pinned thread ID")
+        })
+        .collect()
+}
+
+impl Host {
+    /// Desktop on private pipes can move pins without sending us notifications.
+    /// Older versions have a local sidebar but no section API to change it.
+    pub(super) async fn read_pins(&mut self, home: Option<&Path>, full: bool) {
+        let supported = self.pins.writable
+            || (full
+                && self
+                    .rpc
+                    .pages("threadSection/list", json!({"limit":100}))
+                    .await
+                    .is_ok_and(|sections| sections.iter().any(|s| s["id"] == PINNED)));
+        if supported {
+            match ordered(&mut self.rpc).await {
+                Ok(order) => {
+                    self.pins.writable = true;
+                    self.pins.order = order;
+                }
+                Err(error) => tracing::debug!(%error, "Codex pins unavailable"),
+            }
+        }
+        if !self.pins.writable
+            && let Some(home) = home
+        {
+            self.pins.refresh(home).await;
+        }
+    }
+
+    async fn publish_pins(&mut self) -> Result<()> {
+        let changed = self.pins.apply(&mut self.sessions);
+        if !changed.is_empty() {
+            let sessions = changed.iter().map(|id| self.sessions[id].info.clone()).collect();
+            self.send(HostFrame::Sessions { sessions, removed: Vec::new(), full: false }).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn pin(&mut self, id: &str, pinned: bool, position: Option<PinPosition>) -> Result<()> {
+        ensure!(self.pins.writable && self.sessions.contains_key(id), "Codex pinning unavailable");
+        ensure!(pinned || position.is_none(), "Cannot move and unpin together");
+        // An old phone page may outlive a change of account, archive or move to a
+        // custom section. Check the source again before removing any membership.
+        let params = json!({"includedThreadIds":[id], "currentAccountOnly":true, "modelProviders":[],
+            "sourceKinds":["cli","vscode","appServer","exec"], "useStateDbOnly":true, "limit":1});
+        let result = self.rpc.call("thread/list", params).await?;
+        let thread = &result["data"][0];
+        ensure!(thread["id"] == id && thread["ephemeral"] != true, "Codex chat unavailable");
+        let was_pinned = thread["section"]["id"] == PINNED;
+        let before = if let Some(position) = position {
+            ensure!(was_pinned, "This Codex chat is no longer pinned");
+            if let Some(next) = &position.before {
+                ensure!(
+                    next != id && self.sessions.contains_key(next) && ordered(&mut self.rpc).await?.contains(next),
+                    "Choose another pinned Codex chat"
+                );
+            }
+            position.before
+        } else if was_pinned == pinned {
+            self.pins.order = ordered(&mut self.rpc).await?;
+            return self.publish_pins().await;
+        } else {
+            None
+        };
+        self.rpc
+            .call(
+                "thread/section/move",
+                json!({
+                    "threadId":id, "sectionId":pinned.then_some(PINNED), "beforeThreadId":before
+                }),
+            )
+            .await?;
+        self.pins.order = ordered(&mut self.rpc).await?;
+        self.publish_pins().await?;
+        let order = &self.pins.order;
+        let index = order.iter().position(|item| item == id);
+        ensure!(index.is_some() == pinned, "Codex did not confirm this pin change");
+        if let Some(i) = index {
+            ensure!(order.get(i + 1) == before.as_ref(), "The pinned order changed in Codex");
+        }
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Pins {
     source: Option<(PathBuf, SystemTime, Option<SystemTime>)>,
     order: Vec<String>,
+    writable: bool,
 }
 
 impl Pins {
@@ -55,7 +161,8 @@ impl Pins {
         let mut changed = Vec::new();
         for (id, s) in sessions {
             let place = places.get(id.as_str()).copied();
-            if s.info.pinned != place {
+            if s.info.pinned != place || s.info.can_pin != self.writable {
+                s.info.can_pin = self.writable;
                 s.info.pinned = place;
                 changed.push(id.clone());
             }

@@ -106,8 +106,14 @@ Sign in to Codex on the computer that runs Aeon. Use a recent Codex CLI with App
 your account. Pick Codex for a new chat or open a saved thread. From a paired terminal,
 `aeon start codex "$PWD" "Explain this project" --mode read-only` prints the new thread's id.
 
-On a Mac, Aeon shows pinned Codex chats in the same order as Desktop. Pin, unpin or drag a chat
-in Desktop. Your phone follows the change within a few seconds while connected.
+On your iPhone, press and hold a Codex chat and choose **Pin** or **Unpin**. Drag a pinned
+chat to change its position, or use **Move Up** and **Move Down** in the same menu. Use manual
+sorting for pinned chats in Desktop to see the same order. Aeon checks for changes from Desktop
+every four seconds. Older Codex versions without the section API can show pins but cannot change
+them from the phone.
+
+From a paired terminal, use `aeon pin <id>`, `aeon unpin <id>`, `aeon pin <id> --before <other-id>`
+or `aeon pin <id> --last`.
 
 **If Desktop is already running**, open the chat on your phone. Aeon checks for changes
 every few seconds. You can send a message while Codex works or between turns. The message

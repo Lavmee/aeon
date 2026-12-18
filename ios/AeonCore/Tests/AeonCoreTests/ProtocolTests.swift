@@ -187,6 +187,28 @@ struct ProtocolTests {
         #expect(sessions.pinnedDepths() == ["a": 0, "b": 1, "c": 2, "d": 1, "f": 0])
     }
 
+    @Test func codexPinMovesUseTheGapInTheOriginalOrder() throws {
+        func pin(_ id: String, _ place: Int) throws -> SessionInfo {
+            let json = #"{"id":"\#(id)","agent":"codex","project":"p","updated_at_ms":1,"size_bytes":0,"running":false,"in_sidebar":true,"pinned":\#(place)}"#
+            return try JSONDecoder().decode(SessionInfo.self, from: Data(json.utf8))
+        }
+        let list = try [pin("a", 0), pin("b", 1), pin("c", 2)]
+        #expect(list.pinPosition(from: 0, to: 2) == PinPosition(before: "c"))
+        #expect(list.pinPosition(from: 2, to: 0) == PinPosition(before: "a"))
+        #expect(list.pinPosition(from: 1, to: 3) == PinPosition(before: nil))
+        #expect(list.pinPosition(from: 1, to: 1) == nil)
+        #expect(list.pinPosition(from: 1, to: 2) == nil)
+        #expect(list.pinPosition(from: 0, to: -1) == nil)
+        #expect(list.pinPosition(from: 2, to: 4) == nil)
+        for before in ["c", nil] {
+            let request = Request.pin(sessionId: "a", pinned: true, position: PinPosition(before: before))
+            let data = try JSONEncoder().encode(request)
+            let fields = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let position = try #require(fields["position"] as? [String: String])
+            #expect(position["before"] == before)
+        }
+    }
+
     @Test func pinsInTheDesktopsSidebar() throws {
         let request = try JSONEncoder().encode(Request.pin(sessionId: "s", pinned: false))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
@@ -201,7 +223,8 @@ struct ProtocolTests {
         // An older Mac doesn't say, and offers nothing to pin.
         #expect(try !session("").canPin)
         let pinned = try session(#","pinned":0,"in_sidebar":true"#)
-        #expect(pinned.canPin && pinned.isPinnedItself)
+        #expect(pinned.canPin && pinned.isPinnedItself && !pinned.canMovePin)
+        #expect(object["position"] == nil)
         // Shown under the pinned session it was started from, it isn't pinned itself: Pin, not Unpin.
         let under = try session(#","pinned":1,"pinned_under":"b","in_sidebar":true"#)
         #expect(under.isPinned && !under.isPinnedItself)

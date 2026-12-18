@@ -153,6 +153,11 @@ private struct SessionPage: View {
                 ForEach(pinned) { session in
                     row(session, attention: attention[session.id] ?? .none, showsFolder: true, depth: depths[session.id] ?? 0)
                 }
+                .onMove(perform: model.connection == .connected && pinned.count > 1 && pinned.allSatisfy(\.canMovePin) ? { source, gap in
+                    guard source.count == 1, let index = source.first,
+                          let position = pinned.pinPosition(from: index, to: gap) else { return }
+                    Task { await model.setPinned(true, pinned[index], position: position) }
+                } : nil)
             }
             ForEach(model.groups(of: agent)) { group in
                 // A session that needs you or is pinned is in its section above, not twice.

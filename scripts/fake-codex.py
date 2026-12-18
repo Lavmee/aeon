@@ -24,6 +24,8 @@ thread = dict(id="thread", cwd="/work", name="Saved", updatedAt=123, status=dict
 external = sys.argv[1] if len(sys.argv) > 1 else None
 if external:
     thread["id"] = external
+pins = ["second"]
+pinned = "01984de2-8f74-7c91-a3b2-5c5e937cf318"
 queue = []
 finished = False
 attached = False
@@ -43,9 +45,27 @@ for line in sys.stdin:
         reply(userAgent="test")
     elif method == "initialized":
         continue
+    elif method == "threadSection/list":
+        reply(data=[dict(id="custom", name="Pinned"), dict(id=pinned, name="Pinned")])
     elif method == "thread/list":
         assert params["currentAccountOnly"]
-        reply(data=[thread])
+        if external:
+            reply(data=[] if "sectionId" in params else [thread])
+            continue
+        ids = params.get("includedThreadIds", ["thread", "second", "other"])
+        if "sectionId" in params:
+            assert params["sectionId"] == pinned and params["sortKey"] == "section_position"
+            ids = pins
+        reply(data=[dict(thread, id=i, section=dict(id=pinned) if i in pins else None) for i in ids])
+    elif method == "thread/section/move":
+        t, before = params["threadId"], params["beforeThreadId"]
+        assert t in ("thread", "second")
+        if t in pins:
+            pins.remove(t)
+        if params["sectionId"] is not None:
+            assert params["sectionId"] == pinned
+            pins.insert(pins.index(before) if before else len(pins), t)
+        reply()
     elif method == "model/list":
         reply(data=[dict(model="test", displayName="Test", isDefault=True)])
     elif external:

@@ -374,8 +374,8 @@ impl Host {
             self.follows.remove(&follow);
             self.send(HostFrame::FollowEnded { follow, error: None }).await?;
         }
-        if let Some(home) = pins_home {
-            self.pins.refresh(home).await;
+        if full || pins_home.is_some() {
+            self.read_pins(pins_home, full).await;
         }
         changed.extend(self.pins.apply(&mut self.sessions));
         if !changed.is_empty() || !removed.is_empty() || full {
@@ -547,6 +547,9 @@ impl Host {
 
     async fn request(&mut self, request: HostRequest) -> Result<Value> {
         match request {
+            HostRequest::Pin { session, pinned, position } => {
+                self.pin(&session, pinned, position).await?;
+            }
             HostRequest::Follow { follow, session, from_line, tail } => {
                 let s = self.sessions.get(&session).context("unknown Codex thread")?;
                 if self.rpc.shared() && s.loaded && !s.attached {

@@ -427,6 +427,15 @@ impl Hosted {
         found
     }
 
+    /// Only the built-in Codex adapter supports changing a host's pins.
+    pub async fn pin(&self, session: String, pinned: bool, position: Option<aeon_proto::PinPosition>) -> Result<()> {
+        let agent = self.agent_of(&session).context("no such session")?;
+        if agent != super::codex::ID {
+            bail!("Pin this session in {} on the Mac", self.name(&agent));
+        }
+        self.ask::<Option<Value>>(&agent, HostRequest::Pin { session, pinned, position }, ANSWER_WAIT).await.map(drop)
+    }
+
     /// Does a client's action to a session of a host's. The mode and the model the host refuses
     /// come to the session's followers as `Refused`, and a compaction's end as `Compacted`, as a
     /// mod's do.
@@ -987,7 +996,7 @@ fn info(agent: &str, s: &HostSession) -> SessionInfo {
         last_error: s.last_error.clone(),
         pinned: s.pinned,
         pinned_under: None,
-        in_sidebar: false,
+        in_sidebar: agent == super::codex::ID && s.can_pin,
     }
 }
 

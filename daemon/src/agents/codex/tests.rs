@@ -205,6 +205,7 @@ async fn a_shared_server_routes_stop_even_before_the_next_poll() {
             let result = match m["method"].as_str().unwrap() {
                 "initialize" => json!({"userAgent":"desktop"}),
                 "initialized" => continue,
+                "threadSection/list" => json!({"data":[]}),
                 "thread/list" => json!({"data":[{"id":"chat","status":{"type":"idle"}}]}),
                 "model/list" => json!({"data":[]}),
                 "thread/read" => {
@@ -301,4 +302,57 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn the_phone_changes_pins_without_starting_or_resuming_a_turn() {
+    use aeon_proto::PinPosition;
+
+    let home = std::env::temp_dir().join(format!("aeon-codex-sidebar-{}", crate::server::new_uuid().unwrap()));
+    let hosted = Arc::new(Hosted::load(&home, Arc::new(Desktop::default()), Arc::new(Policy::allow_all())));
+    let mut command = Command::new("python3");
+    command.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/fake-codex.py"));
+    let (rpc, version) = Rpc::spawn(command).await.unwrap();
+    let mut changes = hosted.changes();
+    let link = hosted.clone();
+    let uploads = home.clone();
+    let task = tokio::spawn(async move { serve(&link, uploads, None, rpc, version, None).await });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !hosted.knows("thread") {
+            changes.changed().await.unwrap();
+        }
+        let order = || {
+            let mut rows = hosted.sessions();
+            assert!(rows.iter().all(|s| s.in_sidebar));
+            rows.retain(|s| s.pinned.is_some());
+            rows.sort_by_key(|s| s.pinned);
+            rows.into_iter().map(|s| s.id).collect::<Vec<_>>()
+        };
+        let pin = |pinned, position| hosted.pin("thread".into(), pinned, position);
+        let before = |id: &str| Some(PinPosition { before: Some(id.into()) });
+        assert_eq!(order(), ["second"]);
+        assert!(pin(true, before("second")).await.is_err());
+        pin(true, None).await.unwrap();
+        assert_eq!(order(), ["second", "thread"]);
+        pin(true, before("second")).await.unwrap();
+        assert_eq!(order(), ["thread", "second"]);
+        pin(true, None).await.unwrap();
+        assert!(pin(false, before("second")).await.is_err());
+        for id in ["thread", "other", "unknown"] {
+            assert!(pin(true, before(id)).await.is_err());
+        }
+        assert_eq!(order(), ["thread", "second"]);
+        pin(true, Some(PinPosition { before: None })).await.unwrap();
+        assert_eq!(order(), ["second", "thread"]);
+        pin(false, None).await.unwrap();
+        pin(false, None).await.unwrap();
+        assert_eq!(order(), ["second"]);
+    })
+    .await
+    .unwrap();
+    task.abort();
+    while hosted.online("thread") {
+        changes.changed().await.unwrap();
+    }
+    let _ = std::fs::remove_dir_all(home);
 }

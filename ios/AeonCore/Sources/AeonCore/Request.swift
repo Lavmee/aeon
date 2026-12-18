@@ -1,5 +1,14 @@
 import Foundation
 
+/// A move relative to another pinned chat. A nil neighbor means the end of the list.
+public struct PinPosition: Encodable, Sendable, Equatable {
+    public let before: String?
+
+    public init(before: String?) {
+        self.before = before
+    }
+}
+
 /// First frame of every stream. Mirrors `Request` in `proto/src/lib.rs`.
 public enum Request: Encodable, Sendable {
     case hello
@@ -18,8 +27,8 @@ public enum Request: Encodable, Sendable {
     /// start with `run`.
     case start(agent: String, cwd: String, text: String, id: String?, mode: String?, model: String?, effort: String?)
     case desktop(sessionId: String, action: DesktopAction)
-    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it.
-    case pin(sessionId: String, pinned: Bool)
+    /// A position moves an existing pin. Without it, pinning twice keeps the order.
+    case pin(sessionId: String, pinned: Bool, position: PinPosition? = nil)
     /// Sessions and messages with these words; with `sessionId`, in that session only.
     case search(query: String, limit: Int?, beforeMs: UInt64?, sessionId: String?)
     /// Input for the Mac's run in the session without taking it over.
@@ -62,7 +71,7 @@ public enum Request: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case type, token, limit, tail, prompt, cwd, model, thinking, effort, fast, action, name, data, target, source, kind
         case paths, files, settings, plugins, id, text, rejoins, watch, decisions, input, query, set, pinned, timeline, reply, events
-        case agent, mode, check, install
+        case agent, mode, check, install, position
         case requestId = "request_id"
         case deviceName = "device_name"
         case sessionId = "session_id"
@@ -133,10 +142,11 @@ public enum Request: Encodable, Sendable {
             try container.encode("desktop", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(action, forKey: .action)
-        case .pin(let sessionId, let pinned):
+        case .pin(let sessionId, let pinned, let position):
             try container.encode("pin", forKey: .type)
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(pinned, forKey: .pinned)
+            try container.encodeIfPresent(position, forKey: .position)
         case .search(let query, let limit, let beforeMs, let sessionId):
             try container.encode("search", forKey: .type)
             try container.encode(query, forKey: .query)

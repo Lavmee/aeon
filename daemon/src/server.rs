@@ -276,11 +276,12 @@ async fn dispatch(
             daemon.desktop.act(&session_id, action)?;
             write_frame(send, &Response::Done).await
         }
-        Request::Pin { session_id, .. } if daemon.hosted.knows(&session_id) => {
-            let agent = daemon.hosted.agent_of(&session_id).unwrap_or_default();
-            bail!("Pin this session in {} on the Mac", daemon.hosted.name(&agent))
+        Request::Pin { session_id, pinned, position } if daemon.hosted.knows(&session_id) => {
+            daemon.hosted.pin(session_id, pinned, position).await?;
+            write_frame(send, &Response::Done).await
         }
-        Request::Pin { session_id, pinned } => {
+        Request::Pin { position: Some(_), .. } => bail!("Only pinned Codex chats can be moved"),
+        Request::Pin { session_id, pinned, position: None } => {
             check_disabled_hosted(daemon, &session_id)?;
             ensure_claude_enabled(daemon)?;
             let sidebar = daemon.sidebar.clone();

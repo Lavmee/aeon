@@ -113,12 +113,17 @@ enum Command {
         session_id: String,
         mode: String,
     },
-    /// Pin a session in the sidebar of Claude's desktop app, as its menu does; it goes through
-    /// the mod of a session open in the app.
+    /// Pin a session in its desktop sidebar, or reposition a pinned Codex chat.
     Pin {
         session_id: String,
+        /// Put this Codex pin immediately before another pin.
+        #[arg(long, conflicts_with = "last")]
+        before: Option<String>,
+        /// Move this Codex pin to the end.
+        #[arg(long)]
+        last: bool,
     },
-    /// Unpin a session in the sidebar of Claude's desktop app.
+    /// Unpin a session in its desktop sidebar.
     Unpin {
         session_id: String,
     },
@@ -418,12 +423,13 @@ async fn main() -> Result<()> {
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Pin { session_id } => {
-            pin(&connect(&endpoint, &home).await?, session_id, true).await?;
+        Command::Pin { session_id, before, last } => {
+            let position = (before.is_some() || last).then_some(aeon_proto::PinPosition { before });
+            pin(&connect(&endpoint, &home).await?, session_id, true, position).await?;
             println!("pinned");
         }
         Command::Unpin { session_id } => {
-            pin(&connect(&endpoint, &home).await?, session_id, false).await?;
+            pin(&connect(&endpoint, &home).await?, session_id, false, None).await?;
             println!("unpinned");
         }
         Command::Upload { file } => {
@@ -813,8 +819,13 @@ async fn desktop(conn: &Connection, session_id: &str, action: DesktopAction) -> 
     }
 }
 
-async fn pin(conn: &Connection, session_id: String, pinned: bool) -> Result<()> {
-    let (mut send, mut recv) = request(conn, &Request::Pin { session_id, pinned }).await?;
+async fn pin(
+    conn: &Connection,
+    session_id: String,
+    pinned: bool,
+    position: Option<aeon_proto::PinPosition>,
+) -> Result<()> {
+    let (mut send, mut recv) = request(conn, &Request::Pin { session_id, pinned, position }).await?;
     send.finish()?;
     match recv.next::<Response>().await? {
         Some(Response::Done) => Ok(()),
