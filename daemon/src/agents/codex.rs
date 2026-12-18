@@ -2,6 +2,7 @@
 //! Desktop. A private app-server sees the same saved threads but must not take the writer
 //! lock just because a phone opened a chat.
 
+mod control;
 mod decision;
 mod external;
 pub(crate) mod hook;
@@ -174,7 +175,7 @@ async fn serve(
     let mut rounds = 0;
     loop {
         tokio::select! {
-            Some(request) = permissions.recv() => host.permission(request).await,
+            Some(request) = permissions.recv() => host.on_hook(request).await,
             message = host.rpc.next() => host.event(message?).await?,
             frame = reader.next::<DaemonFrame>() => host.handle(frame?.context("agent link closed")?).await?,
             _ = poll.tick() => {
@@ -202,6 +203,7 @@ struct Session {
     loaded: bool,
     turn: Option<String>,
     external_turn: Option<String>,
+    controls: control::Controls,
     log: Option<Timeline>,
     queue: VecDeque<(String, String)>,
     mode: Option<String>,
@@ -225,6 +227,7 @@ impl Session {
         self.info.updated_at_ms = t["updatedAt"].as_u64().unwrap_or_default().saturating_mul(1000);
         self.loaded = matches!(t["status"]["type"].as_str(), Some("idle" | "active"));
         if self.loaded {
+            self.clear_controls();
             self.external_turn = None;
             self.info.state.external_queue = None;
         }
@@ -241,6 +244,7 @@ impl Session {
         self.info.state.waiting_for = None;
         self.external_turn = None;
         self.info.state.external_queue = None;
+        self.clear_controls();
         self.attached = true;
         self.loaded = true;
         let settings = self.settings();
@@ -688,7 +692,10 @@ impl Host {
                 }
             }
             HostRequest::Cancel { session } => {
-                ensure!(!self.sessions.get(&session).is_some_and(Session::external), "only Desktop can stop this turn");
+                if self.sessions.get(&session).is_some_and(Session::external) {
+                    self.stop_external(&session).await?;
+                    return Ok(Value::Null);
+                }
                 self.attach_active(&session).await?;
                 let turn = self
                     .sessions

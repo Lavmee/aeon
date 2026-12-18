@@ -276,6 +276,7 @@ struct Presence {
     /// Its mod puts a message sent now into the running turn: a mod of before would hold it for
     /// the turn's end.
     steers: bool,
+    hook_control: Option<aeon_proto::HookControl>,
     /// What the session waits on at the Mac, in Claude Code's words (`permission prompt`, `input
     /// needed`, `dialog open`, …); none while it doesn't, and from a mod of before.
     waiting_for: Option<String>,
@@ -1393,6 +1394,7 @@ impl Desktop {
                             pins: false,
                             compacting_since: presence.compacting_since,
                             steers: presence.steers,
+                            hook_control: presence.hook_control,
                             waiting_for: presence.waiting_for,
                             given: Vec::new(),
                             host_queue,
@@ -1497,6 +1499,7 @@ impl Presence {
             settings: self.settings.clone(),
             compacting_since: self.compacting_since,
             steers: self.steers,
+            hook_control: self.hook_control,
             waiting_for: self.waiting_for.clone(),
         }
     }
@@ -2163,6 +2166,7 @@ mod tests {
         assert_eq!(
             desktop.presence("s"),
             Some(DesktopPresence {
+                hook_control: None,
                 surface: Some("desktop".into()),
                 busy: false,
                 compacts: false,
@@ -2472,6 +2476,7 @@ mod tests {
         assert_eq!(held(&desktop), Some(Vec::new()));
 
         let hosted = DesktopPresence {
+            hook_control: None,
             surface: None,
             busy: true,
             compacts: false,

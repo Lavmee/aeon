@@ -903,6 +903,7 @@ impl Hosted {
             // The owner persists its own queue. Keep message text out of the session cache.
             for session in known.sessions.values_mut() {
                 session.state.external_queue = None;
+                session.state.hook_control = None;
             }
             let path = self.dir.join(format!("{agent}.json"));
             let written = std::fs::create_dir_all(&self.dir)
@@ -973,6 +974,7 @@ fn presence(state: &SessionState) -> DesktopPresence {
         settings: state.settings.clone(),
         compacting_since: state.compacting_since_ms,
         steers: state.external_queue.is_none(),
+        hook_control: state.hook_control,
         waiting_for: state.waiting_for.clone(),
     }
 }

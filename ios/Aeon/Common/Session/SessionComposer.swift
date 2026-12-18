@@ -32,6 +32,10 @@ struct SessionComposer: View {
                 } else if model.agentOpened {
                     AgentOpenedBar(text: String(localized: "\(model.agentProduct) is open on \(model.hostWord) in the background"))
                         .transition(.opacity)
+                } else if model.desktop?.hookControl == "stopping" {
+                    Text("Stop requested. Running commands may still finish.")
+                        .font(.footnote)
+                        .foregroundStyle(.inkSecondary)
                 } else if model.waitsInAgentWindow {
                     AgentWindowBar(agent: model.agent, product: model.agentProduct)
                 } else if model.needsClock {
@@ -100,7 +104,7 @@ struct SessionComposer: View {
     /// something to and the files are on the Mac.
     private var action: ComposerAction {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !model.codexQueueOnly, !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking || kind == .macWaiting {
+        if model.canInterrupt, !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking || kind == .macWaiting {
             return .stop
         }
         let hasContent = hasText || !attachments.paths.isEmpty

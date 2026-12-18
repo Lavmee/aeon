@@ -750,6 +750,8 @@ pub enum Response {
         /// Its mod takes `SendMessageNow` (`DesktopPresence::steers`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         steers: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hook_control: Option<HookControl>,
         /// What it waits on at the Mac (`DesktopPresence::waiting_for`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         waiting_for: Option<String>,
@@ -1100,6 +1102,9 @@ pub struct DesktopPresence {
     /// Its mod sends a waiting message into the running turn (`Request::SendMessageNow`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steers: bool,
+    /// Codex can take a note or a stop request at its next hook in this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_control: Option<HookControl>,
     /// What it waits on at the Mac, in Claude Code's words: `permission prompt`, `input needed`,
     /// `dialog open`, `goal proposal`, `sandbox request`, `worker request`. None while it waits on
     /// nobody, and from a mod of before. A session of an agent with a host of its own waits on a
@@ -1107,6 +1112,14 @@ pub struct DesktopPresence {
     /// `plan`, unless the host says what else it waits on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+}
+
+/// Controls offered by the plugin in a thread owned by another Codex process.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HookControl {
+    Ready,
+    Stopping,
 }
 
 /// What a session open on the Mac runs with, as its mod read it: the desktop app's own menus
@@ -1499,6 +1512,7 @@ mod tests {
             settings: Some(settings),
             compacting_since: Some(1_764_700_000_000),
             steers: true,
+            hook_control: None,
             waiting_for: Some("permission prompt".into()),
             messages: Some(vec![
                 HeldMessage { id: "m1".into(), text: "and the tests".into(), now: false, at: 1_764_700_001_000 },

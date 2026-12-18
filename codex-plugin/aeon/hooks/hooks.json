@@ -11,6 +11,39 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
     ]
   }
 }

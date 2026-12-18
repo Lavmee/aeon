@@ -339,6 +339,17 @@ struct ProtocolTests {
         #expect(context.compactAt == 400_000)
     }
 
+    @Test func hearsCodexHookControlsWithoutEnablingNativeSteering() throws {
+        for status in ["ready", "stopping"] {
+            let frame = #"{"type":"desktop_state","open":true,"busy":true,"hook_control":"\#(status)"}"#
+            guard case .desktopState(let state?) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+                Issue.record("missing desktop state")
+                return
+            }
+            #expect(state.hookControl == status && !state.steers && !state.compacts)
+        }
+    }
+
     @Test func hearsTheMessagesTheMacHolds() throws {
         // As `desktop_state` in proto's test writes them; a daemon of before says nothing of them,
         // which is not the same as holding none.
@@ -357,7 +368,7 @@ struct ProtocolTests {
         guard case .desktopState(let none?) = decoded[1] else { Issue.record("none"); return }
         #expect(none.messages == [])
         guard case .desktopState(let old?) = decoded[2] else { Issue.record("old"); return }
-        #expect(old.messages == nil)
+        #expect(old.messages == nil && old.hookControl == nil)
     }
 
     @Test func uploadsFiles() throws {

@@ -53787,6 +53787,112 @@
         }
       }
     },
+    "Stop requested. Running commands may still finish.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طُلب الإيقاف. قد تكتمل الأوامر قيد التشغيل."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopp angefordert. Laufende Befehle können noch abgeschlossen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se solicitó detener la tarea. Los comandos en curso podrían terminar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêt demandé. Les commandes en cours peuvent encore se terminer."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रोकने का अनुरोध भेजा गया। चल रहे कमांड फिर भी पूरे हो सकते हैं।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permintaan berhenti dikirim. Perintah yang sedang berjalan mungkin tetap selesai."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arresto richiesto. I comandi in esecuzione potrebbero comunque terminare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止をリクエストしました。実行中のコマンドは完了する場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지를 요청했습니다. 실행 중인 명령은 완료될 수 있습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stoppen aangevraagd. Lopende opdrachten kunnen nog worden voltooid."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wysłano prośbę o zatrzymanie. Uruchomione polecenia mogą się jeszcze zakończyć."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parada solicitada. Os comandos em execução ainda podem terminar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановка запрошена. Запущенные команды могут завершиться."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdurma istendi. Çalışan komutlar yine de tamamlanabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надіслано запит на зупинку. Запущені команди можуть завершитися."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已请求停止。正在运行的命令仍可能执行完毕。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已要求停止。執行中的指令仍可能完成。"
+          }
+        }
+      }
+    },
     "Stop the command?": {
       "localizations": {
         "ar": {

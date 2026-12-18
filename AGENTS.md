@@ -400,6 +400,9 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
 - Codex is opt-in. The daemon's [adapter](daemon/src/agents/codex.rs) speaks App Server to
   Codex and the agent host protocol to `Hosted`. Read saved threads with `thread/turns/list`.
   A private App Server must not take the writer lock just because a person opens the history.
+- On a private server, match the plugin's [control hooks](daemon/src/agents/codex/control.rs)
+  to the external turn id. Keep a message in Codex's queue until a matching hook picks it up.
+  A Stop request can deny later tools. Only the writer can report the turn as finished.
 - Use [scripts/fake-codex.py](scripts/fake-codex.py) for the daemon tests. For an App Server
   check use a scratch `HOME`, `CODEX_HOME` and `AEON_HOME` and a local fake model. Keep the
   owner's sign-in, sessions, running server and model quota out of tests.

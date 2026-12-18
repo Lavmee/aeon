@@ -1,5 +1,5 @@
-//! A private Desktop can consult the phone before it opens its own command approval.
-//! Silence leaves the decision to Codex. Each invocation holds one socket for one command.
+//! A private Desktop consults Aeon before approvals, around tool calls and at turn end.
+//! Silence leaves control with Codex. Each invocation holds one socket for one event.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -48,6 +48,29 @@ async fn request(home: &Path, input: &[u8]) -> Result<&'static str> {
     }
 }
 
+/// Tool arguments, results and the last assistant message can be large and private.
+/// Only forward the identity of the turn and the event that just fired.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Boundary {
+    session_id: String,
+    turn_id: String,
+    hook_event_name: String,
+}
+
+pub(crate) async fn control(home: Option<PathBuf>) {
+    let Some(home) = home.or_else(|| dirs::config_dir().map(|dir| dir.join("aeond"))) else { return };
+    let Ok(input) = serde_json::from_reader::<_, Boundary>(std::io::BufReader::new(std::io::stdin())) else { return };
+    let response = async {
+        let mut stream = UnixStream::connect(home.join(SOCKET)).await?;
+        ensure!(same_user(&stream), "unexpected Codex bridge owner");
+        write_frame(&mut stream, &input).await?;
+        FrameReader::new(stream).next::<Value>().await
+    };
+    if let Ok(Ok(Some(output))) = timeout(Duration::from_secs(9), response).await {
+        println!("{output}");
+    }
+}
+
 pub(super) struct Request {
     stream: UnixStream,
     input: Value,
@@ -90,9 +113,15 @@ pub(super) fn listen(home: &Path) -> mpsc::Receiver<Request> {
 }
 
 impl Host {
-    pub(super) async fn permission(&mut self, request: Request) {
+    pub(super) async fn on_hook(&mut self, request: Request) {
         let Request { mut stream, input } = request;
-        if input["hook_event_name"] != "PermissionRequest" || input["tool_name"] != "Bash" {
+        if input["hook_event_name"] != "PermissionRequest" {
+            if let Ok(event) = serde_json::from_value::<Boundary>(input) {
+                self.boundary(stream, &event.session_id, &event.turn_id, &event.hook_event_name).await;
+            }
+            return;
+        }
+        if input["tool_name"] != "Bash" {
             return;
         }
         // A future hook that asks for more than this command needs its own review UI.
@@ -117,6 +146,10 @@ impl Host {
             || self.sessions[&id].external_turn.as_ref() != Some(&turn)
             || self.hosted.agent_of(&id).as_deref() != Some(ID)
         {
+            return;
+        }
+        if self.sessions[&id].info.state.hook_control == Some(aeon_proto::HookControl::Stopping) {
+            let _ = stream.write_u8(b'-').await;
             return;
         }
         let reason = string(&input["tool_input"]["description"]);

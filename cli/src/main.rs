@@ -417,7 +417,7 @@ async fn main() -> Result<()> {
             let (mut send, mut recv) = request(&conn, &Request::SendMessageNow { session_id, id }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
-                Some(Response::Done) => println!("sent into the turn"),
+                Some(Response::Done) => println!("send now requested"),
                 Some(Response::Error { message }) => bail!(message),
                 None => bail!("the daemon is older than sending now: update it"),
                 other => bail!("unexpected answer: {other:?}"),
@@ -649,7 +649,7 @@ async fn main() -> Result<()> {
         Command::Stop { session_id } => {
             let conn = connect(&endpoint, &home).await?;
             desktop(&conn, &session_id, DesktopAction::Interrupt).await?;
-            println!("stop sent");
+            println!("stop requested");
         }
         Command::Compact { session_id } => {
             let conn = connect(&endpoint, &home).await?;

@@ -252,9 +252,18 @@ async fn a_shared_server_routes_stop_even_before_the_next_poll() {
 
 #[tokio::test]
 async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
+    private_desktop(false).await;
+}
+
+#[tokio::test]
+async fn a_private_desktop_accepts_controls_only_for_the_selected_turn() {
+    private_desktop(true).await;
+}
+
+async fn private_desktop(hooks: bool) {
     tokio::time::timeout(Duration::from_secs(10), async {
         let id = "01911111-1111-7777-8888-111111111111";
-        let home = std::env::temp_dir().join(format!("aeon-codex-owner-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("aeon-codex-owner-{hooks}-{}", std::process::id()));
         std::fs::create_dir(&home).unwrap();
         let locks = home.join("thread-writer-locks");
         std::fs::create_dir(&locks).unwrap();
@@ -264,6 +273,9 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
         let hosted = Arc::new(Hosted::load(&home, desktop.clone(), Arc::new(Policy::allow_all())));
         let mut command = Command::new("python3");
         command.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/fake-codex.py")).arg(id);
+        if hooks {
+            command.arg("--hooks");
+        }
         let (rpc, version) = Rpc::spawn(command).await.unwrap();
         let mut changes = hosted.changes();
         let link = hosted.clone();
@@ -277,22 +289,29 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
         let mut follow = hosted.follow(id, None, None).await.unwrap();
         assert_eq!(follow.followed.next_line, 1, "no false interruption");
         assert!(matches!(next(&mut follow).await, Item::User { text, .. } if text == "Started on Mac"));
-        assert!(hosted.act(id, DesktopAction::Interrupt).await.is_err());
-        check_permissions(&home, &desktop, id).await;
-        hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
-        // Repeating the same pending submission does not append it a second time.
-        hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
-        assert_eq!(desktop.messages(id).unwrap().len(), 1);
-        assert_eq!(desktop.messages(id).unwrap()[0].text, "first");
-        assert!(hosted.queue(id, "phone", QueueAction::Steer).await.is_err());
-        assert!(hosted.queue(id, "mac", QueueAction::Remove).await.is_err());
-        hosted.queue(id, "phone", QueueAction::Edit { text: "edited".into() }).await.unwrap();
-        assert_eq!(desktop.messages(id).unwrap()[0].text, "edited");
-        hosted.queue(id, "phone", QueueAction::Remove).await.unwrap();
-        assert_eq!(desktop.messages(id), Some(vec![]));
-        assert!(!desktop.presence(id).unwrap().busy);
-        hosted.act(id, DesktopAction::Message { id: Some("next".into()), text: "while idle".into() }).await.unwrap();
-        assert_eq!(desktop.messages(id).unwrap()[0].id, "next");
+        if hooks {
+            check_controls(&home, &hosted, &desktop, id).await;
+        } else {
+            assert!(hosted.act(id, DesktopAction::Interrupt).await.is_err());
+            check_permissions(&home, &desktop, id).await;
+            hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
+            // Repeating the same pending submission does not append it a second time.
+            hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
+            assert_eq!(desktop.messages(id).unwrap().len(), 1);
+            assert_eq!(desktop.messages(id).unwrap()[0].text, "first");
+            assert!(hosted.queue(id, "phone", QueueAction::Steer).await.is_err());
+            assert!(hosted.queue(id, "mac", QueueAction::Remove).await.is_err());
+            hosted.queue(id, "phone", QueueAction::Edit { text: "edited".into() }).await.unwrap();
+            assert_eq!(desktop.messages(id).unwrap()[0].text, "edited");
+            hosted.queue(id, "phone", QueueAction::Remove).await.unwrap();
+            assert_eq!(desktop.messages(id), Some(vec![]));
+            assert!(!desktop.presence(id).unwrap().busy);
+            hosted
+                .act(id, DesktopAction::Message { id: Some("next".into()), text: "while idle".into() })
+                .await
+                .unwrap();
+            assert_eq!(desktop.messages(id).unwrap()[0].id, "next");
+        }
         drop(lock);
         drop(follow);
         task.abort();
@@ -303,6 +322,47 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
     })
     .await
     .unwrap();
+}
+
+async fn check_controls(home: &std::path::Path, hosted: &Arc<Hosted>, desktop: &Desktop, id: &str) {
+    use aeon_proto::HookControl;
+
+    let hook = async |event: &str, turn: &str| {
+        let mut stream = UnixStream::connect(home.join("codex.sock")).await.unwrap();
+        let input = json!({"session_id":id,"turn_id":turn,"hook_event_name":event});
+        write_frame(&mut stream, &input).await.unwrap();
+        FrameReader::new(stream).next::<Value>().await.unwrap()
+    };
+    assert_eq!(desktop.presence(id).unwrap().hook_control, Some(HookControl::Ready));
+    let send = async |text: &str| {
+        hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: text.into() }).await.unwrap();
+        hosted.queue(id, "phone", QueueAction::Steer).await.unwrap();
+    };
+    send("first").await;
+    assert!(hook("PreToolUse", "old").await.is_none());
+    assert!(desktop.messages(id).unwrap()[0].now);
+    let output = hook("PostToolUse", "live").await.unwrap();
+    assert!(output["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("first"));
+    assert!(hook("Stop", "live").await.is_none());
+    assert_eq!(desktop.messages(id), Some(vec![]));
+    send("edited").await;
+    hosted.queue(id, "phone", QueueAction::Edit { text: "later".into() }).await.unwrap();
+    assert!(hook("Stop", "live").await.is_none());
+    assert!(!desktop.messages(id).unwrap()[0].now);
+    hosted.queue(id, "phone", QueueAction::Steer).await.unwrap();
+    assert_eq!(hook("Stop", "live").await.unwrap(), json!({"decision":"block","reason":"later"}));
+    send("next turn").await;
+    hosted.act(id, DesktopAction::Interrupt).await.unwrap();
+    assert_eq!(desktop.presence(id).unwrap().hook_control, Some(HookControl::Stopping));
+    assert!(desktop.presence(id).unwrap().busy);
+    assert!(!desktop.messages(id).unwrap()[0].now);
+    assert!(hook("PreToolUse", "next").await.is_none());
+    for _ in 0..2 {
+        let output = hook("PreToolUse", "live").await.unwrap();
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+    assert_eq!(hook("Stop", "live").await.unwrap(), json!({"continue":false}));
+    assert_eq!(desktop.messages(id).unwrap()[0].text, "next turn");
 }
 
 async fn check_permissions(home: &std::path::Path, desktop: &Arc<Desktop>, id: &str) {

@@ -27,7 +27,7 @@ fn unfinished(turn: &Value) -> bool {
         && turn["durationMs"].is_null()
 }
 
-fn held(item: &Value) -> Option<HeldMessage> {
+pub(super) fn held(item: &Value) -> Option<HeldMessage> {
     // Only messages sent via Aeon can be edited here. Other clients' drafts
     // may contain structured inputs that a phone cannot round-trip.
     let (at, id) = item["clientUserMessageId"].as_str()?.strip_prefix("aeon:")?.split_once(':')?;
@@ -51,7 +51,7 @@ impl Session {
 }
 
 impl Host {
-    async fn submissions(&mut self, id: &str) -> Result<Vec<Value>> {
+    pub(super) async fn submissions(&mut self, id: &str) -> Result<Vec<Value>> {
         self.rpc.pages("thread/queue/list", json!({"threadId":id,"limit":100})).await
     }
 
@@ -75,22 +75,27 @@ impl Host {
                 since = last["startedAt"].as_u64().map(|t| t.saturating_mul(1000));
             }
         }
-        let queue = if self.follows.values().any(|v| v == id)
-            || s.info.state.external_queue.as_ref().is_some_and(|q| !q.is_empty())
-        {
-            self.submissions(id).await?.iter().filter_map(held).collect()
+        let following = self.follows.values().any(|v| v == id);
+        let queue = if following || s.info.state.external_queue.as_ref().is_some_and(|q| !q.is_empty()) {
+            self.submissions(id).await?
         } else {
             vec![]
         };
         let s = self.sessions.get_mut(id).unwrap();
+        if s.external_turn != turn {
+            s.clear_controls();
+        }
         s.external_turn = turn;
         s.info.state.busy = s.external_turn.is_some();
         s.info.state.busy_since_ms = since;
-        s.info.state.external_queue = (locked || !queue.is_empty()).then_some(queue);
+        s.update_queue(locked, &queue);
         if s.external() {
             s.info.state.settings = None;
         } else {
             s.settings();
+        }
+        if following && s.external_turn.is_some() {
+            self.check_controls(id, false).await;
         }
         Ok(())
     }
@@ -132,7 +137,9 @@ impl Host {
     }
 
     pub(super) async fn change_submission(&mut self, id: &str, message: &str, action: QueueAction) -> Result<()> {
-        ensure!(!matches!(action, QueueAction::Steer), "only the Desktop that owns this turn can steer it");
+        if matches!(action, QueueAction::Steer) {
+            return self.steer_external(id, message).await;
+        }
         let entry = self
             .submissions(id)
             .await?

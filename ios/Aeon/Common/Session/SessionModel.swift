@@ -1126,7 +1126,8 @@ final class SessionModel {
 
     /// A waiting message can go into the turn under way: the session is open on the Mac with a mod
     /// and a Claude Code that put it there.
-    var sendsNow: Bool { desktop?.steers == true }
+    var sendsNow: Bool { desktop?.steers == true || desktop?.hookControl == "ready" }
+    var canInterrupt: Bool { !codexQueueOnly || desktop?.hookControl == "ready" }
 
     /// Sends a message that waits for the turn into the turn under way, as words typed on the Mac
     /// while Claude works: Claude reads it after the tool calls running, and until then the chat
@@ -1888,7 +1889,7 @@ final class SessionModel {
     }
 
     func interrupt() {
-        guard !codexQueueOnly else { return }
+        guard canInterrupt else { return }
         if let run {
             stopAsked = true
             Task { try? await run.interrupt() }

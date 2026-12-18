@@ -68,6 +68,11 @@ for line in sys.stdin:
         reply()
     elif method == "model/list":
         reply(data=[dict(model="test", displayName="Test", isDefault=True)])
+    elif method == "hooks/list":
+        hooks = [dict(pluginId="aeon@aeon-local", eventName=event, enabled=True,
+                      trustStatus="trusted", handlerType="command")
+                 for event in ("preToolUse", "postToolUse", "stop")]
+        reply(data=[dict(hooks=hooks if "--hooks" in sys.argv else [])])
     elif external:
         assert params["threadId"] == external
         if method == "thread/turns/list":
@@ -88,7 +93,7 @@ for line in sys.stdin:
             reply(queuedSubmission=queue[0])
         elif method == "thread/queue/delete":
             assert params["queuedSubmissionId"] == queue.pop()["id"]
-            finished = True
+            finished = "--hooks" not in sys.argv
             reply(deleted=True)
         else:
             raise AssertionError(method)

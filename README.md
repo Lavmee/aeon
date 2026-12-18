@@ -22,7 +22,7 @@ changes:
 | --- | --- | --- | --- |
 | **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in open projects, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
 | **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
-| Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Follow open Desktop chats and queue messages without restarting Desktop. Stop and Send Now in Desktop require a shared App Server. |
+| Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Follow open Desktop chats and queue messages without restarting Desktop. The optional Aeon plugin adds command approvals, Send Now and a Stop request at the next tool call. |
 | **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
 
 Harnesses can be toggled per host: in the Mac menu bar app under **Agents** (`Claude Code`,
@@ -126,19 +126,35 @@ This works with Desktop's private App Server and the same Codex home. Desktop ke
 of the current turn and its settings. No restart or Accessibility permission is needed.
 The queue API is experimental.
 
-**To answer command approvals without restarting Desktop**, install the optional
-[Aeon plugin](codex-plugin/aeon) on the Mac. With Aeon in `/Applications`, run these
-commands from the repository root.
+**To use Send Now, request a stop or answer command approvals without restarting Desktop**,
+install the optional [Aeon plugin](codex-plugin/aeon) on the Mac. With Aeon in
+`/Applications`, run these commands from the repository root.
 
 ```sh
 codex plugin marketplace add "$PWD/codex-plugin"
 codex plugin add aeon@aeon-local
 ```
 
-In Codex, open **Settings › Hooks**, review Aeon's `PermissionRequest` hook and trust it.
-It applies to new shell command approvals in Codex sessions using this plugin, including
-the CLI. It cannot answer a dialog already on screen. By default, keep the chat open
-on the phone. **Where to Answer** also lets you send requests to the phone first or
+If you already added the marketplace, run just the second command to update the plugin.
+If hooks are disabled, `codex features enable hooks` turns them on for all plugins.
+In Codex, open **Settings › Hooks** and review the Aeon hooks you want to trust.
+
+For **Send Now** and **Stop**, trust `PreToolUse`, `PostToolUse` and `Stop` in Aeon 0.2.0 or
+later. Update Aeon on the Mac and the phone. Open the active chat and allow a few seconds
+for the buttons to appear.
+
+- Tap **Send Now** on a queued text message. The plugin passes it to Codex as context
+  for the next model step. If Codex is finishing, the plugin asks it to continue the
+  same turn with your message. It may appear only in Aeon. If no hook runs, the message
+  stays in the normal queue.
+- Tap **Stop** to ask Codex to finish and block further tool calls in this turn.
+  A running command or response can still finish. Aeon shows the request until the turn ends.
+  Check the queue for messages that could start another turn.
+
+For **command approvals**, trust `PermissionRequest`. It applies to new shell command
+approvals in Codex sessions using this plugin, including the CLI. It cannot answer a
+dialog already on screen. By default, keep the chat open on the phone.
+**Where to Answer** also lets you send requests to the phone first or
 keep them on the Mac.
 
 Check the folder and command before tapping **Allow** or **Deny**. Each answer applies
@@ -146,7 +162,8 @@ once. **Decide on Mac** sends the question back to Codex. Codex also asks in its
 window if Aeon is unavailable or nobody answers within a minute. File edits, MCP tools
 and questions stay in Codex. Remove the plugin with `codex plugin remove aeon@aeon-local`.
 
-**For Stop, Send Now, compaction and other decisions in Desktop**, use a shared App Server:
+**For immediate interruption, native steering, compaction and other decisions in Desktop**,
+use a shared App Server.
 
 1. Under **Agents › Codex**, choose **Open Desktop with Aeon**. If Desktop is running,
    choose **Reopen with Aeon after Quit**, finish your work and quit Desktop with ⌘Q.

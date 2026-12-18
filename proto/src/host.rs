@@ -268,9 +268,12 @@ pub struct HostSession {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct SessionState {
     /// Another process runs this thread. Clients can queue messages for it, edit them
-    /// and withdraw them. Only that process can steer, stop or change settings.
+    /// and withdraw them. Its own server keeps control of the settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_queue: Option<Vec<crate::HeldMessage>>,
+    /// Codex can take a note or a stop request at its next hook in this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_control: Option<crate::HookControl>,
     /// A turn is under way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,

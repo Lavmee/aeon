@@ -1,6 +1,6 @@
 {
   "name": "aeon",
-  "version": "0.1.0",
-  "description": "Answer Codex command approvals from a phone paired with Aeon on this Mac.",
+  "version": "0.2.0",
+  "description": "Answer command approvals, send notes and request a stop from a phone paired with Aeon on this Mac.",
   "license": "MIT OR Apache-2.0"
 }

@@ -56,6 +56,8 @@ struct Cli {
 enum Command {
     /// Forward a Codex PermissionRequest from the Aeon plugin.
     CodexPermission,
+    /// Consult Aeon at a Codex tool or turn boundary.
+    CodexControl,
     /// Run the daemon.
     Serve {
         /// Claude Code transcripts (default: ~/.claude/projects).
@@ -148,10 +150,14 @@ async fn main() -> Result<()> {
         agents::codex::hook::forward(cli.home).await;
         return Ok(());
     }
+    if matches!(cli.command, Command::CodexControl) {
+        agents::codex::hook::control(cli.home).await;
+        return Ok(());
+    }
     let store = Store::open(cli.home)?;
 
     match cli.command {
-        Command::CodexPermission => unreachable!(),
+        Command::CodexPermission | Command::CodexControl => unreachable!(),
         Command::Serve {
             projects_dir,
             claude_bin,
