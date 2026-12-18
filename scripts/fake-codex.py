@@ -1,4 +1,4 @@
-"""A Codex App Server for the daemon's tests. It has no files, model or network."""
+"""A Codex App Server for the daemon's tests. It has no model or network."""
 
 import json
 import sys
@@ -21,6 +21,11 @@ def end(turn, status):
 
 
 thread = dict(id="thread", cwd="/work", name="Saved", updatedAt=123, status=dict(type="notLoaded"))
+external = sys.argv[1] if len(sys.argv) > 1 else None
+if external:
+    thread["id"] = external
+queue = []
+finished = False
 attached = False
 active = None
 for line in sys.stdin:
@@ -33,6 +38,8 @@ for line in sys.stdin:
         emit(id=ident, result=result)
 
     if method == "initialize":
+        if external:
+            assert params["capabilities"]["experimentalApi"]
         reply(userAgent="test")
     elif method == "initialized":
         continue
@@ -41,6 +48,30 @@ for line in sys.stdin:
         reply(data=[thread])
     elif method == "model/list":
         reply(data=[dict(model="test", displayName="Test", isDefault=True)])
+    elif external:
+        assert params["threadId"] == external
+        if method == "thread/turns/list":
+            # A reader on private pipes sees this even while the writer is running.
+            text = dict(type="text", text="Started on Mac")
+            user = dict(type="userMessage", id="u", content=[text])
+            reply(data=[dict(id="live", status="interrupted", startedAt=123,
+                             completedAt=124 if finished else None, items=[user])])
+        elif method == "thread/queue/list":
+            reply(data=[dict(id="other", clientUserMessageId="mac", input=[]), *queue])
+        elif method == "thread/queue/add":
+            assert not queue
+            queue.append(dict(id="queue-id", input=params["input"], clientUserMessageId=params["clientUserMessageId"]))
+            reply(queuedSubmission=queue[0])
+        elif method == "thread/queue/update":
+            assert params["queuedSubmissionId"] == queue[0]["id"]
+            queue[0]["input"] = params["input"]
+            reply(queuedSubmission=queue[0])
+        elif method == "thread/queue/delete":
+            assert params["queuedSubmissionId"] == queue.pop()["id"]
+            finished = True
+            reply(deleted=True)
+        else:
+            raise AssertionError(method)
     elif method == "thread/turns/list":
         assert params["itemsView"] == "full" and not attached
         if params.get("cursor") == "more":

@@ -85,3 +85,4 @@
 "Reopen with Aeon after Quit" = "종료 후 Aeon으로 다시 열기";
 "Open Desktop with Aeon" = "Aeon으로 Desktop 열기";
 "Couldn’t connect to Codex App Server" = "Codex App Server에 연결할 수 없습니다";
+"Queue messages in open Desktop chats" = "Desktop에서 열린 채팅의 대기열에 메시지 추가";

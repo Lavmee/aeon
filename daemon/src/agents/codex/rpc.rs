@@ -33,13 +33,16 @@ fn executable() -> Option<PathBuf> {
         .find(|p| p.is_absolute() && crate::is_executable(p))
 }
 
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|p| p.join(".codex")))
+}
+
 pub fn socket() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("AEON_CODEX_SOCKET") {
         let path = PathBuf::from(path);
         return Some(path.canonicalize().unwrap_or(path));
     }
-    let home =
-        std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|p| p.join(".codex")))?;
+    let home = home()?;
     let path = home.join("app-server-control/app-server-control.sock");
     // Codex publishes a symlink to a short, per-user socket on macOS. The logical
     // path can exceed sockaddr_un's limit or contain spaces escaped by Desktop.
@@ -109,7 +112,8 @@ impl Rpc {
             .call(
                 "initialize",
                 json!({
-                    "clientInfo":{"name":"aeon","title":"Aeon","version":env!("CARGO_PKG_VERSION")}
+                    "clientInfo":{"name":"aeon","title":"Aeon","version":env!("CARGO_PKG_VERSION")},
+                    "capabilities":{"experimentalApi":true}
                 }),
             )
             .await?;

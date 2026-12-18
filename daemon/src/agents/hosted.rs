@@ -328,7 +328,7 @@ impl Hosted {
                     }
                 } else if entry.link.is_some() {
                     for (id, s) in &entry.known.sessions {
-                        out.push((id.clone(), Some((presence(&s.state), s.state.busy_since_ms))));
+                        out.push((id.clone(), Some(s.state.clone())));
                     }
                 }
             }
@@ -337,11 +337,11 @@ impl Hosted {
         for (id, state) in updates {
             match state {
                 None => {
-                    self.desktop.host_state(&id, None, None);
+                    self.desktop.host_state(&id, None, None, None);
                     self.desktop.abandon(&id);
                 }
-                Some((presence, busy_since)) => {
-                    self.desktop.host_state(&id, Some(presence), busy_since);
+                Some(state) => {
+                    self.desktop.host_state(&id, Some(presence(&state)), state.busy_since_ms, state.external_queue);
                 }
             }
         }
@@ -686,7 +686,12 @@ impl Hosted {
                     }
                 };
                 if known && self.policy.enabled(agent) {
-                    self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+                    self.desktop.host_state(
+                        &session,
+                        Some(presence(&state)),
+                        state.busy_since_ms,
+                        state.external_queue,
+                    );
                     self.changed.send_modify(|n| *n = n.wrapping_add(1));
                 }
             }
@@ -765,10 +770,10 @@ impl Hosted {
         };
         if self.policy.enabled(agent) {
             for (session, state) in open {
-                self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+                self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms, state.external_queue);
             }
             for session in closed {
-                self.desktop.host_state(&session, None, None);
+                self.desktop.host_state(&session, None, None, None);
             }
             self.changed.send_modify(|n| *n = n.wrapping_add(1));
         }
@@ -856,7 +861,7 @@ impl Hosted {
             let _ = follow.send(FollowEvent::Ended(None));
         }
         for session in sessions {
-            self.desktop.host_state(&session, None, None);
+            self.desktop.host_state(&session, None, None, None);
         }
         self.save();
         self.changed.send_modify(|n| *n = n.wrapping_add(1));
@@ -876,7 +881,11 @@ impl Hosted {
                 })
                 .collect()
         };
-        for (agent, known) in dirty {
+        for (agent, mut known) in dirty {
+            // The owner persists its own queue. Keep message text out of the session cache.
+            for session in known.sessions.values_mut() {
+                session.state.external_queue = None;
+            }
             let path = self.dir.join(format!("{agent}.json"));
             let written = std::fs::create_dir_all(&self.dir)
                 .and_then(|()| serde_json::to_vec(&known).map_err(std::io::Error::other))
@@ -942,10 +951,10 @@ fn presence(state: &SessionState) -> DesktopPresence {
     DesktopPresence {
         surface: Some("desktop".into()),
         busy: state.busy,
-        compacts: true,
+        compacts: state.external_queue.is_none(),
         settings: state.settings.clone(),
         compacting_since: state.compacting_since_ms,
-        steers: true,
+        steers: state.external_queue.is_none(),
         waiting_for: state.waiting_for.clone(),
     }
 }

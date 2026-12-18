@@ -148,14 +148,15 @@ private struct WaitingActions: View {
     }
 
     private func actions(sayingWhen: Bool) -> some View {
-        HStack(spacing: 4) {
+        let when = model.codexQueueOnly && model.desktop?.busy != true ? Text("Queued in Codex") : Text("After this turn")
+        return HStack(spacing: 4) {
             Image(systemName: "clock")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.inkSecondary)
-                .accessibilityLabel(Text("After this turn"))
+                .accessibilityLabel(when)
                 .accessibilityHidden(sayingWhen)
             if sayingWhen {
-                Text("After this turn")
+                when
                     .foregroundStyle(.inkSecondary)
             }
             dot

@@ -198,7 +198,7 @@ struct SessionTitleMenu: View {
                 model.decidesBeside ? Text("Always Decide in \(model.agentProduct)") : Text("Always Decide on \(model.hostWord)")
             }
         }
-        if model.phase != .idle || model.desktop?.busy == true {
+        if !model.codexQueueOnly, model.phase != .idle || model.desktop?.busy == true {
             Divider()
             Button("Stop") { model.interrupt() }
         }

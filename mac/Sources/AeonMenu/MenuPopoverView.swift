@@ -312,6 +312,12 @@ struct MenuPopoverView: View {
                 let desktop = controller.codex
                 if let hosted = controller.hostedAgent("codex"), hosted.connected {
                     hostedStatusRow(working: hosted.busy > 0, label: desktop.shared ? nil : "Codex CLI")
+                    if desktop.running && !desktop.shared {
+                        Text("Queue messages in open Desktop chats")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 21)
+                    }
                 } else if !desktop.starting {
                     Text("Waiting for Codex CLI")
                         .font(.system(size: 11))

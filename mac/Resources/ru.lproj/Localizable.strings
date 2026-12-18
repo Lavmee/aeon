@@ -85,3 +85,4 @@
 "Reopen with Aeon after Quit" = "После выхода открыть через Aeon";
 "Open Desktop with Aeon" = "Открыть Desktop через Aeon";
 "Couldn’t connect to Codex App Server" = "Не удалось подключиться к Codex App Server";
+"Queue messages in open Desktop chats" = "В открытых чатах Desktop доступна очередь сообщений";

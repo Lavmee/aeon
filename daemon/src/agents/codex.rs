@@ -3,6 +3,7 @@
 //! lock just because a phone opened a chat.
 
 mod decision;
+mod external;
 mod patch;
 mod rpc;
 mod timeline;
@@ -125,7 +126,8 @@ pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, uploads: PathBuf) {
 async fn connect(hosted: &Arc<Hosted>, uploads: PathBuf) -> Result<()> {
     let socket = rpc::socket();
     let (rpc, version) = Rpc::open(socket.clone()).await?;
-    serve(hosted, uploads, socket, rpc, version).await
+    let writer_dir = rpc::home().map(|home| home.join("thread-writer-locks"));
+    serve(hosted, uploads, socket, rpc, version, writer_dir).await
 }
 
 async fn serve(
@@ -134,6 +136,7 @@ async fn serve(
     socket: Option<PathBuf>,
     rpc: Rpc,
     version: String,
+    writer_dir: Option<PathBuf>,
 ) -> Result<()> {
     // Use the same framed host connection and disconnect cleanup as an external plugin.
     let (server, client) = UnixStream::pair()?;
@@ -145,6 +148,7 @@ async fn serve(
         rpc,
         write,
         uploads,
+        writer_dir,
         sessions: HashMap::new(),
         follows: HashMap::new(),
         pending: HashMap::new(),
@@ -193,6 +197,7 @@ struct Session {
     attached: bool,
     loaded: bool,
     turn: Option<String>,
+    external_turn: Option<String>,
     log: Option<Timeline>,
     queue: VecDeque<(String, String)>,
     mode: Option<String>,
@@ -215,7 +220,11 @@ impl Session {
         self.info.last_prompt = string(&t["preview"]);
         self.info.updated_at_ms = t["updatedAt"].as_u64().unwrap_or_default().saturating_mul(1000);
         self.loaded = matches!(t["status"]["type"].as_str(), Some("idle" | "active"));
-        if !self.attached {
+        if self.loaded {
+            self.external_turn = None;
+            self.info.state.external_queue = None;
+        }
+        if !self.attached && !self.external() {
             self.info.state.busy = t["status"]["type"] == "active";
             self.info.state.waiting_for = array(&t["status"]["activeFlags"]).first().and_then(string);
             let settings = self.settings();
@@ -226,6 +235,8 @@ impl Session {
 
     fn attached(&mut self, result: &Value) {
         self.info.state.waiting_for = None;
+        self.external_turn = None;
+        self.info.state.external_queue = None;
         self.attached = true;
         self.loaded = true;
         let settings = self.settings();
@@ -250,6 +261,7 @@ struct Host {
     rpc: Rpc,
     write: OwnedWriteHalf,
     uploads: PathBuf,
+    writer_dir: Option<PathBuf>,
     sessions: HashMap<String, Session>,
     follows: HashMap<u64, String>,
     pending: HashMap<String, Pending>,
@@ -330,10 +342,14 @@ impl Host {
             if t["ephemeral"] == true || !seen.insert(id.clone()) {
                 continue;
             }
-            let s = self.sessions.entry(id).or_default();
+            let s = self.sessions.entry(id.clone()).or_default();
             let before = s.info.clone();
             s.update(&t);
-            if self.rpc.shared() && s.info.state.busy && !s.attached {
+            if !s.attached && !s.loaded {
+                let _ = self.observe(&id).await;
+            }
+            let s = &self.sessions[&id];
+            if self.rpc.shared() && s.info.state.busy && !s.attached && !s.external() {
                 active.push(s.info.id.clone());
             }
             if s.info != before {
@@ -442,13 +458,14 @@ impl Host {
 
     async fn read(&mut self, id: &str) -> Result<Timeline> {
         // Drop the raw JSON of each page, especially its images, before reading another.
+        let session = self.sessions.get(id).context("unknown Codex thread")?;
         let mut log = Timeline::default();
         let mut params = json!({"threadId":id,"itemsView":"full","sortDirection":"asc","limit":16});
         loop {
             let page = self.rpc.call("thread/turns/list", params.clone()).await?;
             let turns = page["data"].as_array().context("missing Codex turns")?;
             for turn in turns {
-                log.turn(turn);
+                session.record(&mut log, turn);
             }
             if let Some(cursor) = page["nextCursor"].as_str() {
                 ensure!(params["cursor"] != cursor, "repeated Codex cursor");
@@ -504,12 +521,16 @@ impl Host {
             else {
                 continue;
             };
-            let Some(log) = self.sessions.get_mut(&id).and_then(|s| s.log.as_mut()) else { continue };
+            let _ = self.sync_external(&id).await;
+            let s = self.sessions.get_mut(&id).unwrap();
+            let Some(mut log) = s.log.take() else { continue };
             let before = log.records.len();
             for turn in array(&page["data"]).iter().rev() {
-                log.turn(turn);
+                s.record(&mut log, turn);
             }
-            if log.records.len() > before {
+            let changed = log.records.len() > before;
+            s.log = Some(log);
+            if changed {
                 self.broadcast(&id, before).await?;
             }
         }
@@ -523,14 +544,21 @@ impl Host {
                 if self.rpc.shared() && s.loaded && !s.attached {
                     let _ = self.resume(&session).await;
                 }
+                self.follows.insert(follow, session.clone());
+                let _ = self.sync_external(&session).await;
                 if self.sessions[&session].log.is_none() {
-                    let log = self.read(&session).await?;
+                    let log = match self.read(&session).await {
+                        Ok(log) => log,
+                        Err(error) => {
+                            self.follows.remove(&follow);
+                            return Err(error);
+                        }
+                    };
                     self.sessions.get_mut(&session).unwrap().log = Some(log);
                     self.state(&session).await?;
                 }
                 let next = self.sessions[&session].log.as_ref().unwrap().records.len() as u64;
                 let first = from_line.unwrap_or_else(|| next.saturating_sub(tail.unwrap_or(next))).min(next);
-                self.follows.insert(follow, session);
                 self.records(follow, first as usize).await?;
                 return Ok(json!(Followed { first_line: first, next_line: next }));
             }
@@ -607,6 +635,12 @@ impl Host {
                 return Ok(json!(Created { session }));
             }
             HostRequest::Prompt { session, message, text, now } => {
+                self.sync_external(&session).await?;
+                if self.sessions[&session].external() {
+                    ensure!(!now && text.trim() != "/compact", "only Desktop controls this turn");
+                    self.enqueue(&session, &message, &text).await?;
+                    return Ok(Value::Null);
+                }
                 self.attach_active(&session).await?;
                 let s = self.sessions.get_mut(&session).context("unknown Codex thread")?;
                 if text.trim() == "/compact" {
@@ -621,6 +655,10 @@ impl Host {
                 }
             }
             HostRequest::Queue { session, message, action } => {
+                if self.sessions.get(&session).is_some_and(Session::external) {
+                    self.change_submission(&session, &message, action).await?;
+                    return Ok(Value::Null);
+                }
                 let s = self.sessions.get_mut(&session).context("unknown Codex thread")?;
                 let index = s.queue.iter().position(|(id, _)| id == &message).context("message no longer queued")?;
                 match action {
@@ -636,6 +674,7 @@ impl Host {
                 }
             }
             HostRequest::Cancel { session } => {
+                ensure!(!self.sessions.get(&session).is_some_and(Session::external), "only Desktop can stop this turn");
                 self.attach_active(&session).await?;
                 let turn = self
                     .sessions
@@ -648,12 +687,15 @@ impl Host {
             HostRequest::SetMode { session, mode } => {
                 ensure!(matches!(mode.as_str(), "workspace-write" | "read-only"), "unknown Codex sandbox");
                 let s = self.sessions.get_mut(&session).context("unknown Codex thread")?;
+                ensure!(!s.external(), "only Desktop controls this thread");
                 s.settings().mode = Some(mode.clone());
                 s.mode = Some(mode);
                 self.state(&session).await?;
             }
             HostRequest::SetModel { session, model, effort } => {
-                let settings = self.sessions.get_mut(&session).context("unknown Codex thread")?.settings();
+                let s = self.sessions.get_mut(&session).context("unknown Codex thread")?;
+                ensure!(!s.external(), "only Desktop controls this thread");
+                let settings = s.settings();
                 settings.override_model = model;
                 settings.override_effort = effort;
                 self.state(&session).await?;
@@ -705,7 +747,8 @@ impl Host {
     }
 
     async fn compact(&mut self, id: &str) -> Result<()> {
-        ensure!(!self.sessions.get(id).context("unknown Codex thread")?.info.state.busy, "Codex is busy");
+        let s = self.sessions.get(id).context("unknown Codex thread")?;
+        ensure!(!s.external() && !s.info.state.busy, "Codex is busy");
         self.resume(id).await?;
         if let Err(e) = self.rpc.call("thread/compact/start", json!({"threadId":id})).await {
             self.release(id).await;

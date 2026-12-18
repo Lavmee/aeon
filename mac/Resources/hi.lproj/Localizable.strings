@@ -85,3 +85,4 @@
 "Reopen with Aeon after Quit" = "बंद करने के बाद Aeon से फिर खोलें";
 "Open Desktop with Aeon" = "Aeon से Desktop खोलें";
 "Couldn’t connect to Codex App Server" = "Codex App Server से कनेक्ट नहीं हो सका";
+"Queue messages in open Desktop chats" = "Desktop की खुली चैट में संदेश कतार में जोड़ें";

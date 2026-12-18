@@ -40,7 +40,7 @@ struct AeonCommands: Commands {
             Divider()
             Button("Stop") { model?.interrupt() }
                 .keyboardShortcut(".")
-                .disabled(model.map { $0.phase == .idle && $0.desktop?.busy != true } ?? true)
+                .disabled(model.map { $0.codexQueueOnly || ($0.phase == .idle && $0.desktop?.busy != true) } ?? true)
         }
     }
 

@@ -360,6 +360,9 @@ final class SessionModel {
         run != nil || isFromMac(request)
     }
 
+    /// A Codex thread on another server accepts queued messages between turns too.
+    var codexQueueOnly: Bool { agent == "codex" && desktop?.steers == false && desktop?.settings == nil }
+
     var canSend: Bool { phase != .starting && agentStartingSince == nil }
 
     /// Since when the agent's app has been opening on the Mac for the session: it was closed, and
@@ -1051,7 +1054,7 @@ final class SessionModel {
     var edits: [FileEdit] { transcript.edits }
 
     /// The slash commands the composer offers: those of the session's folder.
-    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd, agent: agent) }
+    var commands: [SlashCommand] { codexQueueOnly ? [] : CommandCatalog.shared.commands(hostId: hostId, cwd: cwd, agent: agent) }
 
     // MARK: Sending, and the queue for when the Mac is away
 
@@ -1241,7 +1244,7 @@ final class SessionModel {
                 await rejoinRun()
             }
             // Sent during a turn, it waits on the Mac for the turn to end.
-            var waits = (run != nil && phase == .working) || desktop?.busy == true
+            var waits = (run != nil && phase == .working) || desktop?.busy == true || codexQueueOnly
             if let run {
                 try await send(text, id: id, to: run)
             } else if desktop != nil || isHostedAgent {
@@ -1843,7 +1846,7 @@ final class SessionModel {
     /// The conversation can be compacted from here: only a session open in Claude on the Mac,
     /// through a mod there that can (the daemon says so; one that measures the context can too).
     /// A run of the phone's own has no way to.
-    var canCompact: Bool { desktop != nil && (desktop?.compacts == true || macContext != nil) }
+    var canCompact: Bool { !codexQueueOnly && desktop != nil && (desktop?.compacts == true || macContext != nil) }
 
     /// Compacts the conversation of the Mac's Claude, as `/compact` there; between turns only.
     func compact() {
@@ -1885,6 +1888,7 @@ final class SessionModel {
     }
 
     func interrupt() {
+        guard !codexQueueOnly else { return }
         if let run {
             stopAsked = true
             Task { try? await run.interrupt() }

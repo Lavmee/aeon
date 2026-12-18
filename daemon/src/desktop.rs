@@ -282,6 +282,7 @@ struct Presence {
     /// Phones' messages its mod took into the turn under way: Claude reads them after the tool
     /// calls running, and has them all by the turn's end, so they are clients' to show till then.
     given: Vec<HeldMessage>,
+    host_queue: Option<Vec<HeldMessage>>,
 }
 
 /// One process a session is open in, as its mod's polls show it.
@@ -528,10 +529,13 @@ impl Desktop {
 
     /// The phones' messages held for the session that Claude doesn't have yet, in the order they
     /// came: those that wait for the turn or for the mod, and those its mod took into the turn
-    /// under way. None for a session not open with a mod: an agent's host keeps its queue itself.
+    /// under way. A host can also report messages waiting in another process.
     pub fn messages(&self, session: &str) -> Option<Vec<HeldMessage>> {
         let state = self.state.lock().unwrap();
-        let presence = state.sessions.get(session).filter(|p| !p.hosted)?;
+        let presence = state.sessions.get(session)?;
+        if presence.hosted {
+            return presence.host_queue.clone();
+        }
         let mut messages = presence.given.clone();
         messages.extend(state.queues.get(session).into_iter().flatten().filter_map(Command::held));
         messages.sort_by_key(|m| m.at);
@@ -1353,7 +1357,13 @@ impl Desktop {
 
     /// Says what a session of an agent's host is doing, or that it closed (none). The host drives
     /// it, so it stays open until the host says otherwise; clients following it hear the change.
-    pub fn host_state(&self, session: &str, presence: Option<DesktopPresence>, busy_since: Option<u64>) {
+    pub fn host_state(
+        &self,
+        session: &str,
+        presence: Option<DesktopPresence>,
+        busy_since: Option<u64>,
+        host_queue: Option<Vec<HeldMessage>>,
+    ) {
         let changed = {
             let mut state = self.state.lock().unwrap();
             match presence {
@@ -1367,6 +1377,7 @@ impl Desktop {
                 Some(presence) => {
                     let known = state.sessions.get(session).filter(|p| p.hosted);
                     let before = known.and_then(|_| state.public(session));
+                    let queue_changed = known.and_then(|p| p.host_queue.as_ref()) != host_queue.as_ref();
                     let busy_since =
                         presence.busy.then(|| busy_since.or(known.and_then(|p| p.busy_since)).unwrap_or_else(now_ms));
                     state.sessions.insert(
@@ -1384,10 +1395,11 @@ impl Desktop {
                             steers: presence.steers,
                             waiting_for: presence.waiting_for,
                             given: Vec::new(),
+                            host_queue,
                         },
                     );
                     let after = state.public(session);
-                    (after != before).then_some(after)
+                    (queue_changed || after != before).then_some(after)
                 }
             }
         };
@@ -2468,7 +2480,7 @@ mod tests {
             steers: true,
             waiting_for: None,
         };
-        desktop.host_state("h", Some(hosted), None);
+        desktop.host_state("h", Some(hosted), None, None);
         assert_eq!(desktop.messages("h"), None, "its host keeps its queue");
     }
 

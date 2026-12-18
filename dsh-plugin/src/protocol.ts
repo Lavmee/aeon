@@ -191,6 +191,7 @@ export interface HostSession {
 }
 
 export interface SessionState {
+  external_queue?: { id: string; text: string; now?: boolean; at: number }[]
   busy?: boolean
   busy_since_ms?: number
   compacting_since_ms?: number

@@ -85,3 +85,4 @@
 "Reopen with Aeon after Quit" = "結束後透過 Aeon 重新開啟";
 "Open Desktop with Aeon" = "透過 Aeon 開啟 Desktop";
 "Couldn’t connect to Codex App Server" = "無法連線至 Codex App Server";
+"Queue messages in open Desktop chats" = "在 Desktop 開啟的聊天中將訊息加入佇列";

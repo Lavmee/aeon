@@ -257,6 +257,10 @@ pub struct HostSession {
 /// What a session of a host's is doing.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct SessionState {
+    /// Another process runs this thread. Clients can queue messages for it, edit them
+    /// and withdraw them. Only that process can steer, stop or change settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_queue: Option<Vec<crate::HeldMessage>>,
     /// A turn is under way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,

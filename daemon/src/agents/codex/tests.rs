@@ -99,7 +99,7 @@ async fn follows_without_resuming_then_answers_steers_and_runs_the_edited_queue(
         let (rpc, version) = Rpc::spawn(command).await.unwrap();
         let mut changes = hosted.changes();
         let server = hosted.clone();
-        let task = tokio::spawn(async move { serve(&server, home, None, rpc, version).await });
+        let task = tokio::spawn(async move { serve(&server, home, None, rpc, version, None).await });
         while !hosted.knows("thread") {
             changes.changed().await.unwrap();
         }
@@ -232,7 +232,7 @@ async fn a_shared_server_routes_stop_even_before_the_next_poll() {
         let link = hosted.clone();
         let socket = path.clone();
         let uploads = home.clone();
-        let adapter = tokio::spawn(async move { serve(&link, uploads, Some(socket), rpc, version).await });
+        let adapter = tokio::spawn(async move { serve(&link, uploads, Some(socket), rpc, version, None).await });
         while !hosted.knows("chat") {
             changes.changed().await.unwrap();
         }
@@ -247,4 +247,56 @@ async fn a_shared_server_routes_stop_even_before_the_next_poll() {
     .await
     .unwrap();
     std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[tokio::test]
+async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let id = "01911111-1111-7777-8888-111111111111";
+        let home = std::env::temp_dir().join(format!("aeon-codex-owner-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let lock = std::fs::File::create(home.join(format!("{id}.lock"))).unwrap();
+        lock.try_lock().unwrap();
+        let desktop = Arc::new(Desktop::default());
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone(), Arc::new(Policy::allow_all())));
+        let mut command = Command::new("python3");
+        command.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/fake-codex.py")).arg(id);
+        let (rpc, version) = Rpc::spawn(command).await.unwrap();
+        let mut changes = hosted.changes();
+        let link = hosted.clone();
+        let dir = home.clone();
+        let task = tokio::spawn(async move { serve(&link, dir.clone(), None, rpc, version, Some(dir)).await });
+        while desktop.presence(id).is_none() {
+            changes.changed().await.unwrap();
+        }
+        let state = desktop.presence(id).unwrap();
+        assert!(state.busy && !state.steers && !state.compacts && state.settings.is_none());
+        let mut follow = hosted.follow(id, None, None).await.unwrap();
+        assert_eq!(follow.followed.next_line, 1, "no false interruption");
+        assert!(matches!(next(&mut follow).await, Item::User { text, .. } if text == "Started on Mac"));
+        assert!(hosted.act(id, DesktopAction::Interrupt).await.is_err());
+        hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
+        // Repeating the same pending submission does not append it a second time.
+        hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
+        assert_eq!(desktop.messages(id).unwrap().len(), 1);
+        assert_eq!(desktop.messages(id).unwrap()[0].text, "first");
+        assert!(hosted.queue(id, "phone", QueueAction::Steer).await.is_err());
+        assert!(hosted.queue(id, "mac", QueueAction::Remove).await.is_err());
+        hosted.queue(id, "phone", QueueAction::Edit { text: "edited".into() }).await.unwrap();
+        assert_eq!(desktop.messages(id).unwrap()[0].text, "edited");
+        hosted.queue(id, "phone", QueueAction::Remove).await.unwrap();
+        assert_eq!(desktop.messages(id), Some(vec![]));
+        assert!(!desktop.presence(id).unwrap().busy);
+        hosted.act(id, DesktopAction::Message { id: Some("next".into()), text: "while idle".into() }).await.unwrap();
+        assert_eq!(desktop.messages(id).unwrap()[0].id, "next");
+        drop(lock);
+        drop(follow);
+        task.abort();
+        while desktop.presence(id).is_some() {
+            changes.changed().await.unwrap();
+        }
+        std::fs::remove_dir_all(home).unwrap();
+    })
+    .await
+    .unwrap();
 }
