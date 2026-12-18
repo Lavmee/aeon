@@ -1048,6 +1048,34 @@ async fn decisions_news(daemon: &Daemon, sent: &mut crate::decisions::Sent) -> R
     Ok(sent.news(now))
 }
 
+/// A phone pages from the oldest timestamp it has. When a pin changes further
+/// down, send the intervening rows too so scrolling still reaches every chat.
+async fn older_pins(daemon: &Daemon, sent: &mut HashMap<String, SessionInfo>, send: &mut SendStream) -> Result<()> {
+    let mut pins = daemon.hosted.pin_changes(sent);
+    let Some(through) = pins.iter().map(|s| s.updated_at_ms).min() else { return Ok(()) };
+    let mut before = sent.values().map(|s| s.updated_at_ms).min();
+    while let Some(cursor) = before.filter(|t| *t > through) {
+        let (mut page, more) = list_page(daemon, Some(100), Some(cursor)).await?;
+        before = page.last().map(|s| s.updated_at_ms);
+        page.retain(|s| s.updated_at_ms >= through && sent.get(&s.id) != Some(s));
+        if !page.is_empty() {
+            sent.extend(page.iter().map(|s| (s.id.clone(), s.clone())));
+            write_frame(send, &Response::SessionsChanged { sessions: page, removed: Vec::new() }).await?;
+        }
+        if !more {
+            break;
+        }
+    }
+    // A row already sent, or tied with a page boundary, is outside the pages above.
+    pins.retain(|s| s.pinned != sent.get(&s.id).and_then(|old| old.pinned));
+    if !pins.is_empty() {
+        fill_live(daemon, &mut pins);
+        sent.extend(pins.iter().map(|s| (s.id.clone(), s.clone())));
+        write_frame(send, &Response::SessionsChanged { sessions: pins, removed: Vec::new() }).await?;
+    }
+    Ok(())
+}
+
 /// The newest sessions, then each one that changes, until the phone closes the stream; with
 /// `decisions`, what Claude waits on in any session too.
 async fn watch_sessions(
@@ -1073,6 +1101,9 @@ async fn watch_sessions(
     if let Some(reading) = reading {
         write_frame(send, &Response::Limits { windows: reading.windows, observed_at_ms: reading.observed_at_ms })
             .await?;
+    }
+    if more {
+        older_pins(daemon, &mut sent, send).await?;
     }
     loop {
         tokio::select! {
@@ -1125,7 +1156,7 @@ async fn watch_sessions(
         tokio::time::sleep(SETTLE).await;
         changes.borrow_and_update();
         hosts.borrow_and_update();
-        let (page, _) = list_page(daemon, limit, None).await?;
+        let (page, more) = list_page(daemon, limit, None).await?;
         let changed: Vec<SessionInfo> = page.iter().filter(|s| sent.get(&s.id) != Some(*s)).cloned().collect();
         // Gone from the page is not gone: only a file that went away is.
         let on_page: std::collections::HashSet<&str> = page.iter().map(|s| s.id.as_str()).collect();
@@ -1139,14 +1170,17 @@ async fn watch_sessions(
             })
             .cloned()
             .collect();
-        if changed.is_empty() && removed.is_empty() {
-            continue;
-        }
         for s in &changed {
             sent.insert(s.id.clone(), s.clone());
         }
         for id in &removed {
             sent.remove(id);
+        }
+        if more {
+            older_pins(daemon, &mut sent, send).await?;
+        }
+        if changed.is_empty() && removed.is_empty() {
+            continue;
         }
         write_frame(send, &Response::SessionsChanged { sessions: changed, removed }).await?;
         // A run that ended took what it waited on with it.

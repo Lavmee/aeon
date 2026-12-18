@@ -106,6 +106,9 @@ Sign in to Codex on the computer that runs Aeon. Use a recent Codex CLI with App
 your account. Pick Codex for a new chat or open a saved thread. From a paired terminal,
 `aeon start codex "$PWD" "Explain this project" --mode read-only` prints the new thread's id.
 
+On a Mac, Aeon shows pinned Codex chats in the same order as Desktop. Pin, unpin or drag a chat
+in Desktop. Your phone follows the change within a few seconds while connected.
+
 **If Desktop is already running**, open the chat on your phone. Aeon checks for changes
 every few seconds. You can send a message while Codex works or between turns. The message
 goes into Codex's own queue. You can edit it or take it back until Codex picks it up.

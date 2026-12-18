@@ -255,7 +255,9 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
         let id = "01911111-1111-7777-8888-111111111111";
         let home = std::env::temp_dir().join(format!("aeon-codex-owner-{}", std::process::id()));
         std::fs::create_dir(&home).unwrap();
-        let lock = std::fs::File::create(home.join(format!("{id}.lock"))).unwrap();
+        let locks = home.join("thread-writer-locks");
+        std::fs::create_dir(&locks).unwrap();
+        let lock = std::fs::File::create(locks.join(format!("{id}.lock"))).unwrap();
         lock.try_lock().unwrap();
         let desktop = Arc::new(Desktop::default());
         let hosted = Arc::new(Hosted::load(&home, desktop.clone(), Arc::new(Policy::allow_all())));

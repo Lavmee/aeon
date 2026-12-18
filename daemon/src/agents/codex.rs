@@ -5,6 +5,7 @@
 mod decision;
 mod external;
 mod patch;
+mod pins;
 mod rpc;
 mod timeline;
 
@@ -126,8 +127,7 @@ pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, uploads: PathBuf) {
 async fn connect(hosted: &Arc<Hosted>, uploads: PathBuf) -> Result<()> {
     let socket = rpc::socket();
     let (rpc, version) = Rpc::open(socket.clone()).await?;
-    let writer_dir = rpc::home().map(|home| home.join("thread-writer-locks"));
-    serve(hosted, uploads, socket, rpc, version, writer_dir).await
+    serve(hosted, uploads, socket, rpc, version, rpc::home()).await
 }
 
 async fn serve(
@@ -136,7 +136,7 @@ async fn serve(
     socket: Option<PathBuf>,
     rpc: Rpc,
     version: String,
-    writer_dir: Option<PathBuf>,
+    home: Option<PathBuf>,
 ) -> Result<()> {
     // Use the same framed host connection and disconnect cleanup as an external plugin.
     let (server, client) = UnixStream::pair()?;
@@ -148,7 +148,8 @@ async fn serve(
         rpc,
         write,
         uploads,
-        writer_dir,
+        writer_dir: home.as_ref().map(|dir| dir.join("thread-writer-locks")),
+        pins: pins::Pins::default(),
         sessions: HashMap::new(),
         follows: HashMap::new(),
         pending: HashMap::new(),
@@ -162,7 +163,7 @@ async fn serve(
         launch: None,
     })
     .await?;
-    host.list(true).await?;
+    host.list(true, home.as_deref()).await?;
     host.catalog().await?;
     let period = if host.rpc.shared() { 1 } else { 4 };
     let mut poll = tokio::time::interval(Duration::from_secs(period));
@@ -178,7 +179,7 @@ async fn serve(
                     return Ok(());
                 }
                 rounds += period;
-                host.list(rounds % 60 == 0).await?;
+                host.list(rounds % 60 == 0, home.as_deref().filter(|_| rounds % 4 == 0)).await?;
                 if rounds % 600 == 0 {
                     host.catalog().await?;
                 }
@@ -262,6 +263,7 @@ struct Host {
     write: OwnedWriteHalf,
     uploads: PathBuf,
     writer_dir: Option<PathBuf>,
+    pins: pins::Pins,
     sessions: HashMap<String, Session>,
     follows: HashMap<u64, String>,
     pending: HashMap<String, Pending>,
@@ -325,7 +327,7 @@ impl Host {
         .await
     }
 
-    async fn list(&mut self, full: bool) -> Result<()> {
+    async fn list(&mut self, full: bool, pins_home: Option<&std::path::Path>) -> Result<()> {
         let params = json!({"limit":100,"sortKey":"updated_at","modelProviders":[],"currentAccountOnly":true,
             "sourceKinds":["cli","vscode","appServer","exec"],"useStateDbOnly":!full});
         let data = if full {
@@ -335,7 +337,7 @@ impl Host {
             std::mem::take(page["data"].as_array_mut().context("missing thread list")?)
         };
         let mut seen = HashSet::new();
-        let mut sessions = vec![];
+        let mut changed = HashSet::new();
         let mut active = vec![];
         for t in data {
             let Some(id) = string(&t["id"]) else { continue };
@@ -353,7 +355,7 @@ impl Host {
                 active.push(s.info.id.clone());
             }
             if s.info != before {
-                sessions.push(s.info.clone());
+                changed.insert(id);
             }
         }
         let mut removed = vec![];
@@ -372,10 +374,16 @@ impl Host {
             self.follows.remove(&follow);
             self.send(HostFrame::FollowEnded { follow, error: None }).await?;
         }
-        if !sessions.is_empty() || !removed.is_empty() || full {
-            if full {
-                sessions = self.sessions.values().map(|s| s.info.clone()).collect();
-            }
+        if let Some(home) = pins_home {
+            self.pins.refresh(home).await;
+        }
+        changed.extend(self.pins.apply(&mut self.sessions));
+        if !changed.is_empty() || !removed.is_empty() || full {
+            let sessions = if full {
+                self.sessions.values().map(|s| s.info.clone()).collect()
+            } else {
+                changed.iter().map(|id| self.sessions[id].info.clone()).collect()
+            };
             self.send(HostFrame::Sessions { sessions, removed, full }).await?;
         }
         // A shared server can replay pending approvals when we subscribe. This also

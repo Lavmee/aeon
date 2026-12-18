@@ -272,13 +272,22 @@ impl Hosted {
 
     /// Every session of the enabled hosts, as the list has them; what they are doing comes from `Desktop`.
     pub fn sessions(&self) -> Vec<SessionInfo> {
+        self.matching(|_| true)
+    }
+
+    /// A pin can change without moving the session into the phone's newest page.
+    pub fn pin_changes(&self, sent: &HashMap<String, SessionInfo>) -> Vec<SessionInfo> {
+        self.matching(|s| s.pinned != sent.get(&s.id).and_then(|old| old.pinned))
+    }
+
+    fn matching(&self, include: impl Fn(&HostSession) -> bool) -> Vec<SessionInfo> {
         let mut sessions: Vec<SessionInfo> = {
             let state = self.state.lock().unwrap();
             state
                 .agents
                 .iter()
                 .filter(|(agent, _)| self.policy.enabled(agent))
-                .flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s)))
+                .flat_map(|(agent, a)| a.known.sessions.values().filter(|s| include(s)).map(move |s| info(agent, s)))
                 .collect()
         };
         for session in &mut sessions {
@@ -1071,6 +1080,27 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         (hosted, desktop, home, host)
+    }
+
+    #[tokio::test]
+    async fn a_watched_list_reaches_an_old_pin_even_when_only_its_position_changes() {
+        let (hosted, _, home, _host) = connected("pins", DecisionRoute::WhileOpen).await;
+        let mut old = session("old", false);
+        old.updated_at_ms = 10;
+        let mut sent = HashMap::new();
+        for place in [Some(1), Some(0), None] {
+            old.pinned = place;
+            hosted.sessions_changed("dsh", vec![old.clone()], vec![], false);
+            let mut rows = hosted.pin_changes(&sent);
+            assert_eq!(rows.len(), 1);
+            let row = rows.pop().unwrap();
+            assert_eq!(row.id, "old");
+            assert_eq!(row.pinned, place);
+            assert!(!row.in_sidebar);
+            sent.insert(row.id.clone(), row);
+            assert!(hosted.pin_changes(&sent).is_empty());
+        }
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[tokio::test]
