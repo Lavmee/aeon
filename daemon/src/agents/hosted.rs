@@ -51,7 +51,7 @@ const SAVE_EVERY: Duration = Duration::from_secs(5);
 pub struct Hosted {
     /// Where what each host said is kept: `<home>/hosts`.
     dir: PathBuf,
-    desktop: Arc<Desktop>,
+    pub(super) desktop: Arc<Desktop>,
     policy: Arc<crate::agents::Policy>,
     state: Mutex<State>,
     /// A host's sessions changed: lists phones watch look again.

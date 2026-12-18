@@ -4,6 +4,7 @@
 
 mod decision;
 mod external;
+pub(crate) mod hook;
 mod patch;
 mod pins;
 mod rpc;
@@ -104,7 +105,7 @@ fn models(data: &[Value]) -> Vec<ModelOption> {
 
 /// A new socket is picked up between turns so a private server needn't be restarted
 /// during a run. Disabling Codex drops the link and the child process at once.
-pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, uploads: PathBuf) {
+pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, aeon_home: PathBuf) {
     loop {
         while !policy.enabled(ID) {
             sleep(Duration::from_secs(1)).await;
@@ -116,7 +117,7 @@ pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, uploads: PathBuf) {
         };
         tokio::select! {
             () = disabled => continue,
-            result = connect(&hosted, uploads.clone()) => if let Err(e) = result {
+            result = connect(&hosted, aeon_home.clone()) => if let Err(e) = result {
                 tracing::warn!("Codex adapter: {e:#}");
             }
         }
@@ -124,15 +125,15 @@ pub async fn run(hosted: Arc<Hosted>, policy: Arc<Policy>, uploads: PathBuf) {
     }
 }
 
-async fn connect(hosted: &Arc<Hosted>, uploads: PathBuf) -> Result<()> {
+async fn connect(hosted: &Arc<Hosted>, aeon_home: PathBuf) -> Result<()> {
     let socket = rpc::socket();
     let (rpc, version) = Rpc::open(socket.clone()).await?;
-    serve(hosted, uploads, socket, rpc, version, rpc::home()).await
+    serve(hosted, aeon_home, socket, rpc, version, rpc::home()).await
 }
 
 async fn serve(
     hosted: &Arc<Hosted>,
-    uploads: PathBuf,
+    aeon_home: PathBuf,
     socket: Option<PathBuf>,
     rpc: Rpc,
     version: String,
@@ -147,7 +148,7 @@ async fn serve(
         hosted: hosted.clone(),
         rpc,
         write,
-        uploads,
+        uploads: crate::uploads::dir(&aeon_home),
         writer_dir: home.as_ref().map(|dir| dir.join("thread-writer-locks")),
         pins: pins::Pins::default(),
         sessions: HashMap::new(),
@@ -165,6 +166,7 @@ async fn serve(
     .await?;
     host.list(true, home.as_deref()).await?;
     host.catalog().await?;
+    let mut permissions = hook::listen(&aeon_home);
     let period = if host.rpc.shared() { 1 } else { 4 };
     let mut poll = tokio::time::interval(Duration::from_secs(period));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -172,6 +174,7 @@ async fn serve(
     let mut rounds = 0;
     loop {
         tokio::select! {
+            Some(request) = permissions.recv() => host.permission(request).await,
             message = host.rpc.next() => host.event(message?).await?,
             frame = reader.next::<DaemonFrame>() => host.handle(frame?.context("agent link closed")?).await?,
             _ = poll.tick() => {

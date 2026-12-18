@@ -1,0 +1,12 @@
+{
+  "name": "aeon-local",
+  "interface": { "displayName": "Aeon" },
+  "plugins": [
+    {
+      "name": "aeon",
+      "source": { "source": "local", "path": "./aeon" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

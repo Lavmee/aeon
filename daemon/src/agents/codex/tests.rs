@@ -278,6 +278,7 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
         assert_eq!(follow.followed.next_line, 1, "no false interruption");
         assert!(matches!(next(&mut follow).await, Item::User { text, .. } if text == "Started on Mac"));
         assert!(hosted.act(id, DesktopAction::Interrupt).await.is_err());
+        check_permissions(&home, &desktop, id).await;
         hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
         // Repeating the same pending submission does not append it a second time.
         hosted.act(id, DesktopAction::Message { id: Some("phone".into()), text: "first".into() }).await.unwrap();
@@ -302,6 +303,53 @@ async fn a_private_desktop_keeps_its_turn_and_reads_the_phones_queue() {
     })
     .await
     .unwrap();
+}
+
+async fn check_permissions(home: &std::path::Path, desktop: &Arc<Desktop>, id: &str) {
+    use tokio::io::AsyncReadExt;
+
+    let input = json!({"hook_event_name":"PermissionRequest","session_id":id,"turn_id":"live",
+        "cwd":"/work","tool_name":"Bash","tool_input":{"command":"echo test","description":"Check output"}});
+    let connect = async |value: &Value| {
+        let mut stream = UnixStream::connect(home.join("codex.sock")).await.unwrap();
+        write_frame(&mut stream, value).await.unwrap();
+        stream
+    };
+    // An unwatched command and an old turn both fall through to Codex.
+    assert!(connect(&input).await.read_u8().await.is_err());
+    let _watch = desktop.watch(id);
+    for (field, value) in [("turn_id", "old"), ("hook_event_name", "PreToolUse"), ("tool_name", "other")] {
+        let mut invalid = input.clone();
+        invalid[field] = json!(value);
+        assert!(connect(&invalid).await.read_u8().await.is_err());
+    }
+    let mut events = desktop.events();
+    for (reply, byte) in [(Reply::Allow, Some(b'+')), (Reply::Deny { message: None }, Some(b'-')), (Reply::Pass, None)]
+    {
+        let mut stream = connect(&input).await;
+        let ask = loop {
+            if let DesktopEvent::Permission { ask, .. } = events.recv().await.unwrap().as_ref() {
+                break ask.clone();
+            }
+        };
+        assert_eq!(ask.input["command"], "echo test");
+        assert_eq!(ask.tool.args["cwd"], "/work");
+        assert_eq!(ask.description.as_deref(), Some("Check output"));
+        let key = &ask.request_id;
+        assert!(desktop.reply("wrong", key, Reply::Allow).is_err());
+        assert!(desktop.reply(id, key, Reply::AllowAlways { scope: "session".into() }).is_err());
+        desktop.reply(id, key, reply).unwrap();
+        assert_eq!(stream.read_u8().await.ok(), byte);
+        assert!(desktop.reply(id, key, Reply::Allow).is_err());
+    }
+    let stream = connect(&input).await;
+    while desktop.pending(id).is_empty() {
+        sleep(Duration::from_millis(5)).await;
+    }
+    drop(stream);
+    while !desktop.pending(id).is_empty() {
+        sleep(Duration::from_millis(5)).await;
+    }
 }
 
 #[tokio::test]

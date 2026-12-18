@@ -123,10 +123,30 @@ seconds to pick up a message. If you interrupt a turn, check the queue before se
 Codex keeps pending messages even if you quit Aeon.
 
 This works with Desktop's private App Server and the same Codex home. Desktop keeps control
-of the current turn, its settings and decisions. No restart or Accessibility permission is
-needed. The queue API is experimental.
+of the current turn and its settings. No restart or Accessibility permission is needed.
+The queue API is experimental.
 
-**For Stop, Send Now, compaction and decisions in Desktop**, use a shared App Server:
+**To answer command approvals without restarting Desktop**, install the optional
+[Aeon plugin](codex-plugin/aeon) on the Mac. With Aeon in `/Applications`, run these
+commands from the repository root.
+
+```sh
+codex plugin marketplace add "$PWD/codex-plugin"
+codex plugin add aeon@aeon-local
+```
+
+In Codex, open **Settings › Hooks**, review Aeon's `PermissionRequest` hook and trust it.
+It applies to new shell command approvals in Codex sessions using this plugin, including
+the CLI. It cannot answer a dialog already on screen. By default, keep the chat open
+on the phone. **Where to Answer** also lets you send requests to the phone first or
+keep them on the Mac.
+
+Check the folder and command before tapping **Allow** or **Deny**. Each answer applies
+once. **Decide on Mac** sends the question back to Codex. Codex also asks in its own
+window if Aeon is unavailable or nobody answers within a minute. File edits, MCP tools
+and questions stay in Codex. Remove the plugin with `codex plugin remove aeon@aeon-local`.
+
+**For Stop, Send Now, compaction and other decisions in Desktop**, use a shared App Server:
 
 1. Under **Agents › Codex**, choose **Open Desktop with Aeon**. If Desktop is running,
    choose **Reopen with Aeon after Quit**, finish your work and quit Desktop with ⌘Q.

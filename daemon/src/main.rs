@@ -54,6 +54,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Forward a Codex PermissionRequest from the Aeon plugin.
+    CodexPermission,
     /// Run the daemon.
     Serve {
         /// Claude Code transcripts (default: ~/.claude/projects).
@@ -142,9 +144,14 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    if matches!(cli.command, Command::CodexPermission) {
+        agents::codex::hook::forward(cli.home).await;
+        return Ok(());
+    }
     let store = Store::open(cli.home)?;
 
     match cli.command {
+        Command::CodexPermission => unreachable!(),
         Command::Serve {
             projects_dir,
             claude_bin,
@@ -266,7 +273,7 @@ async fn main() -> Result<()> {
             tokio::spawn(agents::codex::run(
                 daemon.hosted.clone(),
                 daemon.policy.clone(),
-                uploads::dir(daemon.store.home()),
+                daemon.store.home().to_owned(),
             ));
             let agents_socket = daemon.store.home().join(aeon_proto::host::SOCKET);
             tokio::spawn({

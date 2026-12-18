@@ -54,10 +54,10 @@ final class SessionModel {
     /// The agent isn't Claude Code, which the daemon serves itself: it has a host of its own, which
     /// keeps the session's model and mode.
     var isHostedAgent: Bool { AgentCatalog.shared.isHosted(agent, hostId: hostId) }
-    /// A local Codex App Server can have Aeon as its only client. It has no window
-    /// to hand a question to, even when Desktop is running on the same Mac.
-    var canPassToMac: Bool { agent != "codex" }
-    var decidesBeside: Bool { isHostedAgent && canPassToMac }
+    /// Only a private Desktop's permission hook can hand a request back to Codex.
+    /// It opens the Mac dialog after the phone passes, so the two never appear together.
+    var canPassToMac: Bool { agent != "codex" || codexQueueOnly }
+    var decidesBeside: Bool { isHostedAgent && agent != "codex" }
     /// The link that leaves a decision to the Mac. On the Mac itself that is the agent's window.
     var decideElsewhere: String {
         #if os(macOS)
