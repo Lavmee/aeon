@@ -30,6 +30,9 @@ struct Status {
     /// Enabled hosted agents the daemon has heard from (Antigravity, DeepSeek Harness, etc.).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     agents: Vec<HostedAgentStatus>,
+    /// The local socket after the Codex handshake. Desktop can join that same server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    codex_socket: Option<std::path::PathBuf>,
     /// How the daemon updates itself, and a newer release.
     update: crate::update::Report,
     /// Harnesses currently disabled by `agents.json` or `--agents`.
@@ -118,6 +121,7 @@ fn write(daemon: &Daemon, endpoint: &Endpoint, relays: Vec<iroh::endpoint::Relay
         .map(|(id, connected, sessions, busy)| HostedAgentStatus { id, connected, sessions, busy })
         .collect();
     let status = Status {
+        codex_socket: daemon.hosted.codex_socket(),
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION"),
         endpoint_id: endpoint.id().to_string(),

@@ -16,6 +16,8 @@ struct DaemonStatus: Decodable, Equatable {
     let desktop: [DesktopSession]?
     /// Enabled hosted agents the daemon has heard from (absent from older daemons).
     let agents: [HostedAgent]?
+    /// Only present once the daemon has completed the shared App Server handshake.
+    let codexSocket: String?
     /// How the daemon updates itself (absent from older daemons).
     let update: Update?
     /// Harnesses disabled on this daemon (absent when all are enabled or on older daemons).

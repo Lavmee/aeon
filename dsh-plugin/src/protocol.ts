@@ -186,11 +186,14 @@ export interface HostSession {
   last_prompt?: string
   updated_at_ms: number
   pinned?: number
+  can_pin?: boolean
   last_error?: string
   state?: SessionState
 }
 
 export interface SessionState {
+  hook_control?: 'ready' | 'stopping'
+  external_queue?: { id: string; text: string; now?: boolean; at: number }[]
   busy?: boolean
   busy_since_ms?: number
   compacting_since_ms?: number
@@ -252,6 +255,7 @@ export type HostRequest =
   | { type: 'history'; session: string; before_line: number; limit: number }
   | { type: 'prompt'; session: string; message: string; text: string; now?: boolean }
   | { type: 'queue'; session: string; message: string; action: QueueAction }
+  | { type: 'pin'; session: string; pinned: boolean; position?: { before?: string } }
   | { type: 'cancel'; session: string }
   | { type: 'compact'; session: string }
   | { type: 'set_mode'; session: string; mode: string }

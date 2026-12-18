@@ -1,13 +1,13 @@
 # aeon
 
-A daemon for the Mac through which a phone watches and drives Antigravity Desktop App,
+A daemon for the Mac through which a phone watches and drives Antigravity Desktop App, Codex,
 DeepSeek Harness and Claude Code sessions over [iroh](https://iroh.computer): direct QUIC with NAT
 traversal, a relay as the fallback, mDNS on the local network. Pairing is by public key, with no
 open ports. The iPhone app and the Mac menu bar app are both called Aeon. The daemon runs on a
 Linux server too (Debian, Ubuntu): see "Linux server".
 
 Aeon is free and open source (MIT or Apache-2.0, at your choice; see "License"). It is an
-unofficial project, not affiliated with or endorsed by Google, DeepSeek or Anthropic; Claude and
+unofficial project, not affiliated with or endorsed by Google, OpenAI, DeepSeek or Anthropic; Claude and
 Claude Code are trademarks of Anthropic. Aeon reaches Antigravity Desktop App and DeepSeek
 Harness through their plugins (see "Antigravity Desktop App" and "DeepSeek Harness"), only runs
 the Claude Code you installed and signed in to yourself, and never touches your sign-in data (see
@@ -22,12 +22,13 @@ changes:
 | --- | --- | --- | --- |
 | **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in open projects, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
 | **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
+| Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Follow open Desktop chats and queue messages without restarting Desktop. The optional Aeon plugin adds command approvals, Send Now and a Stop request at the next tool call. |
 | **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
 
 Harnesses can be toggled per host: in the Mac menu bar app under **Agents** (`Claude Code`,
-`Antigravity`, `DeepSeek Harness`), from a terminal with `aeond agents`,
+`Antigravity`, `Codex`, `DeepSeek Harness`), from a terminal with `aeond agents`,
 `aeond agents enable <agent>` and `aeond agents disable <agent>` (persisted in `agents.json`;
-aliases `cc`, `agy`, `dsh`), or for a single run with `aeond serve --agents agy,dsh`.
+aliases `cc`, `agy`, `codex-desktop`, `dsh`), or for a single run with `aeond serve --agents agy,dsh`.
 
 ## Installing
 
@@ -96,6 +97,103 @@ scripts/install-agy-plugin.sh
 This puts the plugin in `~/.gemini/config/plugins/aeon` and enables the `aeon/aeon-agy` sidecar in
 `~/.gemini/config/config.json`. The plugin reads no Antigravity sign-in data and talks only to the
 daemon on the Mac.
+
+## Codex and Codex Desktop
+
+Sign in to Codex on the computer that runs Aeon. Use a recent Codex CLI with App Server
+(`0.178.0` was tested). In Aeon's menu bar app, turn on **Agents › Codex**, or run
+`aeond agents enable codex`. Paired devices can then see the local threads Codex lists for
+your account. Pick Codex for a new chat or open a saved thread. From a paired terminal,
+`aeon start codex "$PWD" "Explain this project" --mode read-only` prints the new thread's id.
+
+On your iPhone, press and hold a Codex chat and choose **Pin** or **Unpin**. Drag a pinned
+chat to change its position, or use **Move Up** and **Move Down** in the same menu. Use manual
+sorting for pinned chats in Desktop to see the same order. Aeon checks for changes from Desktop
+every four seconds. Older Codex versions without the section API can show pins but cannot change
+them from the phone.
+
+From a paired terminal, use `aeon pin <id>`, `aeon unpin <id>`, `aeon pin <id> --before <other-id>`
+or `aeon pin <id> --last`.
+
+**If Desktop is already running**, open the chat on your phone. Aeon checks for changes
+every few seconds. You can send a message while Codex works or between turns. The message
+goes into Codex's own queue. You can edit it or take it back until Codex picks it up.
+After a successful turn, Desktop starts the next one. An idle chat can take several
+seconds to pick up a message. If you interrupt a turn, check the queue before sending again.
+Codex keeps pending messages even if you quit Aeon.
+
+This works with Desktop's private App Server and the same Codex home. Desktop keeps control
+of the current turn and its settings. No restart or Accessibility permission is needed.
+The queue API is experimental.
+
+**To use Send Now, request a stop or answer command approvals without restarting Desktop**,
+install the optional [Aeon plugin](codex-plugin/aeon) on the Mac. With Aeon in
+`/Applications`, run these commands from the repository root.
+
+```sh
+codex plugin marketplace add "$PWD/codex-plugin"
+codex plugin add aeon@aeon-local
+```
+
+If you already added the marketplace, run just the second command to update the plugin.
+If hooks are disabled, `codex features enable hooks` turns them on for all plugins.
+In Codex, open **Settings › Hooks** and review the Aeon hooks you want to trust.
+
+For **Send Now** and **Stop**, trust `PreToolUse`, `PostToolUse` and `Stop` in Aeon 0.2.0 or
+later. Update Aeon on the Mac and the phone. Open the active chat and allow a few seconds
+for the buttons to appear.
+
+- Tap **Send Now** on a queued text message. The plugin passes it to Codex as context
+  for the next model step. If Codex is finishing, the plugin asks it to continue the
+  same turn with your message. It may appear only in Aeon. If no hook runs, the message
+  stays in the normal queue.
+- Tap **Stop** to ask Codex to finish and block further tool calls in this turn.
+  A running command or response can still finish. Aeon shows the request until the turn ends.
+  Check the queue for messages that could start another turn.
+
+For **command approvals**, trust `PermissionRequest`. It applies to new shell command
+approvals in Codex sessions using this plugin, including the CLI. It cannot answer a
+dialog already on screen. By default, keep the chat open on the phone.
+**Where to Answer** also lets you send requests to the phone first or
+keep them on the Mac.
+
+Check the folder and command before tapping **Allow** or **Deny**. Each answer applies
+once. **Decide on Mac** sends the question back to Codex. Codex also asks in its own
+window if Aeon is unavailable or nobody answers within a minute. File edits, MCP tools
+and questions stay in Codex. Remove the plugin with `codex plugin remove aeon@aeon-local`.
+
+**For immediate interruption, native steering, compaction and other decisions in Desktop**,
+use a shared App Server.
+
+1. Under **Agents › Codex**, choose **Open Desktop with Aeon**. If Desktop is running,
+   choose **Reopen with Aeon after Quit**, finish your work and quit Desktop with ⌘Q.
+   Aeon waits for you to quit, then opens it once. A turn already running on Desktop's
+   private server stays there.
+2. Look for **Desktop on shared server** in Aeon. Open the same chat on the phone.
+   Use Aeon's menu again after quitting Desktop. Opening it from Finder can start a
+   private server even while the shared server is running.
+
+The shared server uses a launch setting tested with Desktop 26.1212.21740 (ChatGPT on macOS).
+It can change in a Desktop update. If needed, Aeon asks Desktop's bundled CLI to start
+Codex's local App Server daemon. Codex can install a copy under
+`$CODEX_HOME/packages/app-server-daemon`. It keeps running when Aeon quits. To stop it,
+finish all shared turns, quit Desktop and run `codex app-server daemon stop`.
+
+- With a shared App Server, Aeon can follow a thread open in Desktop, answer questions and
+  approvals, send a message into a running turn with **Send Now**, and stop it. The first answer
+  to an approval counts. Secret questions stay in Codex.
+- Without a shared socket, Aeon starts `codex app-server` over pipes. It can also continue
+  saved chats once their writer releases them. Aeon never forces a takeover.
+- New threads default to **Workspace Write** with approvals on request. Choose **Read Only** for
+  a narrower sandbox. A resumed thread uses the settings Codex returns unless you choose a mode.
+  Model, effort and mode changes apply to the next turn you start from Aeon.
+- For turns on Aeon's own or a shared server, messages wait in Aeon's memory until delivery.
+  Wait for work to finish before disabling Codex or restarting Aeon. Either drops the queue
+  and stops a private App Server.
+
+Aeon looks for the shared socket in `$CODEX_HOME/app-server-control/app-server-control.sock`
+(`CODEX_HOME` defaults to `~/.codex`). To choose another socket, set `AEON_CODEX_SOCKET` for
+`aeond`. To choose the CLI executable, set `AEON_CODEX_BIN`. No plugin is needed.
 
 ## DeepSeek Harness (the `aeon-dsh` plugin)
 
@@ -287,7 +385,7 @@ inside the `.app` and runs as its child process:
   `~/Library/Logs/aeond.log`;
 - Updates: the version, "Check for Updates", "Update Automatically", and "Update to …" over the
   menu when a release is out (see "Updates");
-- Agents: enable or disable `Claude Code`, `Antigravity` and `DeepSeek Harness` live;
+- Agents: enable or disable `Claude Code`, `Antigravity`, `Codex` and `DeepSeek Harness` live;
 - with Antigravity on the Mac, "Add Aeon to Antigravity" (see "Antigravity Desktop App");
 - with DeepSeek Harness on the Mac, "Add Aeon to DeepSeek Harness" (see "DeepSeek Harness").
 
@@ -521,6 +619,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
   Aeon adds nothing to them. Antigravity Desktop App and DeepSeek Harness send their requests to
   their models' providers in the same way.
+- When you enable Codex, Aeon talks to the local Codex App Server. Codex sends messages and
+  attachments to your chosen model provider under that provider's privacy policy. Aeon reads
+  neither your Codex credentials nor your API keys.
 - The daemon asks GitHub for its latest release every six hours and downloads it from there
   (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
   `aeond update --mode off` stops it, as does Don't Check in the apps' Settings › Updates.
@@ -564,6 +665,7 @@ scripts/build-app.sh   — builds dist/Aeon.app
 scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
 scripts/install-dsh-plugin.sh — adds the DeepSeek Harness plugin of a clone to DeepSeek Harness
 scripts/install-agy-plugin.sh — adds the Antigravity plugin of a clone to Antigravity
+scripts/fake-codex.py  — a local stand-in for Codex App Server, with no model or network
 scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
 ```
 

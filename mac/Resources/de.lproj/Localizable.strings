@@ -79,3 +79,10 @@
 "This Mac" = "Dieser Mac";
 "Choose…" = "Auswählen …";
 "Auto" = "Auto";
+"Waiting for Codex CLI" = "Warten auf Codex CLI";
+"Desktop on shared server" = "Desktop am gemeinsamen Server";
+"Quit Desktop to reconnect it" = "Desktop zum erneuten Verbinden beenden";
+"Reopen with Aeon after Quit" = "Nach dem Beenden mit Aeon öffnen";
+"Open Desktop with Aeon" = "Desktop mit Aeon öffnen";
+"Couldn’t connect to Codex App Server" = "Verbindung zu Codex App Server fehlgeschlagen";
+"Queue messages in open Desktop chats" = "Nachrichten in offenen Desktop-Chats einreihen";

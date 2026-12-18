@@ -187,6 +187,28 @@ struct ProtocolTests {
         #expect(sessions.pinnedDepths() == ["a": 0, "b": 1, "c": 2, "d": 1, "f": 0])
     }
 
+    @Test func codexPinMovesUseTheGapInTheOriginalOrder() throws {
+        func pin(_ id: String, _ place: Int) throws -> SessionInfo {
+            let json = #"{"id":"\#(id)","agent":"codex","project":"p","updated_at_ms":1,"size_bytes":0,"running":false,"in_sidebar":true,"pinned":\#(place)}"#
+            return try JSONDecoder().decode(SessionInfo.self, from: Data(json.utf8))
+        }
+        let list = try [pin("a", 0), pin("b", 1), pin("c", 2)]
+        #expect(list.pinPosition(from: 0, to: 2) == PinPosition(before: "c"))
+        #expect(list.pinPosition(from: 2, to: 0) == PinPosition(before: "a"))
+        #expect(list.pinPosition(from: 1, to: 3) == PinPosition(before: nil))
+        #expect(list.pinPosition(from: 1, to: 1) == nil)
+        #expect(list.pinPosition(from: 1, to: 2) == nil)
+        #expect(list.pinPosition(from: 0, to: -1) == nil)
+        #expect(list.pinPosition(from: 2, to: 4) == nil)
+        for before in ["c", nil] {
+            let request = Request.pin(sessionId: "a", pinned: true, position: PinPosition(before: before))
+            let data = try JSONEncoder().encode(request)
+            let fields = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let position = try #require(fields["position"] as? [String: String])
+            #expect(position["before"] == before)
+        }
+    }
+
     @Test func pinsInTheDesktopsSidebar() throws {
         let request = try JSONEncoder().encode(Request.pin(sessionId: "s", pinned: false))
         let object = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
@@ -201,7 +223,8 @@ struct ProtocolTests {
         // An older Mac doesn't say, and offers nothing to pin.
         #expect(try !session("").canPin)
         let pinned = try session(#","pinned":0,"in_sidebar":true"#)
-        #expect(pinned.canPin && pinned.isPinnedItself)
+        #expect(pinned.canPin && pinned.isPinnedItself && !pinned.canMovePin)
+        #expect(object["position"] == nil)
         // Shown under the pinned session it was started from, it isn't pinned itself: Pin, not Unpin.
         let under = try session(#","pinned":1,"pinned_under":"b","in_sidebar":true"#)
         #expect(under.isPinned && !under.isPinnedItself)
@@ -316,6 +339,17 @@ struct ProtocolTests {
         #expect(context.compactAt == 400_000)
     }
 
+    @Test func hearsCodexHookControlsWithoutEnablingNativeSteering() throws {
+        for status in ["ready", "stopping"] {
+            let frame = #"{"type":"desktop_state","open":true,"busy":true,"hook_control":"\#(status)"}"#
+            guard case .desktopState(let state?) = try JSONDecoder().decode(Response.self, from: Data(frame.utf8)) else {
+                Issue.record("missing desktop state")
+                return
+            }
+            #expect(state.hookControl == status && !state.steers && !state.compacts)
+        }
+    }
+
     @Test func hearsTheMessagesTheMacHolds() throws {
         // As `desktop_state` in proto's test writes them; a daemon of before says nothing of them,
         // which is not the same as holding none.
@@ -334,7 +368,7 @@ struct ProtocolTests {
         guard case .desktopState(let none?) = decoded[1] else { Issue.record("none"); return }
         #expect(none.messages == [])
         guard case .desktopState(let old?) = decoded[2] else { Issue.record("old"); return }
-        #expect(old.messages == nil)
+        #expect(old.messages == nil && old.hookControl == nil)
     }
 
     @Test func uploadsFiles() throws {

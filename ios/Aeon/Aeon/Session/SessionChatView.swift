@@ -179,7 +179,7 @@ private struct SessionMenu: View {
         if model.diffTotal.added + model.diffTotal.removed > 0 {
             Button("Changes", systemImage: "plus.forwardslash.minus") { model.showsChanges = true }
         }
-        if model.desktop != nil {
+        if model.canPassToMac, model.desktop != nil {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
                 Label("Always Decide on \(model.hostWord)", systemImage: "desktopcomputer")

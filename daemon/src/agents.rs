@@ -11,10 +11,11 @@ use anyhow::{Result, bail};
 use crate::store::Store;
 
 pub mod claude;
+pub mod codex;
 pub mod hosted;
 
 /// The harnesses the daemon knows by name.
-pub const KNOWN: [&str; 3] = [claude::ID, "antigravity", "dsh"];
+pub const KNOWN: [&str; 4] = [claude::ID, "antigravity", codex::ID, "dsh"];
 
 /// Normalizes a harness name or alias (`cc`, `agy`, `dsh`) to its canonical agent ID.
 pub fn canonical(name: &str) -> Result<String> {
@@ -22,6 +23,7 @@ pub fn canonical(name: &str) -> Result<String> {
     match lower.as_str() {
         "cc" | "claude" | "claude-code" => Ok(claude::ID.to_string()),
         "agy" | "antigravity" => Ok("antigravity".to_string()),
+        "codex" | "codex-desktop" => Ok(codex::ID.to_string()),
         "dsh" | "deepseek" | "deepseek-harness" => Ok("dsh".to_string()),
         _ if !lower.is_empty()
             && lower.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') =>
@@ -110,13 +112,13 @@ mod tests {
         assert!(from_store.enabled("claude"));
         assert!(from_store.enabled("antigravity"));
         assert!(!from_store.enabled("dsh"));
-        assert_eq!(from_store.disabled(), vec!["dsh".to_string()]);
+        assert_eq!(from_store.disabled(), vec!["codex", "dsh"]);
 
         let pinned = Policy::new(store, Some(BTreeSet::from(["antigravity".into()])));
         assert!(!pinned.enabled("claude"));
         assert!(pinned.enabled("antigravity"));
         assert!(!pinned.enabled("dsh"));
-        assert_eq!(pinned.disabled(), vec!["claude".to_string(), "dsh".to_string()]);
+        assert_eq!(pinned.disabled(), vec!["claude", "codex", "dsh"]);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

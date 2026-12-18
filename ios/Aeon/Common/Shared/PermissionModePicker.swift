@@ -78,7 +78,15 @@ extension AgentInfo {
 
     /// What one of its modes is called.
     func name(of mode: AgentMode) -> String {
-        namesModesItself ? mode.title : mode.name
+        if id == "codex" {
+            switch mode.id {
+            case "configured": return String(localized: "Default")
+            case "read-only": return String(localized: "Read Only")
+            case "workspace-write": return String(localized: "Workspace Write")
+            default: break
+            }
+        }
+        return namesModesItself ? mode.title : mode.name
     }
 
     /// What one of its modes does, as the menu says under its name.

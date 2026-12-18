@@ -47,6 +47,7 @@ final class DaemonController {
     let harness: HarnessPlugin
     /// Aeon's plugin in Antigravity, which the menu offers to add.
     let antigravity = AntigravityPlugin()
+    let codex = CodexDesktop()
     private let daemonURL: URL?
     private var process: Process?
     /// The daemon exits when this pipe closes, including when this app crashes.
@@ -56,7 +57,7 @@ final class DaemonController {
     private var restartDelay: Double = 1
     private var startedAt = Date()
     private var recentOutput: [String] = []
-    private var shellPath: String?
+    private(set) var shellPath: String?
     private var logHandle: FileHandle?
 
     init() {
@@ -87,6 +88,7 @@ final class DaemonController {
         var ticks = 0
         while true {
             refreshStatus()
+            codex.refresh(self)
             // DSH and Antigravity configs change by hand, seldom: a look every few seconds is enough.
             if ticks % 5 == 0 {
                 harness.refresh()
@@ -336,7 +338,7 @@ final class DaemonController {
     }
 
     func isAgentEnabled(_ id: String) -> Bool {
-        agentToggleAsked[id] ?? !(status?.disabledAgents?.contains(id) ?? false)
+        agentToggleAsked[id] ?? !(status?.disabledAgents?.contains(id) ?? (id == "codex" && status == nil))
     }
 
     func setAgent(_ id: String, enabled: Bool) async {

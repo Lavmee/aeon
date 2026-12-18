@@ -19,6 +19,8 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     /// Its mod puts a waiting message into the turn under way (`RemoteHost.sendMessageNow`): false
     /// from a mod, Claude Code or daemon older than that.
     public let steers: Bool
+    /// The external Codex turn accepts requests at tool boundaries or is stopping.
+    public let hookControl: String?
     /// What it waits on at the Mac, in Claude Code's words (`permission prompt`, `dialog open`, …);
     /// none while it waits on nothing there, or nothing tells.
     public let waitingFor: String?
@@ -28,7 +30,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     public let messages: [HeldMessage]?
 
     public init(surface: String?, busy: Bool, compacts: Bool = false, settings: DesktopSettings? = nil,
-                compactingSinceMs: UInt64? = nil, steers: Bool = false, waitingFor: String? = nil,
+                compactingSinceMs: UInt64? = nil, steers: Bool = false, hookControl: String? = nil, waitingFor: String? = nil,
                 messages: [HeldMessage]? = nil) {
         self.surface = surface
         self.busy = busy
@@ -36,6 +38,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         self.settings = settings
         self.compactingSinceMs = compactingSinceMs
         self.steers = steers
+        self.hookControl = hookControl
         self.waitingFor = waitingFor
         self.messages = messages
     }
@@ -48,6 +51,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case surface, busy, compacts, settings, steers, messages
         case compactingSinceMs = "compacting_since"
+        case hookControl = "hook_control"
         case waitingFor = "waiting_for"
     }
 
@@ -59,6 +63,7 @@ public struct DesktopPresence: Codable, Sendable, Hashable {
         settings = try c.decodeIfPresent(DesktopSettings.self, forKey: .settings)
         compactingSinceMs = try c.decodeIfPresent(UInt64.self, forKey: .compactingSinceMs)
         steers = try c.decodeIfPresent(Bool.self, forKey: .steers) ?? false
+        hookControl = try c.decodeIfPresent(String.self, forKey: .hookControl)
         waitingFor = try c.decodeIfPresent(String.self, forKey: .waitingFor)
         messages = try c.decodeIfPresent([HeldMessage].self, forKey: .messages)
     }

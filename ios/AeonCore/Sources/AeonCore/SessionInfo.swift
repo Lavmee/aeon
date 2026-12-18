@@ -21,14 +21,12 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     /// The last turn ended in an error and nothing was said since: its kind, as Claude Code names
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     public let lastError: String?
-    /// In the Pinned section of Claude's desktop app on the Mac: its place among the section's rows
-    /// there, from 0. Older daemons don't say.
+    /// Its place in the agent's pinned section, from zero.
     public let pinned: Int?
     /// The session (its id) it is shown under in the Pinned section: it was started from that
     /// pinned one.
     public let pinnedUnder: String?
-    /// It has a row in the sidebar of Claude's desktop app on the Mac, so it can be pinned there or
-    /// unpinned. Older daemons don't say.
+    /// The agent supports pinning this chat from here. Older daemons don't say.
     public let inSidebar: Bool?
 
     private enum CodingKeys: String, CodingKey {
@@ -44,7 +42,7 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
         case inSidebar = "in_sidebar"
     }
 
-    /// Pinned in the sidebar of Claude's desktop app on the Mac.
+    /// Pinned in the agent's desktop sidebar.
     public var isPinned: Bool {
         pinned != nil
     }
@@ -58,6 +56,11 @@ public struct SessionInfo: Codable, Sendable, Hashable, Identifiable {
     /// Can be pinned in that sidebar from here, or unpinned.
     public var canPin: Bool {
         inSidebar == true
+    }
+
+    /// Only a Codex host that offers pinning can also move a pin.
+    public var canMovePin: Bool {
+        agent == "codex" && canPin && isPinnedItself
     }
 
     /// When the turn Claude is in started.
@@ -98,5 +101,15 @@ extension Array where Element == SessionInfo {
             depths[session.id] = depth
         }
         return depths
+    }
+}
+
+extension Array where Element == SessionInfo {
+    /// SwiftUI gives an insertion gap in the original list. Send the neighboring
+    /// chat's ID so an unrelated pin arriving on the Mac doesn't shift the move.
+    public func pinPosition(from index: Int, to gap: Int) -> PinPosition? {
+        guard indices.contains(index), (0...count).contains(gap), gap != index, gap != index + 1,
+              self[index].canMovePin, allSatisfy({ $0.canMovePin }) else { return nil }
+        return PinPosition(before: gap == count ? nil : self[gap].id)
     }
 }

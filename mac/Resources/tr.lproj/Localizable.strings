@@ -79,3 +79,10 @@
 "This Mac" = "Bu Mac";
 "Choose…" = "Seç…";
 "Auto" = "Otomatik";
+"Waiting for Codex CLI" = "Codex CLI bekleniyor";
+"Desktop on shared server" = "Desktop ortak sunucuda";
+"Quit Desktop to reconnect it" = "Yeniden bağlanmak için Desktop’tan çıkın";
+"Reopen with Aeon after Quit" = "Çıkıştan sonra Aeon ile yeniden aç";
+"Open Desktop with Aeon" = "Desktop’ı Aeon ile aç";
+"Couldn’t connect to Codex App Server" = "Codex App Server’a bağlanılamadı";
+"Queue messages in open Desktop chats" = "Açık Desktop sohbetlerinde mesajları sıraya al";

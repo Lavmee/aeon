@@ -202,12 +202,14 @@ pub enum Request {
     /// (the desktop app, a terminal) through the `aeon` mod running inside
     /// it. Answered with `Done` or `Error`.
     Desktop { session_id: String, action: DesktopAction },
-    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it, as the
-    /// app's own menu does: only one the sidebar shows (`SessionInfo::in_sidebar`). The daemon only
-    /// reads the app's files, so the `aeon` mod of a session open in the app asks the app for it,
-    /// the session's own when it is open. Answered with `Done` once the app has it; `Error` when
-    /// no session is open in the app, or the app refused. An older daemon closes the stream.
-    Pin { session_id: String, pinned: bool },
+    /// Pins or unpins a session the agent can change (`SessionInfo::in_sidebar`).
+    /// A position moves an existing Codex pin. An ordinary pin is idempotent.
+    Pin {
+        session_id: String,
+        pinned: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<PinPosition>,
+    },
     /// Sessions and messages with these words, the newest sessions first: `SearchHits` frames as
     /// they are found, then `SearchEnd`. Sessions match by their name, last prompt, folder or
     /// branch; messages by what the person or Claude wrote, not tools' input and output. Closing
@@ -748,6 +750,8 @@ pub enum Response {
         /// Its mod takes `SendMessageNow` (`DesktopPresence::steers`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         steers: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hook_control: Option<HookControl>,
         /// What it waits on at the Mac (`DesktopPresence::waiting_for`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         waiting_for: Option<String>,
@@ -981,18 +985,25 @@ pub struct SessionInfo {
     /// it (`rate_limit`, `server_error`, `authentication_failed`, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    /// In the Pinned section of Claude's desktop app on the Mac: its place among the section's
-    /// rows there, from 0.
+    /// Its place among the pinned rows in the agent's sidebar, from zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<u32>,
     /// The session (its id) it is shown under in the Pinned section: it was started from that one,
     /// which is pinned. An app that doesn't know it shows the session as pinned, in its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_under: Option<String>,
-    /// It has a row in the sidebar of Claude's desktop app on the Mac, so `Request::Pin` can pin or
-    /// unpin it there: a session of that app, not archived.
+    /// The agent offers pinning and unpinning through `Request::Pin`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_sidebar: bool,
+}
+
+/// Where to move a pinned chat. An empty position moves it to the end.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PinPosition {
+    /// The ID of the pin to put the chat immediately before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
 }
 
 /// A slash command a phone can run: a message `/name args`.
@@ -1091,6 +1102,9 @@ pub struct DesktopPresence {
     /// Its mod sends a waiting message into the running turn (`Request::SendMessageNow`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steers: bool,
+    /// Codex can take a note or a stop request at its next hook in this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_control: Option<HookControl>,
     /// What it waits on at the Mac, in Claude Code's words: `permission prompt`, `input needed`,
     /// `dialog open`, `goal proposal`, `sandbox request`, `worker request`. None while it waits on
     /// nobody, and from a mod of before. A session of an agent with a host of its own waits on a
@@ -1098,6 +1112,14 @@ pub struct DesktopPresence {
     /// `plan`, unless the host says what else it waits on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+}
+
+/// Controls offered by the plugin in a thread owned by another Codex process.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HookControl {
+    Ready,
+    Stopping,
 }
 
 /// What a session open on the Mac runs with, as its mod read it: the desktop app's own menus
@@ -1403,8 +1425,15 @@ mod tests {
 
     #[test]
     fn pin_json_shape() {
-        let json = serde_json::to_string(&Request::Pin { session_id: "s".into(), pinned: false }).unwrap();
+        let json =
+            serde_json::to_string(&Request::Pin { session_id: "s".into(), pinned: false, position: None }).unwrap();
         assert_eq!(json, r#"{"type":"pin","session_id":"s","pinned":false}"#);
+        for (position, before) in [(r#"{"before":"next"}"#, Some("next")), ("{}", None)] {
+            let frame = format!(r#"{{"type":"pin","session_id":"s","pinned":true,"position":{position}}}"#);
+            let request = serde_json::from_str::<Request>(&frame).unwrap();
+            assert!(matches!(&request, Request::Pin { position: Some(p), .. } if p.before.as_deref()==before));
+            assert_eq!(serde_json::to_string(&request).unwrap(), frame);
+        }
         let bare = r#"{"id":"s","project":"p","cwd":null,"title":null,"last_prompt":null,"git_branch":null,"entrypoint":null,"updated_at_ms":0,"size_bytes":0,"running":false}"#;
         let mut info: SessionInfo = serde_json::from_str(bare).unwrap();
         assert!(!info.in_sidebar, "an older daemon's sessions offer no pinning");
@@ -1483,6 +1512,7 @@ mod tests {
             settings: Some(settings),
             compacting_since: Some(1_764_700_000_000),
             steers: true,
+            hook_control: None,
             waiting_for: Some("permission prompt".into()),
             messages: Some(vec![
                 HeldMessage { id: "m1".into(), text: "and the tests".into(), now: false, at: 1_764_700_001_000 },

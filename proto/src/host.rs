@@ -167,6 +167,13 @@ pub enum HostRequest {
     },
     /// Changes a message that waits for its turn.
     Queue { session: String, message: String, action: QueueAction },
+    /// Change a sidebar pin through an agent that advertises this capability.
+    Pin {
+        session: String,
+        pinned: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<crate::PinPosition>,
+    },
     /// Stops the turn under way.
     Cancel { session: String },
     /// Compacts the conversation; replied once it is done, `error` saying why nothing was.
@@ -247,6 +254,9 @@ pub struct HostSession {
     /// Its place among the pinned sessions of the agent's own sidebar, from 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<u32>,
+    /// The session can be pinned or unpinned through this host.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_pin: bool,
     /// Its last turn ended in an error and nothing was said since: its kind, in the agent's terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
@@ -257,6 +267,13 @@ pub struct HostSession {
 /// What a session of a host's is doing.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct SessionState {
+    /// Another process runs this thread. Clients can queue messages for it, edit them
+    /// and withdraw them. Its own server keeps control of the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_queue: Option<Vec<crate::HeldMessage>>,
+    /// Codex can take a note or a stop request at its next hook in this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_control: Option<crate::HookControl>,
     /// A turn is under way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,

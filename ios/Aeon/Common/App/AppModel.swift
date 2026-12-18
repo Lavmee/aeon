@@ -510,14 +510,13 @@ final class AppModel {
         }
     }
 
-    /// Pins the session in the sidebar of Claude's desktop app on the Mac, or unpins it. The list
-    /// moves it once the Mac tells of the change; one the Mac couldn't make is `pinFailure`.
-    func setPinned(_ pinned: Bool, _ session: SessionInfo) async {
-        guard let remote else { return }
+    /// The watched list supplies the order the Mac actually accepted.
+    func setPinned(_ pinned: Bool, _ session: SessionInfo, position: PinPosition? = nil) async {
+        guard let remote, session.canPin, position == nil || session.canMovePin else { return }
         do {
-            try await remote.pin(sessionId: session.id, pinned: pinned)
+            try await remote.pin(sessionId: session.id, pinned: pinned, position: position)
         } catch {
-            pinFailure = PinFailure(pinned: pinned, message: RemoteError.isOffline(error) ? unreachable : error.localizedDescription)
+            pinFailure = PinFailure(pinned: pinned, moved: position != nil, message: RemoteError.isOffline(error) ? unreachable : error.localizedDescription)
         }
     }
 

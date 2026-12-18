@@ -54,10 +54,10 @@ final class SessionModel {
     /// The agent isn't Claude Code, which the daemon serves itself: it has a host of its own, which
     /// keeps the session's model and mode.
     var isHostedAgent: Bool { AgentCatalog.shared.isHosted(agent, hostId: hostId) }
-    /// The agent shows its decisions in its own window on the Mac as well as here, and the first
-    /// answer counts: every hosted agent. Claude Code's window shows a decision only once the
-    /// phones leave it.
-    var decidesBeside: Bool { isHostedAgent }
+    /// Only a private Desktop's permission hook can hand a request back to Codex.
+    /// It opens the Mac dialog after the phone passes, so the two never appear together.
+    var canPassToMac: Bool { agent != "codex" || codexQueueOnly }
+    var decidesBeside: Bool { isHostedAgent && agent != "codex" }
     /// The link that leaves a decision to the Mac. On the Mac itself that is the agent's window.
     var decideElsewhere: String {
         #if os(macOS)
@@ -360,6 +360,9 @@ final class SessionModel {
         run != nil || isFromMac(request)
     }
 
+    /// A Codex thread on another server accepts queued messages between turns too.
+    var codexQueueOnly: Bool { agent == "codex" && desktop?.steers == false && desktop?.settings == nil }
+
     var canSend: Bool { phase != .starting && agentStartingSince == nil }
 
     /// Since when the agent's app has been opening on the Mac for the session: it was closed, and
@@ -634,7 +637,7 @@ final class SessionModel {
                 if caughtUp {
                     let asked = transcript.openQuestions.count
                     // In place: a copy would copy every tool's input and output for one line.
-                    transcript.apply(line.record)
+                    apply(line.record)
                     if transcript.openQuestions.count > asked {
                         lookForQuestionsAskedElsewhere()
                     }
@@ -724,7 +727,37 @@ final class SessionModel {
             case .compacted(let error):
                 endCompacting(error: error.map(compactionError))
             case .desktopRefused(let error):
+                if agent == "codex", error.hasPrefix("Codex queue: ") {
+                    // A rejected turn also cancels the messages that depended on it.
+                    failPending(.waiting)
+                }
                 macSettingsRefused(error)
+            }
+        }
+    }
+
+    private func failPending(_ state: UserMessage.State) {
+        // Mark by id because a failed message moves in the transcript.
+        let ids = transcript.pendingOutgoing.compactMap { pending -> String? in
+            let message = transcript.messages[pending.index]
+            return message.custom?.value(as: UserMessage.self)?.state == state ? message.id : nil
+        }
+        for id in ids {
+            guard let index = index(of: id) else { continue }
+            transcript.pendingOutgoing.removeAll { $0.index == index }
+            transcript.setUserState(.failed, at: index)
+        }
+    }
+
+    private func apply(_ record: TimelineRecord) {
+        transcript.apply(record)
+        // Codex accepts a steer before it reads it. A stopped turn can
+        // discard it before the corresponding user item is recorded.
+        guard agent == "codex", !transcript.pendingOutgoing.isEmpty else { return }
+        for item in record.items {
+            switch item {
+            case .notice(.interrupted), .turnError: failPending(.steering)
+            default: break
             }
         }
     }
@@ -747,7 +780,7 @@ final class SessionModel {
         } else {
             // In place, in one go on the main thread: the chat draws once for all of them.
             for line in lines {
-                transcript.apply(line.record)
+                apply(line.record)
                 // A turn's end goes after its last record, before what the next turn said.
                 if !endsAwaitingLines.isEmpty {
                     showTurnEnds(upTo: line.line + 1)
@@ -1021,7 +1054,7 @@ final class SessionModel {
     var edits: [FileEdit] { transcript.edits }
 
     /// The slash commands the composer offers: those of the session's folder.
-    var commands: [SlashCommand] { CommandCatalog.shared.commands(hostId: hostId, cwd: cwd, agent: agent) }
+    var commands: [SlashCommand] { codexQueueOnly ? [] : CommandCatalog.shared.commands(hostId: hostId, cwd: cwd, agent: agent) }
 
     // MARK: Sending, and the queue for when the Mac is away
 
@@ -1093,7 +1126,8 @@ final class SessionModel {
 
     /// A waiting message can go into the turn under way: the session is open on the Mac with a mod
     /// and a Claude Code that put it there.
-    var sendsNow: Bool { desktop?.steers == true }
+    var sendsNow: Bool { desktop?.steers == true || desktop?.hookControl == "ready" }
+    var canInterrupt: Bool { !codexQueueOnly || desktop?.hookControl == "ready" }
 
     /// Sends a message that waits for the turn into the turn under way, as words typed on the Mac
     /// while Claude works: Claude reads it after the tool calls running, and until then the chat
@@ -1211,7 +1245,7 @@ final class SessionModel {
                 await rejoinRun()
             }
             // Sent during a turn, it waits on the Mac for the turn to end.
-            var waits = (run != nil && phase == .working) || desktop?.busy == true
+            var waits = (run != nil && phase == .working) || desktop?.busy == true || codexQueueOnly
             if let run {
                 try await send(text, id: id, to: run)
             } else if desktop != nil || isHostedAgent {
@@ -1780,7 +1814,7 @@ final class SessionModel {
 
     /// Leaves a request from the Mac's agent to the person at the Mac: it shows its own dialog there.
     func passToMac(_ request: PermissionRequest) {
-        guard isFromMac(request) else { return }
+        guard canPassToMac, isFromMac(request) else { return }
         answer(request, .pass)
     }
 
@@ -1813,7 +1847,7 @@ final class SessionModel {
     /// The conversation can be compacted from here: only a session open in Claude on the Mac,
     /// through a mod there that can (the daemon says so; one that measures the context can too).
     /// A run of the phone's own has no way to.
-    var canCompact: Bool { desktop != nil && (desktop?.compacts == true || macContext != nil) }
+    var canCompact: Bool { !codexQueueOnly && desktop != nil && (desktop?.compacts == true || macContext != nil) }
 
     /// Compacts the conversation of the Mac's Claude, as `/compact` there; between turns only.
     func compact() {
@@ -1855,6 +1889,7 @@ final class SessionModel {
     }
 
     func interrupt() {
+        guard canInterrupt else { return }
         if let run {
             stopAsked = true
             Task { try? await run.interrupt() }

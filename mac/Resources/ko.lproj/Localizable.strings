@@ -79,3 +79,10 @@
 "This Mac" = "이 Mac";
 "Choose…" = "선택…";
 "Auto" = "자동";
+"Waiting for Codex CLI" = "Codex CLI 대기 중";
+"Desktop on shared server" = "공유 서버에 연결된 Desktop";
+"Quit Desktop to reconnect it" = "다시 연결하려면 Desktop을 종료하세요";
+"Reopen with Aeon after Quit" = "종료 후 Aeon으로 다시 열기";
+"Open Desktop with Aeon" = "Aeon으로 Desktop 열기";
+"Couldn’t connect to Codex App Server" = "Codex App Server에 연결할 수 없습니다";
+"Queue messages in open Desktop chats" = "Desktop에서 열린 채팅의 대기열에 메시지 추가";

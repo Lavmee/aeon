@@ -85,7 +85,7 @@ enum Command {
         #[arg(long)]
         entries: bool,
     },
-    /// Send a message to a session open in Claude on the Mac (through the mod). During a turn it
+    /// Send a message to a session on the host, including a Codex thread. During a turn it
     /// waits for the turn to end.
     Say {
         session_id: String,
@@ -100,25 +100,30 @@ enum Command {
         session_id: String,
         id: String,
     },
-    /// Stop the running turn of a session open in Claude on the Mac.
+    /// Stop the running turn of a session on the host.
     Stop {
         session_id: String,
     },
-    /// Compact a session open in Claude on the Mac, as `/compact` there; `tail` shows how it went.
+    /// Compact a session on the host. Use `tail` to follow its progress.
     Compact {
         session_id: String,
     },
-    /// Lower the permission mode of a session open in the desktop app (`plan`, `default`, …).
+    /// Set a mode listed by `agents`, such as `read-only` for Codex.
     Mode {
         session_id: String,
         mode: String,
     },
-    /// Pin a session in the sidebar of Claude's desktop app, as its menu does; it goes through
-    /// the mod of a session open in the app.
+    /// Pin a session in its desktop sidebar, or reposition a pinned Codex chat.
     Pin {
         session_id: String,
+        /// Put this Codex pin immediately before another pin.
+        #[arg(long, conflicts_with = "last")]
+        before: Option<String>,
+        /// Move this Codex pin to the end.
+        #[arg(long)]
+        last: bool,
     },
-    /// Unpin a session in the sidebar of Claude's desktop app.
+    /// Unpin a session in its desktop sidebar.
     Unpin {
         session_id: String,
     },
@@ -412,18 +417,19 @@ async fn main() -> Result<()> {
             let (mut send, mut recv) = request(&conn, &Request::SendMessageNow { session_id, id }).await?;
             send.finish()?;
             match recv.next::<Response>().await? {
-                Some(Response::Done) => println!("sent into the turn"),
+                Some(Response::Done) => println!("send now requested"),
                 Some(Response::Error { message }) => bail!(message),
                 None => bail!("the daemon is older than sending now: update it"),
                 other => bail!("unexpected answer: {other:?}"),
             }
         }
-        Command::Pin { session_id } => {
-            pin(&connect(&endpoint, &home).await?, session_id, true).await?;
+        Command::Pin { session_id, before, last } => {
+            let position = (before.is_some() || last).then_some(aeon_proto::PinPosition { before });
+            pin(&connect(&endpoint, &home).await?, session_id, true, position).await?;
             println!("pinned");
         }
         Command::Unpin { session_id } => {
-            pin(&connect(&endpoint, &home).await?, session_id, false).await?;
+            pin(&connect(&endpoint, &home).await?, session_id, false, None).await?;
             println!("unpinned");
         }
         Command::Upload { file } => {
@@ -643,7 +649,7 @@ async fn main() -> Result<()> {
         Command::Stop { session_id } => {
             let conn = connect(&endpoint, &home).await?;
             desktop(&conn, &session_id, DesktopAction::Interrupt).await?;
-            println!("stop sent");
+            println!("stop requested");
         }
         Command::Compact { session_id } => {
             let conn = connect(&endpoint, &home).await?;
@@ -813,8 +819,13 @@ async fn desktop(conn: &Connection, session_id: &str, action: DesktopAction) -> 
     }
 }
 
-async fn pin(conn: &Connection, session_id: String, pinned: bool) -> Result<()> {
-    let (mut send, mut recv) = request(conn, &Request::Pin { session_id, pinned }).await?;
+async fn pin(
+    conn: &Connection,
+    session_id: String,
+    pinned: bool,
+    position: Option<aeon_proto::PinPosition>,
+) -> Result<()> {
+    let (mut send, mut recv) = request(conn, &Request::Pin { session_id, pinned, position }).await?;
     send.finish()?;
     match recv.next::<Response>().await? {
         Some(Response::Done) => Ok(()),

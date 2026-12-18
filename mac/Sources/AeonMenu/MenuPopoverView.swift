@@ -261,6 +261,7 @@ struct MenuPopoverView: View {
             SectionTitle("Agents")
 
             antigravityRow
+            codexRow
             dshRow
             claudeRow
         }
@@ -297,6 +298,57 @@ struct MenuPopoverView: View {
                 if let error = plugin.error {
                     errorSubline(error)
                 }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+    }
+
+    private var codexRow: some View {
+        let enabled = controller.isAgentEnabled("codex")
+        return VStack(alignment: .leading, spacing: 4) {
+            agentHeaderRow(id: "codex", title: "Codex", color: .agentCodex, enabled: enabled)
+            if enabled {
+                let desktop = controller.codex
+                if let hosted = controller.hostedAgent("codex"), hosted.connected {
+                    hostedStatusRow(working: hosted.busy > 0, label: desktop.shared ? nil : "Codex CLI")
+                    if desktop.running && !desktop.shared {
+                        Text("Queue messages in open Desktop chats")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 21)
+                    }
+                } else if !desktop.starting {
+                    Text("Waiting for Codex CLI")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 21)
+                }
+                if desktop.shared {
+                    Text("Desktop on shared server")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 21)
+                } else if desktop.waiting || desktop.starting {
+                    HStack {
+                        if desktop.waiting {
+                            Text("Quit Desktop to reconnect it")
+                        } else {
+                            ProgressView().controlSize(.mini)
+                            Text("Starting…")
+                        }
+                        Button("Cancel") { desktop.cancel() }.controlSize(.small)
+                    }
+                    .font(.system(size: 11))
+                    .padding(.leading, 21)
+                } else if desktop.available {
+                    pluginActionRow(title: desktop.running
+                        ? String(localized: "Reopen with Aeon after Quit")
+                        : String(localized: "Open Desktop with Aeon")) {
+                        desktop.open(controller)
+                    }
+                }
+                if let error = desktop.error { errorSubline(error) }
             }
         }
         .padding(.horizontal, 6)
@@ -440,11 +492,16 @@ struct MenuPopoverView: View {
         .padding(.leading, 21)
     }
 
-    private func hostedStatusRow(working: Bool) -> some View {
+    private func hostedStatusRow(working: Bool, label: String? = nil) -> some View {
         HStack(spacing: 5) {
             Circle()
                 .fill(Color.green)
                 .frame(width: 5, height: 5)
+            if let label {
+                Text(verbatim: label)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             Group {
                 if working {
                     Text("Working")
@@ -1031,6 +1088,7 @@ private struct SubpageHeader<Trailing: View>: View {
 
 private extension Color {
     static var agentClaude: Color { adaptive(light: 0xC2603D, dark: 0xE8916B) }
+    static var agentCodex: Color { adaptive(light: 0x077F55, dark: 0x59DAA8) }
     static var agentDsh: Color { adaptive(light: 0x0B8C98, dark: 0x36C6D1) }
     static var agentAntigravity: Color { adaptive(light: 0x5B5BD6, dark: 0x8E8EF8) }
 

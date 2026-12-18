@@ -54,6 +54,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Forward a Codex PermissionRequest from the Aeon plugin.
+    CodexPermission,
+    /// Consult Aeon at a Codex tool or turn boundary.
+    CodexControl,
     /// Run the daemon.
     Serve {
         /// Claude Code transcripts (default: ~/.claude/projects).
@@ -75,7 +79,7 @@ enum Command {
         /// pipe, so the daemon never outlives it.
         #[arg(long)]
         exit_with_stdin: bool,
-        /// Comma-separated harnesses to serve (`cc`, `agy`, `dsh`). Overrides `agents.json`.
+        /// Comma-separated harnesses to serve (`cc`, `agy`, `codex`, `dsh`). Overrides `agents.json`.
         #[arg(long, value_delimiter = ',')]
         agents: Option<Vec<String>>,
     },
@@ -119,9 +123,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum AgentsAction {
-    /// Allow a harness (`cc`, `agy`, `dsh`) to be served.
+    /// Allow a harness (`cc`, `agy`, `codex`, `dsh`) to be served.
     Enable { agent: String },
-    /// Hide a harness (`cc`, `agy`, `dsh`) from clients and ignore its sessions.
+    /// Hide a harness (`cc`, `agy`, `codex`, `dsh`) from clients and ignore its sessions.
     Disable { agent: String },
 }
 
@@ -142,9 +146,18 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    if matches!(cli.command, Command::CodexPermission) {
+        agents::codex::hook::forward(cli.home).await;
+        return Ok(());
+    }
+    if matches!(cli.command, Command::CodexControl) {
+        agents::codex::hook::control(cli.home).await;
+        return Ok(());
+    }
     let store = Store::open(cli.home)?;
 
     match cli.command {
+        Command::CodexPermission | Command::CodexControl => unreachable!(),
         Command::Serve {
             projects_dir,
             claude_bin,
@@ -263,6 +276,11 @@ async fn main() -> Result<()> {
                     }
                 }
             });
+            tokio::spawn(agents::codex::run(
+                daemon.hosted.clone(),
+                daemon.policy.clone(),
+                daemon.store.home().to_owned(),
+            ));
             let agents_socket = daemon.store.home().join(aeon_proto::host::SOCKET);
             tokio::spawn({
                 let hosted = daemon.hosted.clone();

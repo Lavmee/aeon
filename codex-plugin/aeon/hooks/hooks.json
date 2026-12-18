@@ -1,0 +1,49 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-permission",
+            "timeout": 75
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Aeon.app/Contents/MacOS/aeond codex-control",
+            "timeout": 12
+          }
+        ]
+      }
+    ]
+  }
+}

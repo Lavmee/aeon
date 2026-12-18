@@ -32,6 +32,10 @@ struct SessionComposer: View {
                 } else if model.agentOpened {
                     AgentOpenedBar(text: String(localized: "\(model.agentProduct) is open on \(model.hostWord) in the background"))
                         .transition(.opacity)
+                } else if model.desktop?.hookControl == "stopping" {
+                    Text("Stop requested. Running commands may still finish.")
+                        .font(.footnote)
+                        .foregroundStyle(.inkSecondary)
                 } else if model.waitsInAgentWindow {
                     AgentWindowBar(agent: model.agent, product: model.agentProduct)
                 } else if model.needsClock {
@@ -87,6 +91,7 @@ struct SessionComposer: View {
     private var placeholder: String {
         if model.isOffline { return String(localized: "Will send when the connection is back") }
         if model.agentStartingSince != nil { return String(localized: "Wait while \(model.agentProduct) opens…") }
+        if model.codexQueueOnly, model.desktop?.busy == true { return String(localized: "After this turn") }
         return isBusy ? String(localized: "Add a note for \(model.agentName)…") : String(localized: "Reply to \(model.agentName)…")
     }
 
@@ -99,7 +104,7 @@ struct SessionComposer: View {
     /// something to and the files are on the Mac.
     private var action: ComposerAction {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking || kind == .macWaiting {
+        if model.canInterrupt, !hasText, attachments.isEmpty, let kind = model.status(now: .now)?.kind, kind == .working || kind == .macWorking || kind == .macWaiting {
             return .stop
         }
         let hasContent = hasText || !attachments.paths.isEmpty

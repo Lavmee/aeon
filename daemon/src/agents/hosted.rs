@@ -51,7 +51,7 @@ const SAVE_EVERY: Duration = Duration::from_secs(5);
 pub struct Hosted {
     /// Where what each host said is kept: `<home>/hosts`.
     dir: PathBuf,
-    desktop: Arc<Desktop>,
+    pub(super) desktop: Arc<Desktop>,
     policy: Arc<crate::agents::Policy>,
     state: Mutex<State>,
     /// A host's sessions changed: lists phones watch look again.
@@ -104,6 +104,8 @@ impl Known {
 /// A host's connection.
 struct Link {
     id: u64,
+    /// Only an in-process adapter can attest which local server it actually reached.
+    shared_socket: Option<PathBuf>,
     out: mpsc::UnboundedSender<DaemonFrame>,
     /// Requests waiting for their reply, by id.
     replies: HashMap<u64, oneshot::Sender<Result<Option<Value>, String>>>,
@@ -270,13 +272,22 @@ impl Hosted {
 
     /// Every session of the enabled hosts, as the list has them; what they are doing comes from `Desktop`.
     pub fn sessions(&self) -> Vec<SessionInfo> {
+        self.matching(|_| true)
+    }
+
+    /// A pin can change without moving the session into the phone's newest page.
+    pub fn pin_changes(&self, sent: &HashMap<String, SessionInfo>) -> Vec<SessionInfo> {
+        self.matching(|s| s.pinned != sent.get(&s.id).and_then(|old| old.pinned))
+    }
+
+    fn matching(&self, include: impl Fn(&HostSession) -> bool) -> Vec<SessionInfo> {
         let mut sessions: Vec<SessionInfo> = {
             let state = self.state.lock().unwrap();
             state
                 .agents
                 .iter()
                 .filter(|(agent, _)| self.policy.enabled(agent))
-                .flat_map(|(agent, a)| a.known.sessions.values().map(move |s| info(agent, s)))
+                .flat_map(|(agent, a)| a.known.sessions.values().filter(|s| include(s)).map(move |s| info(agent, s)))
                 .collect()
         };
         for session in &mut sessions {
@@ -326,7 +337,7 @@ impl Hosted {
                     }
                 } else if entry.link.is_some() {
                     for (id, s) in &entry.known.sessions {
-                        out.push((id.clone(), Some((presence(&s.state), s.state.busy_since_ms))));
+                        out.push((id.clone(), Some(s.state.clone())));
                     }
                 }
             }
@@ -335,11 +346,11 @@ impl Hosted {
         for (id, state) in updates {
             match state {
                 None => {
-                    self.desktop.host_state(&id, None, None);
+                    self.desktop.host_state(&id, None, None, None);
                     self.desktop.abandon(&id);
                 }
-                Some((presence, busy_since)) => {
-                    self.desktop.host_state(&id, Some(presence), busy_since);
+                Some(state) => {
+                    self.desktop.host_state(&id, Some(presence(&state)), state.busy_since_ms, state.external_queue);
                 }
             }
         }
@@ -416,6 +427,15 @@ impl Hosted {
         found
     }
 
+    /// Only the built-in Codex adapter supports changing a host's pins.
+    pub async fn pin(&self, session: String, pinned: bool, position: Option<aeon_proto::PinPosition>) -> Result<()> {
+        let agent = self.agent_of(&session).context("no such session")?;
+        if agent != super::codex::ID {
+            bail!("Pin this session in {} on the Mac", self.name(&agent));
+        }
+        self.ask::<Option<Value>>(&agent, HostRequest::Pin { session, pinned, position }, ANSWER_WAIT).await.map(drop)
+    }
+
     /// Does a client's action to a session of a host's. The mode and the model the host refuses
     /// come to the session's followers as `Refused`, and a compaction's end as `Compacted`, as a
     /// mod's do.
@@ -466,6 +486,11 @@ impl Hosted {
             }
             outcome => outcome.map(drop),
         }
+    }
+
+    /// A queued turn failed after the client already received its acknowledgement.
+    pub(super) fn queue_failed(&self, session: &str, error: String) {
+        self.desktop.emit(DesktopEvent::Refused { session: session.into(), error });
     }
 
     /// Changes a message that waits for its turn in a session of a host's.
@@ -585,8 +610,14 @@ impl Hosted {
 
     // MARK: What a host says
 
+    pub fn codex_socket(&self) -> Option<PathBuf> {
+        let state = self.state.lock().unwrap();
+        let link = state.agents.get(super::codex::ID)?.link.as_ref()?;
+        link.shared_socket.clone()
+    }
+
     /// Serves one host's connection until it closes.
-    async fn connection(self: Arc<Self>, stream: UnixStream) {
+    pub(super) async fn connection(self: Arc<Self>, stream: UnixStream, shared_socket: Option<PathBuf>) {
         let (read, mut write) = stream.into_split();
         let mut reader = FrameReader::new(read);
         let hello = tokio::time::timeout(HELLO_WAIT, reader.next::<HostFrame>()).await;
@@ -600,7 +631,7 @@ impl Hosted {
         let _ = out.send(DaemonFrame::Welcome { daemon: env!("CARGO_PKG_VERSION").to_string(), protocol: VERSION });
         let replaced = {
             let mut state = self.state.lock().unwrap();
-            let link = Link { id, out, replies: HashMap::new(), follows: HashMap::new() };
+            let link = Link { id, shared_socket, out, replies: HashMap::new(), follows: HashMap::new() };
             match state.agents.get_mut(&agent_id) {
                 Some(entry) => {
                     entry.known.agent = agent;
@@ -673,7 +704,12 @@ impl Hosted {
                     }
                 };
                 if known && self.policy.enabled(agent) {
-                    self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+                    self.desktop.host_state(
+                        &session,
+                        Some(presence(&state)),
+                        state.busy_since_ms,
+                        state.external_queue,
+                    );
                     self.changed.send_modify(|n| *n = n.wrapping_add(1));
                 }
             }
@@ -752,10 +788,10 @@ impl Hosted {
         };
         if self.policy.enabled(agent) {
             for (session, state) in open {
-                self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms);
+                self.desktop.host_state(&session, Some(presence(&state)), state.busy_since_ms, state.external_queue);
             }
             for session in closed {
-                self.desktop.host_state(&session, None, None);
+                self.desktop.host_state(&session, None, None, None);
             }
             self.changed.send_modify(|n| *n = n.wrapping_add(1));
         }
@@ -843,7 +879,7 @@ impl Hosted {
             let _ = follow.send(FollowEvent::Ended(None));
         }
         for session in sessions {
-            self.desktop.host_state(&session, None, None);
+            self.desktop.host_state(&session, None, None, None);
         }
         self.save();
         self.changed.send_modify(|n| *n = n.wrapping_add(1));
@@ -863,7 +899,12 @@ impl Hosted {
                 })
                 .collect()
         };
-        for (agent, known) in dirty {
+        for (agent, mut known) in dirty {
+            // The owner persists its own queue. Keep message text out of the session cache.
+            for session in known.sessions.values_mut() {
+                session.state.external_queue = None;
+                session.state.hook_control = None;
+            }
             let path = self.dir.join(format!("{agent}.json"));
             let written = std::fs::create_dir_all(&self.dir)
                 .and_then(|()| serde_json::to_vec(&known).map_err(std::io::Error::other))
@@ -907,7 +948,7 @@ pub async fn serve(hosted: Arc<Hosted>, path: PathBuf) -> Result<()> {
             tracing::warn!(peer_uid = cred.uid(), "agent hosts: refused another user's process");
             continue;
         }
-        tokio::spawn(hosted.clone().connection(stream));
+        tokio::spawn(hosted.clone().connection(stream, None));
     }
 }
 
@@ -929,10 +970,11 @@ fn presence(state: &SessionState) -> DesktopPresence {
     DesktopPresence {
         surface: Some("desktop".into()),
         busy: state.busy,
-        compacts: true,
+        compacts: state.external_queue.is_none(),
         settings: state.settings.clone(),
         compacting_since: state.compacting_since_ms,
-        steers: true,
+        steers: state.external_queue.is_none(),
+        hook_control: state.hook_control,
         waiting_for: state.waiting_for.clone(),
     }
 }
@@ -956,7 +998,7 @@ fn info(agent: &str, s: &HostSession) -> SessionInfo {
         last_error: s.last_error.clone(),
         pinned: s.pinned,
         pinned_under: None,
-        in_sidebar: false,
+        in_sidebar: agent == super::codex::ID && s.can_pin,
     }
 }
 
@@ -1049,6 +1091,27 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         (hosted, desktop, home, host)
+    }
+
+    #[tokio::test]
+    async fn a_watched_list_reaches_an_old_pin_even_when_only_its_position_changes() {
+        let (hosted, _, home, _host) = connected("pins", DecisionRoute::WhileOpen).await;
+        let mut old = session("old", false);
+        old.updated_at_ms = 10;
+        let mut sent = HashMap::new();
+        for place in [Some(1), Some(0), None] {
+            old.pinned = place;
+            hosted.sessions_changed("dsh", vec![old.clone()], vec![], false);
+            let mut rows = hosted.pin_changes(&sent);
+            assert_eq!(rows.len(), 1);
+            let row = rows.pop().unwrap();
+            assert_eq!(row.id, "old");
+            assert_eq!(row.pinned, place);
+            assert!(!row.in_sidebar);
+            sent.insert(row.id.clone(), row);
+            assert!(hosted.pin_changes(&sent).is_empty());
+        }
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[tokio::test]
