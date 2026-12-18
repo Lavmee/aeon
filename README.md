@@ -1,13 +1,13 @@
 # aeon
 
-A daemon for the Mac through which a phone watches and drives Antigravity Desktop App,
+A daemon for the Mac through which a phone watches and drives Antigravity Desktop App, Codex,
 DeepSeek Harness and Claude Code sessions over [iroh](https://iroh.computer): direct QUIC with NAT
 traversal, a relay as the fallback, mDNS on the local network. Pairing is by public key, with no
 open ports. The iPhone app and the Mac menu bar app are both called Aeon. The daemon runs on a
 Linux server too (Debian, Ubuntu): see "Linux server".
 
 Aeon is free and open source (MIT or Apache-2.0, at your choice; see "License"). It is an
-unofficial project, not affiliated with or endorsed by Google, DeepSeek or Anthropic; Claude and
+unofficial project, not affiliated with or endorsed by Google, OpenAI, DeepSeek or Anthropic; Claude and
 Claude Code are trademarks of Anthropic. Aeon reaches Antigravity Desktop App and DeepSeek
 Harness through their plugins (see "Antigravity Desktop App" and "DeepSeek Harness"), only runs
 the Claude Code you installed and signed in to yourself, and never touches your sign-in data (see
@@ -22,12 +22,13 @@ changes:
 | --- | --- | --- | --- |
 | **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in open projects, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
 | **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
+| Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Live control of Desktop turns requires a shared App Server. |
 | **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
 
 Harnesses can be toggled per host: in the Mac menu bar app under **Agents** (`Claude Code`,
-`Antigravity`, `DeepSeek Harness`), from a terminal with `aeond agents`,
+`Antigravity`, `Codex`, `DeepSeek Harness`), from a terminal with `aeond agents`,
 `aeond agents enable <agent>` and `aeond agents disable <agent>` (persisted in `agents.json`;
-aliases `cc`, `agy`, `dsh`), or for a single run with `aeond serve --agents agy,dsh`.
+aliases `cc`, `agy`, `codex-desktop`, `dsh`), or for a single run with `aeond serve --agents agy,dsh`.
 
 ## Installing
 
@@ -96,6 +97,31 @@ scripts/install-agy-plugin.sh
 This puts the plugin in `~/.gemini/config/plugins/aeon` and enables the `aeon/aeon-agy` sidecar in
 `~/.gemini/config/config.json`. The plugin reads no Antigravity sign-in data and talks only to the
 daemon on the Mac.
+
+## Codex and Codex Desktop
+
+Sign in to Codex on the computer that runs Aeon. Use a recent Codex CLI with App Server
+(`0.178.0` was tested). In Aeon's menu bar app, turn on **Agents › Codex**, or run
+`aeond agents enable codex`. Paired devices can then see the local threads Codex lists for
+your account. Pick Codex for a new chat or open a saved thread. From a paired terminal,
+`aeon start codex "$PWD" "Explain this project" --mode read-only` prints the new thread's id.
+
+- With a shared App Server, Aeon can follow a thread open in Desktop, answer questions and
+  approvals, send a message into a running turn with **Send Now**, and stop it. The first answer
+  to an approval counts. Secret questions stay in Codex.
+- Otherwise Aeon starts `codex app-server` over pipes. You can read saved Desktop conversations
+  and continue one once its other writer releases it. If Desktop holds the thread in its own
+  process, finish the turn and close that thread there. Aeon never forces a takeover.
+- New threads default to **Workspace Write** with approvals on request. Choose **Read Only** for
+  a narrower sandbox. A resumed thread uses the settings Codex returns unless you choose a mode.
+  Model, effort and mode changes apply to the next turn you start from Aeon.
+- Messages sent during a turn wait in memory. You can edit or unsend them before delivery.
+  Wait for work to finish before disabling Codex or restarting Aeon. Either drops the queue
+  and stops a private App Server.
+
+Aeon looks for the shared socket in `$CODEX_HOME/app-server-control/app-server-control.sock`
+(`CODEX_HOME` defaults to `~/.codex`). To choose another socket, set `AEON_CODEX_SOCKET` for
+`aeond`. To choose the CLI executable, set `AEON_CODEX_BIN`. No plugin is needed.
 
 ## DeepSeek Harness (the `aeon-dsh` plugin)
 
@@ -287,7 +313,7 @@ inside the `.app` and runs as its child process:
   `~/Library/Logs/aeond.log`;
 - Updates: the version, "Check for Updates", "Update Automatically", and "Update to …" over the
   menu when a release is out (see "Updates");
-- Agents: enable or disable `Claude Code`, `Antigravity` and `DeepSeek Harness` live;
+- Agents: enable or disable `Claude Code`, `Antigravity`, `Codex` and `DeepSeek Harness` live;
 - with Antigravity on the Mac, "Add Aeon to Antigravity" (see "Antigravity Desktop App");
 - with DeepSeek Harness on the Mac, "Add Aeon to DeepSeek Harness" (see "DeepSeek Harness").
 
@@ -521,6 +547,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Claude Code sends its requests to Anthropic as it does without Aeon, under Anthropic's terms;
   Aeon adds nothing to them. Antigravity Desktop App and DeepSeek Harness send their requests to
   their models' providers in the same way.
+- When you enable Codex, Aeon talks to the local Codex App Server. Codex sends messages and
+  attachments to your chosen model provider under that provider's privacy policy. Aeon reads
+  neither your Codex credentials nor your API keys.
 - The daemon asks GitHub for its latest release every six hours and downloads it from there
   (see "Updates"). The request carries nothing but the daemon's version, in its `User-Agent`.
   `aeond update --mode off` stops it, as does Don't Check in the apps' Settings › Updates.
@@ -564,6 +593,7 @@ scripts/build-app.sh   — builds dist/Aeon.app
 scripts/install-linux.sh — builds aeond on a Linux server and installs it as a systemd service
 scripts/install-dsh-plugin.sh — adds the DeepSeek Harness plugin of a clone to DeepSeek Harness
 scripts/install-agy-plugin.sh — adds the Antigravity plugin of a clone to Antigravity
+scripts/fake-codex.py  — a local stand-in for Codex App Server, with no model or network
 scripts/fake-claude.py — a stand-in for the Claude CLI, for tests that spend no tokens
 ```
 

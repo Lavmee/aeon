@@ -192,7 +192,7 @@ struct SessionTitleMenu: View {
         Button("Open in New Window") {
             openWindow(value: SessionRoute(hostId: model.hostId, sessionId: model.sessionId, title: ""))
         }
-        if model.desktop != nil {
+        if model.canPassToMac, model.desktop != nil {
             Divider()
             Toggle(isOn: $model.decidesOnMac) {
                 model.decidesBeside ? Text("Always Decide in \(model.agentProduct)") : Text("Always Decide on \(model.hostWord)")

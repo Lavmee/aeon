@@ -74,7 +74,20 @@ struct DecisionCard: View {
         }
         .accessibilityElement(children: .combine)
 
-        if let content = blockContent {
+        if model.agent == "codex" {
+            // A single approval can cover several files or a network grant. The call
+            // beneath it can be absent or show only one file, so show the full request.
+            ScrollView {
+                Text(verbatim: codexDetails)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 140)
+            .background(.chatPage, in: .rect(cornerRadius: 14, style: .continuous))
+        } else if let content = blockContent {
             Button {
                 if let toolUseId = request.toolUseId {
                     model.showDetails(for: toolUseId)
@@ -148,7 +161,7 @@ struct DecisionCard: View {
         #endif
 
         HStack(spacing: 0) {
-            if model.isFromMac(request) {
+            if model.canPassToMac, model.isFromMac(request) {
                 // The session is open on the Mac: the person there can take this one.
                 DecisionLink(title: model.decideElsewhere) { model.passToMac(request) }
             } else if request.ask.deniesWithNote {
@@ -217,6 +230,19 @@ struct DecisionCard: View {
     }
 
     /// What the request is: the command, or the lines an edit changes.
+    private var codexDetails: String {
+        let tool = request.tool
+        var lines = [String]()
+        if let dir = tool.args["cwd"]?.string { lines.append(dir) }
+        if let root = tool.args["grantRoot"]?.string { lines.append("grantRoot = " + root) }
+        for file in tool.args["changes"]?.array ?? [] {
+            if let path = file.object?["path"]?.string { lines.append(path) }
+            if let diff = file.object?["diff"]?.string { lines.append(diff) }
+        }
+        if tool.args["changes"] == nil { lines.append(summary) }
+        return lines.joined(separator: "\n")
+    }
+
     private var blockContent: AnyView? {
         if let hunks = FileEdit.hunks(of: request.tool) {
             let lines = hunks.flatMap(\.lines).filter { $0.kind != .kept }

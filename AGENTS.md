@@ -395,6 +395,15 @@ new ones. The agent host protocol (`proto/src/host.rs`) has a second copy in
   pictures whole (`PictureGrid`), the other files by name, which stay on the Mac. The viewer
   pages through the pictures a picture came with (`SessionModel.show`).
 
+## What to know about Codex
+
+- Codex is opt-in. The daemon's [adapter](daemon/src/agents/codex.rs) speaks App Server to
+  Codex and the agent host protocol to `Hosted`. Read saved threads with `thread/turns/list`.
+  A private App Server must not take the writer lock just because a person opens the history.
+- Use [scripts/fake-codex.py](scripts/fake-codex.py) for the daemon tests. For an App Server
+  check use a scratch `HOME`, `CODEX_HOME` and `AEON_HOME` and a local fake model. Keep the
+  owner's sign-in, sessions, running server and model quota out of tests.
+
 ## What to know about DeepSeek Harness
 
 - DeepSeek Harness (`com.deepseek.dsh`) keeps its sessions in a host process, which its app

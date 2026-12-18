@@ -468,6 +468,11 @@ impl Hosted {
         }
     }
 
+    /// A queued turn failed after the client already received its acknowledgement.
+    pub(super) fn queue_failed(&self, session: &str, error: String) {
+        self.desktop.emit(DesktopEvent::Refused { session: session.into(), error });
+    }
+
     /// Changes a message that waits for its turn in a session of a host's.
     pub async fn queue(self: &Arc<Self>, session: &str, message: &str, action: QueueAction) -> Result<()> {
         let agent = self.agent_of(session).context("no such session")?;
@@ -586,7 +591,7 @@ impl Hosted {
     // MARK: What a host says
 
     /// Serves one host's connection until it closes.
-    async fn connection(self: Arc<Self>, stream: UnixStream) {
+    pub(super) async fn connection(self: Arc<Self>, stream: UnixStream) {
         let (read, mut write) = stream.into_split();
         let mut reader = FrameReader::new(read);
         let hello = tokio::time::timeout(HELLO_WAIT, reader.next::<HostFrame>()).await;

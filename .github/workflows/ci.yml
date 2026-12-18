@@ -29,6 +29,7 @@ on:
       - "push-relay/Dockerfile"
       - ".dockerignore"
       - "scripts/fake-claude.py"
+      - "scripts/fake-codex.py"
       - "scripts/licenses.py"
       - "scripts/license-texts/**"
       - "ios/Aeon/Aeon/Settings/Licenses.json"
@@ -44,6 +45,7 @@ on:
       - "push-relay/Dockerfile"
       - ".dockerignore"
       - "scripts/fake-claude.py"
+      - "scripts/fake-codex.py"
       - "scripts/licenses.py"
       - "scripts/license-texts/**"
       - "ios/Aeon/Aeon/Settings/Licenses.json"
@@ -79,7 +81,7 @@ jobs:
         run: rustup toolchain install --no-self-update
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The daemon's tests run scripts/fake-claude.py in place of Claude: python3 is on the runner.
+      # The Claude and Codex stand-ins in scripts/ use the runner's python3.
       - run: cargo test --workspace --locked
       - run: cargo doc --workspace --no-deps --locked
         env:

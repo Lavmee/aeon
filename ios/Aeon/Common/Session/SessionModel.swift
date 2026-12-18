@@ -54,10 +54,10 @@ final class SessionModel {
     /// The agent isn't Claude Code, which the daemon serves itself: it has a host of its own, which
     /// keeps the session's model and mode.
     var isHostedAgent: Bool { AgentCatalog.shared.isHosted(agent, hostId: hostId) }
-    /// The agent shows its decisions in its own window on the Mac as well as here, and the first
-    /// answer counts: every hosted agent. Claude Code's window shows a decision only once the
-    /// phones leave it.
-    var decidesBeside: Bool { isHostedAgent }
+    /// A local Codex App Server can have Aeon as its only client. It has no window
+    /// to hand a question to, even when Desktop is running on the same Mac.
+    var canPassToMac: Bool { agent != "codex" }
+    var decidesBeside: Bool { isHostedAgent && canPassToMac }
     /// The link that leaves a decision to the Mac. On the Mac itself that is the agent's window.
     var decideElsewhere: String {
         #if os(macOS)
@@ -724,6 +724,16 @@ final class SessionModel {
             case .compacted(let error):
                 endCompacting(error: error.map(compactionError))
             case .desktopRefused(let error):
+                if agent == "codex", error.hasPrefix("Codex queue: ") {
+                    // A rejected turn also cancels the messages that depended on it.
+                    // Mark by id because a failed message moves in the transcript.
+                    let waiting = transcript.messages.filter { $0.custom?.value(as: UserMessage.self)?.state == .waiting }
+                    for message in waiting {
+                        guard let index = index(of: message.id) else { continue }
+                        transcript.pendingOutgoing.removeAll { $0.index == index }
+                        transcript.setUserState(.failed, at: index)
+                    }
+                }
                 macSettingsRefused(error)
             }
         }
@@ -1780,7 +1790,7 @@ final class SessionModel {
 
     /// Leaves a request from the Mac's agent to the person at the Mac: it shows its own dialog there.
     func passToMac(_ request: PermissionRequest) {
-        guard isFromMac(request) else { return }
+        guard canPassToMac, isFromMac(request) else { return }
         answer(request, .pass)
     }
 

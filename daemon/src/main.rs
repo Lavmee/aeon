@@ -75,7 +75,7 @@ enum Command {
         /// pipe, so the daemon never outlives it.
         #[arg(long)]
         exit_with_stdin: bool,
-        /// Comma-separated harnesses to serve (`cc`, `agy`, `dsh`). Overrides `agents.json`.
+        /// Comma-separated harnesses to serve (`cc`, `agy`, `codex`, `dsh`). Overrides `agents.json`.
         #[arg(long, value_delimiter = ',')]
         agents: Option<Vec<String>>,
     },
@@ -119,9 +119,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum AgentsAction {
-    /// Allow a harness (`cc`, `agy`, `dsh`) to be served.
+    /// Allow a harness (`cc`, `agy`, `codex`, `dsh`) to be served.
     Enable { agent: String },
-    /// Hide a harness (`cc`, `agy`, `dsh`) from clients and ignore its sessions.
+    /// Hide a harness (`cc`, `agy`, `codex`, `dsh`) from clients and ignore its sessions.
     Disable { agent: String },
 }
 
@@ -263,6 +263,11 @@ async fn main() -> Result<()> {
                     }
                 }
             });
+            tokio::spawn(agents::codex::run(
+                daemon.hosted.clone(),
+                daemon.policy.clone(),
+                uploads::dir(daemon.store.home()),
+            ));
             let agents_socket = daemon.store.home().join(aeon_proto::host::SOCKET);
             tokio::spawn({
                 let hosted = daemon.hosted.clone();

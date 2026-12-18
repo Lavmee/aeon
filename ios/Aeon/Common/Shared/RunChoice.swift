@@ -102,13 +102,13 @@ enum Effort {
     private static let under = ["off", "minimal"]
 
     static func rank(_ level: String) -> Int? {
-        if let index = under.firstIndex(of: level) { return index - under.count }
+        if let index = under.firstIndex(of: level == "none" ? "off" : level) { return index - under.count }
         return all.firstIndex(of: level)
     }
 
     static func title(_ level: String) -> String {
         switch level {
-        case "off": String(localized: "Thinking Off")
+        case "none", "off": String(localized: "Thinking Off")
         case "minimal": String(localized: "Minimal")
         case "low": String(localized: "Low")
         case "medium": String(localized: "Medium")

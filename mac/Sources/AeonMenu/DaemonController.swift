@@ -336,7 +336,7 @@ final class DaemonController {
     }
 
     func isAgentEnabled(_ id: String) -> Bool {
-        agentToggleAsked[id] ?? !(status?.disabledAgents?.contains(id) ?? false)
+        agentToggleAsked[id] ?? !(status?.disabledAgents?.contains(id) ?? (id == "codex" && status == nil))
     }
 
     func setAgent(_ id: String, enabled: Bool) async {

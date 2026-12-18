@@ -5,7 +5,7 @@
 //! - `devices.json`: paired phones, by endpoint id, with where each takes pushes.
 //! - `pairing.json`: the one pending pairing token, written by `aeond pair`.
 //! - `decisions.json`: where the decisions of sessions open on the Mac go, as a phone set it.
-//! - `agents.json`: which harnesses (`claude`, `antigravity`, `dsh`) are disabled on this host.
+//! - `agents.json`: which harnesses (`claude`, `antigravity`, `codex`, `dsh`) are disabled on this host.
 //!
 //! The rest of the home belongs to the code that writes it: `daemon.lock` (one daemon per home)
 //! and `name` (the name a server goes by) in `main.rs`; `status.json` for the menu bar app in
@@ -62,6 +62,9 @@ struct RouteFile {
 struct AgentsFile {
     #[serde(default)]
     disabled: BTreeSet<String>,
+    // Codex needs no plugin installation. Upgrading the daemon must not expose its threads.
+    #[serde(default)]
+    codex: bool,
 }
 
 /// `devices.json` as read, and what told that file apart then: its modification time, size and
@@ -224,15 +227,16 @@ impl Store {
         write_private(&self.home.join("decisions.json"), &serde_json::to_vec_pretty(&RouteFile { route })?)
     }
 
-    /// Harnesses disabled in `agents.json`; empty when the file isn't present or can't be read.
+    /// Codex stays disabled until explicitly enabled, including with an older agents file.
     pub fn disabled_agents(&self) -> BTreeSet<String> {
         let path = self.home.join("agents.json");
+        let defaults = || BTreeSet::from([crate::agents::codex::ID.to_string()]);
         let Ok(meta) = std::fs::metadata(&path) else {
             *self.agents.lock().unwrap() = None;
-            return BTreeSet::new();
+            return defaults();
         };
         let Ok(mtime) = meta.modified() else {
-            return BTreeSet::new();
+            return defaults();
         };
         let key = (mtime, meta.len(), std::os::unix::fs::MetadataExt::ino(&meta));
         if let Some((at, disabled)) = &*self.agents.lock().unwrap()
@@ -243,13 +247,18 @@ impl Store {
         let disabled = std::fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<AgentsFile>(&bytes).ok())
-            .map(|file| file.disabled)
-            .unwrap_or_default();
+            .map(|mut file| {
+                if !file.codex {
+                    file.disabled.insert(crate::agents::codex::ID.into());
+                }
+                file.disabled
+            })
+            .unwrap_or_else(defaults);
         *self.agents.lock().unwrap() = Some((key, disabled.clone()));
         disabled
     }
 
-    /// Enables or disables a harness (`claude`, `antigravity`, `dsh`) in `agents.json`.
+    /// Enables or disables a harness (`claude`, `antigravity`, `codex`, `dsh`) in `agents.json`.
     pub fn set_agent_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let mut disabled = self.disabled_agents();
         if enabled {
@@ -257,7 +266,10 @@ impl Store {
         } else {
             disabled.insert(id.to_string());
         }
-        write_private(&self.home.join("agents.json"), &serde_json::to_vec_pretty(&AgentsFile { disabled })?)?;
+        write_private(
+            &self.home.join("agents.json"),
+            &serde_json::to_vec_pretty(&AgentsFile { codex: !disabled.contains(crate::agents::codex::ID), disabled })?,
+        )?;
         *self.agents.lock().unwrap() = None;
         Ok(())
     }
@@ -401,7 +413,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aeon-store-agents-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(Some(dir.clone())).unwrap();
-        assert!(store.disabled_agents().is_empty());
+        assert_eq!(store.disabled_agents(), BTreeSet::from(["codex".into()]));
+        std::fs::write(dir.join("agents.json"), r#"{"disabled":[]}"#).unwrap();
+        assert!(store.disabled_agents().contains("codex"));
+        store.set_agent_enabled("codex", true).unwrap();
         store.set_agent_enabled("claude", false).unwrap();
         store.set_agent_enabled("dsh", false).unwrap();
         assert_eq!(store.disabled_agents(), BTreeSet::from(["claude".into(), "dsh".into()]));

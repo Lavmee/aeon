@@ -86,6 +86,9 @@ extension ShapeStyle where Self == Color {
     static var agentClaude: Color { Color(light: 0xC2603D, dark: 0xE8916B) }
     static var agentClaudeInk: Color { Color(light: 0xA0431B, dark: 0xF2A788) }
     static var agentClaudeSoft: Color { Color(light: 0xC2603D, 0.14, dark: 0xE8916B, 0.2) }
+    static var agentCodex: Color { Color(light: 0x077F55, dark: 0x59DAA8) }
+    static var agentCodexInk: Color { Color(light: 0x006443, dark: 0x86E5BE) }
+    static var agentCodexSoft: Color { Color(light: 0x077F55, 0.13, dark: 0x59DAA8, 0.18) }
     /// DeepSeek Harness's sessions: teal.
     static var agentDsh: Color { Color(light: 0x0B8C98, dark: 0x36C6D1) }
     static var agentDshInk: Color { Color(light: 0x066672, dark: 0x5DD5DE) }

@@ -20,6 +20,9 @@ struct AgentStyle {
         case nil, "claude":
             (color, ink, soft) = (.agentClaude, .agentClaudeInk, .agentClaudeSoft)
             fill = Color(light: 0xA0431B, dark: 0xE8916B)
+        case "codex":
+            (color, ink, soft) = (.agentCodex, .agentCodexInk, .agentCodexSoft)
+            fill = Color(light: 0x006443, dark: 0x59DAA8)
         case "dsh":
             (color, ink, soft) = (.agentDsh, .agentDshInk, .agentDshSoft)
             fill = Color(light: 0x066672, dark: 0x36C6D1)

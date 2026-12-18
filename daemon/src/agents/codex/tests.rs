@@ -1,0 +1,184 @@
+use super::*;
+use crate::agents::hosted::{Follow, FollowEvent};
+use crate::desktop::{Desktop, DesktopEvent};
+use aeon_proto::decision::{QuestionReply, Reply};
+use aeon_proto::timeline::{Item, Notice};
+use aeon_proto::{DecisionRoute, DesktopAction};
+use tokio::process::Command;
+
+#[test]
+fn an_item_replayed_on_resume_and_in_a_summary_keeps_its_lines() {
+    let mut timeline = Timeline::default();
+    let item =
+        json!({"id":"c","type":"commandExecution","command":"pwd","status":"completed","aggregatedOutput":"/work"});
+    timeline.item("t", &item, false, None);
+    timeline.item("t", &item, true, None);
+    let turn = json!({"id":"t","items":[item],"status":"completed","durationMs":27});
+    timeline.turn(&turn);
+    timeline.turn(&turn);
+    let mut saved = Timeline::default();
+    saved.turn(&turn);
+    assert_eq!(timeline.records, saved.records);
+    assert_eq!(timeline.records.len(), 3);
+    assert!(matches!(&timeline.records[1].items[0],Item::Result(r) if r.output=="/work" && !r.error));
+    assert_eq!(timeline.records[2].items, [Item::TurnEnded { duration_ms: 27 }]);
+}
+
+#[test]
+fn pictures_stay_out_of_the_timeline_and_search_counts_utf16() {
+    let mut log = Timeline::default();
+    let item = json!({"type":"userMessage","id":"m","content":[
+        {"type":"text","text":"📎 Hello"},{"type":"image","url":"data:image/png;base64,AQID"},
+        {"type":"image","url":"https://example.com/image"}]});
+    log.item("t", &item, true, Some(1000));
+    assert_eq!(log.image(0, 0).unwrap().data, "AQID");
+    assert!(log.image(0, 1).is_err());
+    assert!(!serde_json::to_string(&log.records).unwrap().contains("AQID"));
+    let hit = log.search("s", &search::Query::new("hello").unwrap(), 1).pop().unwrap();
+    assert_eq!(hit.ranges, [[3, 8]]);
+    assert_eq!(hit.timestamp.as_deref(), Some("1970-01-01T00:00:01Z"));
+}
+
+#[test]
+fn questions_keep_their_ids_and_secret_input_stays_local() {
+    let mut message = json!({"id":"q","method":"item/tool/requestUserInput","params":{
+        "threadId":"s","turnId":"t","itemId":"i","questions":[
+            {"id":"target","header":"Build","question":"Which?","options":[{"label":"Mac"}]},
+            {"id":"title","question":"Title?"}]}});
+    let (pending, card) = Pending::new(&message, None).unwrap();
+    assert_eq!(card.session, "s");
+    let answers = vec![
+        QuestionReply { question: "Title?".into(), picked: vec![], text: Some("Aeon".into()) },
+        QuestionReply { question: "Which?".into(), picked: vec!["Mac".into()], text: None },
+    ];
+    assert_eq!(
+        pending.answer(Reply::Answers { answers }),
+        json!({"answers":{"target":{"answers":["Mac"]},"title":{"answers":["Aeon"]}}})
+    );
+    message["params"]["questions"][1]["isSecret"] = json!(true);
+    assert!(Pending::new(&message, None).is_none());
+}
+
+#[test]
+fn a_command_with_only_cancel_never_offers_to_grant_access() {
+    let message = json!({"id":8,"method":"item/commandExecution/requestApproval","params":{
+        "threadId":"s","turnId":"t","itemId":"i","command":"pwd","availableDecisions":["cancel"]}});
+    let (pending, card) = Pending::new(&message, None).unwrap();
+    assert!(!card.ask.takes(&Reply::Allow));
+    assert!(card.ask.takes(&Reply::Deny { message: None }));
+    assert_eq!(pending.answer(Reply::Allow), json!({"decision":"cancel"}));
+}
+
+#[test]
+fn a_phone_can_only_grant_requested_permissions_for_this_turn() {
+    let permissions = json!({"network":{"enabled":true}});
+    let message = json!({"id":9,"method":"item/permissions/requestApproval","params":{
+        "threadId":"s","turnId":"t","itemId":"i","permissions":permissions}});
+    let (pending, card) = Pending::new(&message, None).unwrap();
+    assert_eq!(pending.answer(Reply::Allow), json!({"scope":"turn","permissions":permissions}));
+    for reply in [Reply::Pass, Reply::Deny { message: None }, Reply::AllowAlways { scope: "auto".into() }] {
+        assert_eq!(pending.answer(reply), json!({"permissions":{}}));
+    }
+    assert!(!card.ask.takes(&Reply::AllowAlways { scope: "edits".into() }));
+}
+
+async fn next(follow: &mut Follow) -> Item {
+    let Some(FollowEvent::Records(records)) = follow.events.recv().await else { panic!("Codex disconnected") };
+    assert_eq!(records.len(), 1);
+    records[0].items[0].clone()
+}
+
+#[tokio::test]
+async fn follows_without_resuming_then_answers_steers_and_runs_the_edited_queue() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let home = std::env::temp_dir().join(format!("aeon-codex-test-{}", std::process::id()));
+        let desktop = Arc::new(Desktop::new(DecisionRoute::WhileOpen));
+        let hosted = Arc::new(Hosted::load(&home, desktop.clone(), Arc::new(Policy::allow_all())));
+        let mut command = Command::new("python3");
+        command.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/fake-codex.py"));
+        let (rpc, version) = Rpc::spawn(command).await.unwrap();
+        let mut changes = hosted.changes();
+        let server = hosted.clone();
+        let task = tokio::spawn(async move { serve(&server, home, None, rpc, version).await });
+        while !hosted.knows("thread") {
+            changes.changed().await.unwrap();
+        }
+        let mut follow = hosted.follow("thread", None, Some(1)).await.unwrap();
+        assert_eq!((follow.followed.first_line, follow.followed.next_line), (2, 3));
+        assert_eq!(next(&mut follow).await, Item::Notice { notice: Notice::Interrupted });
+        assert_eq!(
+            hosted.history("thread", 2, 2).await.unwrap().records[0].items,
+            [Item::Text { text: "Saved answer".into() }]
+        );
+        let say = |id: &str| hosted.act("thread", DesktopAction::Message { text: id.into(), id: Some(id.into()) });
+        say("one").await.unwrap();
+        assert!(matches!(next(&mut follow).await,Item::User{text,..} if text=="one"));
+        while desktop.pending("thread").is_empty() {
+            sleep(Duration::from_millis(5)).await;
+        }
+        let prompt = desktop.pending("thread").remove(0);
+        desktop.reply("thread", &prompt.request_id, Reply::Allow).unwrap();
+        assert!(matches!(next(&mut follow).await,Item::Call{id,..} if id=="cmd"));
+        assert!(matches!(next(&mut follow).await,Item::Result(r) if r.output=="/work"));
+        say("removed").await.unwrap();
+        say("now").await.unwrap();
+        say("later").await.unwrap();
+        hosted.queue("thread", "removed", QueueAction::Remove).await.unwrap();
+        hosted.queue("thread", "later", QueueAction::Edit { text: "edited".into() }).await.unwrap();
+        hosted.queue("thread", "now", QueueAction::Steer).await.unwrap();
+        assert!(matches!(next(&mut follow).await,Item::User{text,..} if text=="now"));
+        hosted.act("thread", DesktopAction::Interrupt).await.unwrap();
+        assert_eq!(next(&mut follow).await, Item::Notice { notice: Notice::Interrupted });
+        assert!(matches!(next(&mut follow).await,Item::User{text,..} if text=="edited"));
+        let mut events = desktop.events();
+        say("rejected").await.unwrap();
+        say("dependent").await.unwrap();
+        hosted.act("thread", DesktopAction::Interrupt).await.unwrap();
+        assert_eq!(next(&mut follow).await, Item::Notice { notice: Notice::Interrupted });
+        loop {
+            if let DesktopEvent::Refused { error, .. } = &*events.recv().await.unwrap() {
+                assert!(error.contains("test rejection"));
+                break;
+            }
+        }
+        assert!(hosted.queue("thread", "dependent", QueueAction::Remove).await.is_err());
+        hosted.act("thread", DesktopAction::Compact).await.unwrap();
+        assert_eq!(next(&mut follow).await, Item::Notice { notice: Notice::Compacted });
+        assert!(matches!(next(&mut follow).await, Item::TurnEnded { .. }));
+        loop {
+            if let DesktopEvent::Compacted { error, .. } = &*events.recv().await.unwrap() {
+                assert!(error.is_none());
+                break;
+            }
+        }
+        task.abort();
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn a_patch_keeps_each_files_path_and_hunk_numbers() {
+    use aeon_proto::timeline::{Subject, ToolKind};
+    let mut log = Timeline::default();
+    log.item(
+        "t",
+        &json!({"type":"fileChange","id":"patch","status":"completed","changes":[
+            {"path":"one","kind":{"type":"update"},"diff":"@@ -42 +42,2 @@\n-old\n+first\n+second\n"},
+            {"path":"two","kind":{"type":"add"},"diff":"created\n"}
+        ]}),
+        true,
+        None,
+    );
+    let Item::Call { id, tool } = &log.records[0].items[0] else { panic!() };
+    assert_eq!(id, "patch");
+    assert_eq!(tool.subject, Some(Subject::Path("one".into())));
+    let Item::Result(result) = &log.records[1].items[0] else { panic!() };
+    let h = &result.hunks.as_ref().unwrap()[0];
+    assert_eq!((h.old_start, h.old_count, h.new_count), (42, 1, 2));
+    assert_eq!(h.lines, ["-old", "+first", "+second"]);
+    let Item::Call { id, tool } = &log.records[2].items[0] else { panic!() };
+    assert_eq!(tool.subject, Some(Subject::Path("two".into())));
+    assert_eq!(tool.kind, ToolKind::Write { content: "created\n".into() });
+    assert!(matches!(&log.records[3].items[0], Item::Result(r) if r.call==*id && r.call!="patch"));
+}

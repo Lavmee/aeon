@@ -261,6 +261,7 @@ struct MenuPopoverView: View {
             SectionTitle("Agents")
 
             antigravityRow
+            codexRow
             dshRow
             claudeRow
         }
@@ -296,6 +297,25 @@ struct MenuPopoverView: View {
 
                 if let error = plugin.error {
                     errorSubline(error)
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+    }
+
+    private var codexRow: some View {
+        let enabled = controller.isAgentEnabled("codex")
+        return VStack(alignment: .leading, spacing: 4) {
+            agentHeaderRow(id: "codex", title: "Codex", color: .agentCodex, enabled: enabled)
+            if enabled {
+                if let hosted = controller.hostedAgent("codex"), hosted.connected {
+                    hostedStatusRow(working: hosted.busy > 0)
+                } else {
+                    Text("Waiting for Codex CLI")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 21)
                 }
             }
         }
@@ -1031,6 +1051,7 @@ private struct SubpageHeader<Trailing: View>: View {
 
 private extension Color {
     static var agentClaude: Color { adaptive(light: 0xC2603D, dark: 0xE8916B) }
+    static var agentCodex: Color { adaptive(light: 0x077F55, dark: 0x59DAA8) }
     static var agentDsh: Color { adaptive(light: 0x0B8C98, dark: 0x36C6D1) }
     static var agentAntigravity: Color { adaptive(light: 0x5B5BD6, dark: 0x8E8EF8) }
 

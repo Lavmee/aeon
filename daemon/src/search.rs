@@ -47,6 +47,11 @@ impl Query {
         Ok(Self { words, raw })
     }
 
+    /// A match in a hosted agent's message, in the same units as a transcript match.
+    pub fn snippet(&self, text: &str) -> Option<(String, Vec<[u32; 2]>)> {
+        Some(snippet(text, self.words.find(text)?.range(), &self.words))
+    }
+
     /// Whether the session's name, last prompt, folder or branch has the words.
     pub fn names(&self, info: &SessionInfo) -> bool {
         let folder = info.cwd.as_deref().and_then(|c| Path::new(c).file_name()).map(|n| n.to_string_lossy());

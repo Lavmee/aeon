@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Политика конфиденциальности Aeon</title>
-  <meta name="description" content="Что Aeon, приложение для iPhone для ваших сессий Antigravity Desktop App, DeepSeek Harness и Claude Code, делает с вашими данными.">
+  <meta name="description" content="Что Aeon, приложение для iPhone для ваших сессий Antigravity Desktop App, Codex, DeepSeek Harness и Claude Code, делает с вашими данными.">
   <link rel="canonical" href="https://aeon.annexflow.tech/ru/privacy/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -16,10 +16,10 @@
   </header>
 
   <h1>Политика конфиденциальности</h1>
-  <p class="secondary">Действует с 11 декабря 2026 г. Это перевод: если он расходится с
+  <p class="secondary">Действует с 18 декабря 2026 г. Это перевод: если он расходится с
   <a href="/privacy/" hreflang="en">английской версией</a>, действует английская.</p>
 
-  <p>Aeon — приложение для iPhone, с которым вы следите за сессиями Antigravity Desktop App,
+  <p>Aeon — приложение для iPhone, с которым вы следите за сессиями Antigravity Desktop App, Codex,
   DeepSeek Harness и Claude Code на своём Mac или Linux-сервере и управляете ими. Оно работает
   вместе с Aeon на этом компьютере: приложением в строке меню и службой <code>aeond</code>. «Мы» в
   этой политике — разработчик Aeon, который публикует приложение в App Store и держит его сервер
@@ -38,14 +38,14 @@
 
   <h2>Ваш телефон и ваш компьютер</h2>
   <p>Aeon связывается с компьютером, когда вы сканируете QR-код на нём. Всё, что показывает
-  приложение, приходит с этого компьютера: сессии Antigravity Desktop App, DeepSeek Harness и Claude
+  приложение, приходит с этого компьютера: сессии Antigravity Desktop App, Codex, DeepSeek Harness и Claude
   Code, названия и папки ваших проектов, лимиты Claude. Всё, что вы отправляете (сообщения, ответы
   на их вопросы, фото и файлы), уходит только на этот компьютер.</p>
   <p>На телефоне Aeon хранит связанные компьютеры, ключ, по которому они узнают телефон, кэш
   открытых сессий, ваши настройки и ключи для уведомлений. Ключи лежат в связке ключей iOS. Всё это
   остаётся на телефоне и удаляется вместе с приложением.</p>
   <p>На компьютере Aeon хранит связанные с ним телефоны (их имена и открытые ключи), свой ключ,
-  указатель сессий Antigravity Desktop App, DeepSeek Harness и Claude Code, а также фото и файлы,
+  указатель сессий Antigravity Desktop App, Codex, DeepSeek Harness и Claude Code, а также фото и файлы,
   отправленные с телефона. Всё это остаётся на вашем компьютере.</p>
   <p>Синхронизация Claude (Настройки › Синхронизация Claude) переносит память, навыки, плагины и
   настройки Claude Code между вашими компьютерами. Она идёт через ваш телефон, а не через нас.</p>
@@ -79,6 +79,12 @@
   сообщения доходят до модели через Antigravity Desktop App, как если бы вы набрали их за
   компьютером, и к ним относится политика конфиденциальности Google и поставщика модели. Aeon не
   связан с Google.</p>
+
+  <h2>Codex и OpenAI</h2>
+  <p>Если вы включите Codex, Aeon подключится к Codex App Server на вашем компьютере, чтобы
+  показать локальные сессии и дать вам управлять ими. Aeon не читает ваши данные для входа и ключи
+  API. Codex отправляет сообщения и вложения поставщику выбранной модели. К ним применяется
+  политика конфиденциальности этого поставщика.</p>
 
   <h2>DeepSeek Harness и DeepSeek</h2>
   <p>Для DeepSeek Harness Aeon добавляет в приложение DeepSeek Harness на вашем компьютере плагин,
@@ -126,6 +132,7 @@
     <li>Apple: App Store и пуш-уведомления.</li>
     <li>n0: ретрансляторы и DNS для соединения между вашими устройствами.</li>
     <li>GitHub: выпуски Aeon, откуда ваш компьютер узнаёт об обновлениях и скачивает их.</li>
+    <li>Поставщик модели, которую вы используете через Codex, например OpenAI.</li>
     <li>Google и поставщик модели, которой пользуется Antigravity Desktop App: через Antigravity
     Desktop App на вашем компьютере, а не через Aeon.</li>
     <li>Anthropic: через Claude Code на вашем компьютере, а не через Aeon.</li>

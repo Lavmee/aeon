@@ -85,7 +85,7 @@ enum Command {
         #[arg(long)]
         entries: bool,
     },
-    /// Send a message to a session open in Claude on the Mac (through the mod). During a turn it
+    /// Send a message to a session on the host, including a Codex thread. During a turn it
     /// waits for the turn to end.
     Say {
         session_id: String,
@@ -100,15 +100,15 @@ enum Command {
         session_id: String,
         id: String,
     },
-    /// Stop the running turn of a session open in Claude on the Mac.
+    /// Stop the running turn of a session on the host.
     Stop {
         session_id: String,
     },
-    /// Compact a session open in Claude on the Mac, as `/compact` there; `tail` shows how it went.
+    /// Compact a session on the host. Use `tail` to follow its progress.
     Compact {
         session_id: String,
     },
-    /// Lower the permission mode of a session open in the desktop app (`plan`, `default`, …).
+    /// Set a mode listed by `agents`, such as `read-only` for Codex.
     Mode {
         session_id: String,
         mode: String,
