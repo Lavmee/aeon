@@ -309,14 +309,40 @@ struct MenuPopoverView: View {
         return VStack(alignment: .leading, spacing: 4) {
             agentHeaderRow(id: "codex", title: "Codex", color: .agentCodex, enabled: enabled)
             if enabled {
+                let desktop = controller.codex
                 if let hosted = controller.hostedAgent("codex"), hosted.connected {
-                    hostedStatusRow(working: hosted.busy > 0)
-                } else {
+                    hostedStatusRow(working: hosted.busy > 0, label: desktop.shared ? nil : "Codex CLI")
+                } else if !desktop.starting {
                     Text("Waiting for Codex CLI")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 21)
                 }
+                if desktop.shared {
+                    Text("Desktop on shared server")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 21)
+                } else if desktop.waiting || desktop.starting {
+                    HStack {
+                        if desktop.waiting {
+                            Text("Quit Desktop to reconnect it")
+                        } else {
+                            ProgressView().controlSize(.mini)
+                            Text("Starting…")
+                        }
+                        Button("Cancel") { desktop.cancel() }.controlSize(.small)
+                    }
+                    .font(.system(size: 11))
+                    .padding(.leading, 21)
+                } else if desktop.available {
+                    pluginActionRow(title: desktop.running
+                        ? String(localized: "Reopen with Aeon after Quit")
+                        : String(localized: "Open Desktop with Aeon")) {
+                        desktop.open(controller)
+                    }
+                }
+                if let error = desktop.error { errorSubline(error) }
             }
         }
         .padding(.horizontal, 6)
@@ -460,11 +486,16 @@ struct MenuPopoverView: View {
         .padding(.leading, 21)
     }
 
-    private func hostedStatusRow(working: Bool) -> some View {
+    private func hostedStatusRow(working: Bool, label: String? = nil) -> some View {
         HStack(spacing: 5) {
             Circle()
                 .fill(Color.green)
                 .frame(width: 5, height: 5)
+            if let label {
+                Text(verbatim: label)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             Group {
                 if working {
                     Text("Working")

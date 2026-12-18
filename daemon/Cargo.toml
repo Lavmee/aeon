@@ -37,6 +37,7 @@ regex = "1"
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [dev-dependencies]
+tokio-websockets = { version = "0.13", features = ["server"] }
 aeon-push = { version = "0.1.0", path = "../push-relay", features = ["testing"] }
 tokio = { version = "1.54.1", features = ["macros", "rt"] }
 

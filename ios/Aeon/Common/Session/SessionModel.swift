@@ -634,7 +634,7 @@ final class SessionModel {
                 if caughtUp {
                     let asked = transcript.openQuestions.count
                     // In place: a copy would copy every tool's input and output for one line.
-                    transcript.apply(line.record)
+                    apply(line.record)
                     if transcript.openQuestions.count > asked {
                         lookForQuestionsAskedElsewhere()
                     }
@@ -726,15 +726,35 @@ final class SessionModel {
             case .desktopRefused(let error):
                 if agent == "codex", error.hasPrefix("Codex queue: ") {
                     // A rejected turn also cancels the messages that depended on it.
-                    // Mark by id because a failed message moves in the transcript.
-                    let waiting = transcript.messages.filter { $0.custom?.value(as: UserMessage.self)?.state == .waiting }
-                    for message in waiting {
-                        guard let index = index(of: message.id) else { continue }
-                        transcript.pendingOutgoing.removeAll { $0.index == index }
-                        transcript.setUserState(.failed, at: index)
-                    }
+                    failPending(.waiting)
                 }
                 macSettingsRefused(error)
+            }
+        }
+    }
+
+    private func failPending(_ state: UserMessage.State) {
+        // Mark by id because a failed message moves in the transcript.
+        let ids = transcript.pendingOutgoing.compactMap { pending -> String? in
+            let message = transcript.messages[pending.index]
+            return message.custom?.value(as: UserMessage.self)?.state == state ? message.id : nil
+        }
+        for id in ids {
+            guard let index = index(of: id) else { continue }
+            transcript.pendingOutgoing.removeAll { $0.index == index }
+            transcript.setUserState(.failed, at: index)
+        }
+    }
+
+    private func apply(_ record: TimelineRecord) {
+        transcript.apply(record)
+        // Codex accepts a steer before it reads it. A stopped turn can
+        // discard it before the corresponding user item is recorded.
+        guard agent == "codex", !transcript.pendingOutgoing.isEmpty else { return }
+        for item in record.items {
+            switch item {
+            case .notice(.interrupted), .turnError: failPending(.steering)
+            default: break
             }
         }
     }
@@ -757,7 +777,7 @@ final class SessionModel {
         } else {
             // In place, in one go on the main thread: the chat draws once for all of them.
             for line in lines {
-                transcript.apply(line.record)
+                apply(line.record)
                 // A turn's end goes after its last record, before what the next turn said.
                 if !endsAwaitingLines.isEmpty {
                     showTurnEnds(upTo: line.line + 1)

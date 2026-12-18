@@ -137,7 +137,7 @@ async fn serve(
 ) -> Result<()> {
     // Use the same framed host connection and disconnect cleanup as an external plugin.
     let (server, client) = UnixStream::pair()?;
-    tokio::spawn(hosted.clone().connection(server));
+    tokio::spawn(hosted.clone().connection(server, socket.clone()));
     let (read, write) = client.into_split();
     let mut reader = FrameReader::new(read);
     let mut host = Host {
@@ -160,7 +160,8 @@ async fn serve(
     .await?;
     host.list(true).await?;
     host.catalog().await?;
-    let mut poll = tokio::time::interval(Duration::from_secs(4));
+    let period = if host.rpc.shared() { 1 } else { 4 };
+    let mut poll = tokio::time::interval(Duration::from_secs(period));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     poll.tick().await;
     let mut rounds = 0;
@@ -172,12 +173,14 @@ async fn serve(
                 if socket != rpc::socket() && !host.sessions.values().any(|s| s.info.state.busy) {
                     return Ok(());
                 }
-                rounds += 1;
-                host.list(rounds % 15 == 0).await?;
-                if rounds % 150 == 0 {
+                rounds += period;
+                host.list(rounds % 60 == 0).await?;
+                if rounds % 600 == 0 {
                     host.catalog().await?;
                 }
-                host.refresh().await?;
+                if rounds % 4 == 0 {
+                    host.refresh().await?;
+                }
             }
         }
     }
@@ -388,25 +391,38 @@ impl Host {
     /// turn Stop or Send Now refers to, or take over a thread in another process.
     async fn attach_active(&mut self, id: &str) -> Result<()> {
         let s = self.sessions.get(id).context("unknown Codex thread")?;
-        if self.rpc.shared() && s.info.state.busy && s.turn.is_none() {
-            self.resume(id).await?;
-            let page = self
-                .rpc
-                .call(
-                    "thread/turns/list",
-                    json!({
-                        "threadId": id, "sortDirection": "desc", "limit": 1,
-                    }),
-                )
-                .await?;
-            if page["data"][0]["status"] == "inProgress" {
-                self.sessions.get_mut(id).unwrap().turn = string(&page["data"][0]["id"]);
-            } else {
-                // The other client finished between thread/list and our subscription.
-                self.sessions.get_mut(id).unwrap().info.state.busy = false;
-                self.state(id).await?;
-                self.release(id).await;
+        if !self.rpc.shared() || s.turn.is_some() {
+            return Ok(());
+        }
+        if !s.info.state.busy {
+            // Desktop may have started a turn since the last list. Do not turn a
+            // queued message into a second turn or reject Stop in that interval.
+            let reply = self.rpc.call("thread/read", json!({"threadId":id,"includeTurns":false})).await?;
+            if reply["thread"]["status"]["type"] != "active" {
+                return Ok(());
             }
+        }
+        self.resume(id).await?;
+        let page = self
+            .rpc
+            .call(
+                "thread/turns/list",
+                json!({
+                    "threadId": id, "sortDirection": "desc", "limit": 1,
+                }),
+            )
+            .await?;
+        if page["data"][0]["status"] == "inProgress" {
+            let s = self.sessions.get_mut(id).unwrap();
+            s.turn = string(&page["data"][0]["id"]);
+            s.info.state.busy = true;
+            s.info.state.busy_since_ms = page["data"][0]["startedAt"].as_u64().map(|t| t.saturating_mul(1000));
+            self.state(id).await?;
+        } else {
+            // The other client finished between thread/list and our subscription.
+            self.sessions.get_mut(id).unwrap().info.state.busy = false;
+            self.state(id).await?;
+            self.release(id).await;
         }
         Ok(())
     }
@@ -720,6 +736,10 @@ impl Host {
         let Some(s) = self.sessions.get_mut(id) else { return Ok(()) };
         match method {
             "serverRequest/resolved" => self.settle(&p["requestId"].to_string()).await?,
+            "thread/status/changed" if s.attached => {
+                s.info.state.waiting_for = array(&p["status"]["activeFlags"]).first().and_then(string);
+                self.state(id).await?;
+            }
             "thread/tokenUsage/updated" => {
                 let usage = &p["tokenUsage"];
                 if let Some(window) = usage["modelContextWindow"].as_u64() {
@@ -832,6 +852,7 @@ impl Host {
         }
         s.turn = None;
         s.info.state.busy = false;
+        s.info.state.waiting_for = None;
         s.info.state.busy_since_ms = None;
         s.info.state.compacting_since_ms = None;
         s.info.last_error = (turn["status"] == "failed").then(|| "codex".into());

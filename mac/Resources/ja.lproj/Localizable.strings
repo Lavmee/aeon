@@ -80,3 +80,8 @@
 "Choose…" = "選択…";
 "Auto" = "自動";
 "Waiting for Codex CLI" = "Codex CLI を待機中";
+"Desktop on shared server" = "共有サーバー上の Desktop";
+"Quit Desktop to reconnect it" = "再接続するには Desktop を終了してください";
+"Reopen with Aeon after Quit" = "終了後に Aeon で再度開く";
+"Open Desktop with Aeon" = "Aeon で Desktop を開く";
+"Couldn’t connect to Codex App Server" = "Codex App Server に接続できませんでした";

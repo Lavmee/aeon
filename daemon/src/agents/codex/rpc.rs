@@ -35,12 +35,15 @@ fn executable() -> Option<PathBuf> {
 
 pub fn socket() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("AEON_CODEX_SOCKET") {
-        return Some(path.into());
+        let path = PathBuf::from(path);
+        return Some(path.canonicalize().unwrap_or(path));
     }
     let home =
         std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|p| p.join(".codex")))?;
     let path = home.join("app-server-control/app-server-control.sock");
-    path.exists().then_some(path)
+    // Codex publishes a symlink to a short, per-user socket on macOS. The logical
+    // path can exceed sockaddr_un's limit or contain spaces escaped by Desktop.
+    path.canonicalize().ok()
 }
 
 enum Transport {

@@ -104,6 +104,8 @@ impl Known {
 /// A host's connection.
 struct Link {
     id: u64,
+    /// Only an in-process adapter can attest which local server it actually reached.
+    shared_socket: Option<PathBuf>,
     out: mpsc::UnboundedSender<DaemonFrame>,
     /// Requests waiting for their reply, by id.
     replies: HashMap<u64, oneshot::Sender<Result<Option<Value>, String>>>,
@@ -590,8 +592,14 @@ impl Hosted {
 
     // MARK: What a host says
 
+    pub fn codex_socket(&self) -> Option<PathBuf> {
+        let state = self.state.lock().unwrap();
+        let link = state.agents.get(super::codex::ID)?.link.as_ref()?;
+        link.shared_socket.clone()
+    }
+
     /// Serves one host's connection until it closes.
-    pub(super) async fn connection(self: Arc<Self>, stream: UnixStream) {
+    pub(super) async fn connection(self: Arc<Self>, stream: UnixStream, shared_socket: Option<PathBuf>) {
         let (read, mut write) = stream.into_split();
         let mut reader = FrameReader::new(read);
         let hello = tokio::time::timeout(HELLO_WAIT, reader.next::<HostFrame>()).await;
@@ -605,7 +613,7 @@ impl Hosted {
         let _ = out.send(DaemonFrame::Welcome { daemon: env!("CARGO_PKG_VERSION").to_string(), protocol: VERSION });
         let replaced = {
             let mut state = self.state.lock().unwrap();
-            let link = Link { id, out, replies: HashMap::new(), follows: HashMap::new() };
+            let link = Link { id, shared_socket, out, replies: HashMap::new(), follows: HashMap::new() };
             match state.agents.get_mut(&agent_id) {
                 Some(entry) => {
                     entry.known.agent = agent;
@@ -912,7 +920,7 @@ pub async fn serve(hosted: Arc<Hosted>, path: PathBuf) -> Result<()> {
             tracing::warn!(peer_uid = cred.uid(), "agent hosts: refused another user's process");
             continue;
         }
-        tokio::spawn(hosted.clone().connection(stream));
+        tokio::spawn(hosted.clone().connection(stream, None));
     }
 }
 

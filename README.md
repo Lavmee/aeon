@@ -106,6 +106,22 @@ Sign in to Codex on the computer that runs Aeon. Use a recent Codex CLI with App
 your account. Pick Codex for a new chat or open a saved thread. From a paired terminal,
 `aeon start codex "$PWD" "Explain this project" --mode read-only` prints the new thread's id.
 
+To control a turn started in Desktop, open Desktop through Aeon's menu bar app:
+
+1. Under **Agents › Codex**, choose **Open Desktop with Aeon**. If Desktop is running,
+   choose **Reopen with Aeon after Quit**, finish your work and quit Desktop with ⌘Q.
+   Aeon waits for you to quit, then opens it once. A turn already running on Desktop's
+   private server stays there.
+2. Look for **Desktop on shared server** in Aeon. Open the same chat on the phone.
+   Use Aeon's menu again after quitting Desktop. Opening it from Finder can start a
+   private server even while the shared server is running.
+
+This uses a launch setting tested with Desktop 26.1212.21740 (ChatGPT on this Mac).
+It can change in a Desktop update. If needed, Aeon asks Desktop's bundled CLI to start
+Codex's local App Server daemon. Codex can install a copy under
+`$CODEX_HOME/packages/app-server-daemon`. It keeps running when Aeon quits. To stop it,
+finish all shared turns, quit Desktop and run `codex app-server daemon stop`.
+
 - With a shared App Server, Aeon can follow a thread open in Desktop, answer questions and
   approvals, send a message into a running turn with **Send Now**, and stop it. The first answer
   to an approval counts. Secret questions stay in Codex.

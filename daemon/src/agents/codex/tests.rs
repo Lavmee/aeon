@@ -182,3 +182,69 @@ fn a_patch_keeps_each_files_path_and_hunk_numbers() {
     assert_eq!(tool.kind, ToolKind::Write { content: "created\n".into() });
     assert!(matches!(&log.records[3].items[0], Item::Result(r) if r.call==*id && r.call!="patch"));
 }
+
+/// Desktop starts a turn between the session list and Stop. The client must discover
+/// that exact turn on the shared server without issuing a new turn or taking a lock.
+#[tokio::test]
+async fn a_shared_server_routes_stop_even_before_the_next_poll() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::net::UnixListener;
+    use tokio_websockets::{Message, ServerBuilder};
+
+    let home = std::env::temp_dir().join(format!("aeon-ws-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    let path = home.join("s");
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = tokio::spawn(async move {
+        let (connection, _) = listener.accept().await.unwrap();
+        let (_, mut socket) = ServerBuilder::new().accept(connection).await.unwrap();
+        while let Some(frame) = socket.next().await {
+            let frame = frame.unwrap();
+            let m: Value = serde_json::from_str(frame.as_text().unwrap()).unwrap();
+            let params = &m["params"];
+            let result = match m["method"].as_str().unwrap() {
+                "initialize" => json!({"userAgent":"desktop"}),
+                "initialized" => continue,
+                "thread/list" => json!({"data":[{"id":"chat","status":{"type":"idle"}}]}),
+                "model/list" => json!({"data":[]}),
+                "thread/read" => {
+                    assert_eq!(params["threadId"], "chat");
+                    json!({"thread":{"id":"chat","status":{"type":"active"}}})
+                }
+                "thread/resume" => {
+                    assert_eq!(params, &json!({"threadId":"chat","excludeTurns":true}));
+                    json!({"thread":{"id":"chat"}})
+                }
+                "thread/turns/list" => json!({"data":[{"id":"active","status":"inProgress"}]}),
+                "turn/interrupt" => {
+                    assert_eq!(params, &json!({"threadId":"chat","turnId":"active"}));
+                    json!({})
+                }
+                method => panic!("unexpected request {method}"),
+            };
+            socket.send(Message::text(json!({"id":m["id"],"result":result}).to_string())).await.unwrap();
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let hosted = Arc::new(Hosted::load(&home, Arc::new(Desktop::default()), Arc::new(Policy::allow_all())));
+        let mut changes = hosted.changes();
+        let (rpc, version) = Rpc::open(Some(path.clone())).await.unwrap();
+        let link = hosted.clone();
+        let socket = path.clone();
+        let uploads = home.clone();
+        let adapter = tokio::spawn(async move { serve(&link, uploads, Some(socket), rpc, version).await });
+        while !hosted.knows("chat") {
+            changes.changed().await.unwrap();
+        }
+        assert_eq!(hosted.codex_socket().as_ref(), Some(&path));
+        hosted.act("chat", DesktopAction::Interrupt).await.unwrap();
+        adapter.abort();
+        server.abort();
+        while hosted.codex_socket().is_some() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+}

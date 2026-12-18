@@ -80,3 +80,8 @@
 "Choose…" = "Elegir…";
 "Auto" = "Auto";
 "Waiting for Codex CLI" = "Esperando a Codex CLI";
+"Desktop on shared server" = "Desktop en el servidor compartido";
+"Quit Desktop to reconnect it" = "Cierra Desktop para volver a conectarlo";
+"Reopen with Aeon after Quit" = "Reabrir con Aeon al salir";
+"Open Desktop with Aeon" = "Abrir Desktop con Aeon";
+"Couldn’t connect to Codex App Server" = "No se pudo conectar con Codex App Server";
