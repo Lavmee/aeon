@@ -7,6 +7,11 @@ export const NAME = 'Antigravity'
 /** Where the apps have room only for a few letters. */
 export const SHORT = 'AGY'
 export const BUNDLE_ID = 'com.google.antigravity'
+export const ORCHESTRATOR: ModelOption = {
+  value: 'gemini-pro-orchestrator-neon',
+  display_name: 'Orchestrator (Neon)',
+  description: 'Google',
+}
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const EFFORT_SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/
@@ -125,6 +130,16 @@ export function splitModelId(raw: string): { model: string; effort?: string } {
   const match = EFFORT_SUFFIX.exec(raw)
   if (!match) return { model: raw }
   return { model: match[1]!, effort: match[2]! }
+}
+
+/** The desktop records the picker's label in USER_SETTINGS_CHANGE, including the effort. */
+export function selectedModelId(models: readonly ModelOption[], label: string): string | undefined {
+  const effort = DISPLAY_EFFORT.exec(label)?.[1]?.toLowerCase()
+  const name = label.replace(DISPLAY_EFFORT, '')
+  const option = models.find(m => !m.is_default && m.display_name === name)
+  if (!option) return name === ORCHESTRATOR.display_name ? ORCHESTRATOR.value : undefined
+  if (effort && !option.effort_levels?.includes(effort)) return undefined
+  return resolveModelId(models, option.value, effort)
 }
 
 /**

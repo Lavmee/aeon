@@ -33,6 +33,21 @@ test('record line numbers follow 0-based file index even when step_index arrives
   assert.deepEqual(lines, [0, 1, 2, 3, 4, 5])
 })
 
+test('only the first model of each user turn sets the model when no selection is recorded', () => {
+  const translator = new Translator()
+  translator.record(0, { type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-xhigh' })
+  translator.record(1, { type: 'USER_INPUT', source: 'SYSTEM_SDK', content: 'Continue' })
+  translator.record(2, { type: 'PLANNER_RESPONSE', model: 'gemini-helium-high', input_tokens: 123 })
+  assert.equal(translator.lastModel, 'gemini-4-neon-xhigh')
+  assert.equal(translator.lastContextTokens, 123)
+
+  translator.record(3, { type: 'USER_INPUT', content: 'Next' })
+  translator.record(4, { type: 'PLANNER_RESPONSE' })
+  assert.equal(translator.lastModel, 'gemini-4-neon-xhigh')
+  translator.record(5, { type: 'PLANNER_RESPONSE', model: 'claude-opus-5-5-high' })
+  assert.equal(translator.lastModel, 'claude-opus-5-5-high')
+})
+
 test('decodeArgs unwraps JSON-encoded argument values', () => {
   assert.deepEqual(
     decodeArgs({

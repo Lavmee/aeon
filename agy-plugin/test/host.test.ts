@@ -20,6 +20,7 @@ const fixtures = new URL('./fixtures/', import.meta.url)
 
 class FakeLink implements Link {
   readonly sent: HostFrame[] = []
+  nextId = 1
   open = false
   events!: BridgeEvents
 
@@ -70,7 +71,7 @@ claude-opus-5-5-high  Claude Opus 5.5 (High)
     return 'hub-2.39.0'
   }
   pluginVersion(): string {
-    return '0.1.0'
+    return '0.1.1'
   }
   async listConversations(): Promise<Conversation[]> {
     return this.conversations
@@ -79,6 +80,11 @@ claude-opus-5-5-high  Claude Opus 5.5 (High)
     const conv = this.conversations.find(c => c.id === id)
     if (!conv) throw new Error(`missing ${id}`)
     return conv
+  }
+  async projectFor(cwd: string, known: ReadonlyMap<string, string>): Promise<string> {
+    if (cwd === '/work/demo/sub' && known.get('proj-1') === '/work/demo') return 'proj-1'
+    if (cwd === '/work/unrelated') throw new Error('Permission denied')
+    return 'new-project'
   }
   async createConversation(opts: { projectId: string; model?: string; prompt: string }): Promise<Conversation> {
     this.createdRequests.push(opts)
@@ -184,9 +190,8 @@ function setup() {
   return { backend, link, host }
 }
 
-let nextId = 1
 async function ask(link: FakeLink, request: HostRequest) {
-  const id = nextId++
+  const id = link.nextId++
   link.hear({ type: 'request', id, request })
   return link.reply(id)
 }
@@ -215,6 +220,62 @@ test('hello, full session list, models and commands are sent on connect', async 
   assert.equal(link.of('models')[0]?.models[0]?.value, 'default')
   assert.deepEqual(link.of('commands').map(c => c.cwd), ['/work/demo'])
   host.stop()
+})
+
+test('Orchestrator stays selected through worker steps and a reconnect until the user switches', async () => {
+  const { backend, link } = setup()
+  backend.models = parseModels('')
+  function selection(from: string, to: string): TranscriptEntry {
+    return {
+      type: 'USER_INPUT',
+      source: 'USER_EXPLICIT',
+      content: '<USER_REQUEST>Go</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\n' +
+        `The user changed setting \`Model Selection\` from ${from} to ${to}. No need to comment.\n</USER_SETTINGS_CHANGE>`,
+    }
+  }
+  const orchestrator = 'gemini-pro-orchestrator-neon'
+  backend.transcripts.set('s1', [selection('None', 'Orchestrator (Neon)')])
+  await link.connect()
+  const settings = () => link.of('sessions').at(-1)?.sessions?.find(s => s.id === 's1')?.state?.settings
+  assert.deepEqual(settings(), { model: orchestrator })
+  assert.equal(link.of('models')[0]?.models.find(m => m.value === orchestrator)?.display_name, 'Orchestrator (Neon)')
+
+  await ask(link, { type: 'follow', follow: 7, session: 's1' })
+  backend.append('s1', { type: 'PLANNER_RESPONSE', model: orchestrator })
+  backend.append('s1', { type: 'PLANNER_RESPONSE', model: 'gemini-flash-worker-agy' })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(link.of('records').at(-1)?.records.at(-1)?.line, 2)
+  await ask(link, { type: 'set_model', session: 's1' })
+  assert.deepEqual(link.of('state').at(-1)?.state.settings, { model: orchestrator })
+  link.events.lost()
+  await link.connect()
+  assert.deepEqual(settings(), { model: orchestrator })
+
+  backend.append('s1', { type: 'USER_INPUT', content: 'Continue' })
+  backend.append('s1', { type: 'PLANNER_RESPONSE', model: 'gemini-flash-worker-agy' })
+  await link.connect()
+  assert.deepEqual(settings(), { model: orchestrator })
+
+  backend.append('s1', selection('Orchestrator (Neon)', 'Gemini Neon (High)'))
+  backend.append('s1', { type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high' })
+  backend.append('s1', { type: 'PLANNER_RESPONSE', model: 'gemini-helium-high' })
+  await link.connect()
+  assert.deepEqual(settings(), { model: 'gemini-4-neon', effort: 'high' })
+})
+
+test('a desktop selection in the catalog takes precedence over the first step and its effort', async () => {
+  const { backend, link } = setup()
+  backend.transcripts.set('s1', [
+    {
+      type: 'USER_INPUT',
+      content: '<USER_REQUEST>Go</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\n' +
+        'The user changed setting `Model Selection` from None to Claude Opus 5.5 (High).\n</USER_SETTINGS_CHANGE>',
+    },
+    { type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-low', input_tokens: 2000 },
+  ])
+  await link.connect()
+  assert.deepEqual(link.of('sessions')[0]?.sessions?.[0]?.state?.settings, { model: 'claude-opus-5-5', effort: 'high' })
+  assert.equal(link.of('context')[0]?.window, 200_000)
 })
 
 test('follow sends backlog before reply, streams new lines, and stops on unfollow', async () => {
@@ -293,7 +354,8 @@ test('history, image, search, set_model, prompt, create, cancel, compact and uns
     message: 'm9',
     text: 'Fail',
   })
-  assert.ok(unknownCreate.error?.includes('Open this folder as a project'))
+  assert.equal(unknownCreate.error, 'Permission denied')
+  assert.equal(backend.createdRequests.length, 1)
 
   await ask(link, { type: 'cancel', session: 's1' })
   assert.ok(backend.cancelMarkers.has('s1'))

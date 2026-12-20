@@ -20,6 +20,7 @@ declare module 'node:fs' {
   export function writeFileSync(path: URL | string, data: string): void
   export function readdirSync(path: URL | string): string[]
   export function mkdtempSync(prefix: string): string
+  export function symlinkSync(target: string, path: string): void
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void
   export function existsSync(path: string): boolean
