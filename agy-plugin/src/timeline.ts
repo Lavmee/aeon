@@ -1,7 +1,8 @@
 // Antigravity's `transcript.jsonl` translated into Aeon timeline records, keyed by 0-based file
 // line index (never `step_index`, which can arrive out of order during parallel tool steps).
 
-import type { CallResult, Item, Meta, Picture, Record } from './protocol.ts'
+import { selectedModelId } from './catalog.ts'
+import type { CallResult, Item, Meta, ModelOption, Picture, Record } from './protocol.ts'
 import { type Args, decodeArgs, toolOf } from './tools.ts'
 
 export interface TranscriptMedia {
@@ -40,6 +41,15 @@ interface PendingCall {
 const USER_REQUEST_RE = /<USER_REQUEST>\r?\n?([\s\S]*?)\r?\n?<\/USER_REQUEST>/
 const METADATA_TAG_RE = /<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>/g
 const TIMESTAMPS_RE = /^(?:Created At|Completed At): [^\n]*\n?/gm
+
+function modelSelection(content: string, models: readonly ModelOption[]): string | undefined {
+  // Ignore examples of settings changes quoted inside the user's request.
+  const end = content.lastIndexOf('</USER_REQUEST>')
+  if (end < 0) return undefined
+  const metadata = content.slice(end + '</USER_REQUEST>'.length)
+  const match = /<USER_SETTINGS_CHANGE>\s*The user changed setting `Model Selection` from .+? to (.+?)\.(?:\s|<)/.exec(metadata)
+  return match ? selectedModelId(models, match[1]!) : undefined
+}
 
 /**
  * Strips Antigravity's XML framing (`<USER_REQUEST>`, `<ADDITIONAL_METADATA>`,
@@ -102,12 +112,15 @@ function contextTokensOf(entry: TranscriptEntry): number | undefined {
 export class Translator {
   private readonly pending: PendingCall[] = []
   private readonly cwd: string | undefined
+  private readonly models: readonly ModelOption[]
+  private needsModel = true
   lastModel: string | undefined
   lastContextTokens: number | undefined
   lastError: string | undefined
 
-  constructor(cwd?: string) {
+  constructor(cwd?: string, models: readonly ModelOption[] = []) {
     this.cwd = cwd
+    this.models = models
   }
 
   record(line: number, entry: TranscriptEntry): Record {
@@ -128,7 +141,11 @@ export class Translator {
     switch (entry.type) {
       case 'USER_INPUT': {
         if (entry.source !== undefined && entry.source !== 'USER_EXPLICIT') return []
-        const text = typeof entry.content === 'string' ? cleanUserInput(entry.content) : ''
+        const content = typeof entry.content === 'string' ? entry.content : ''
+        const selected = modelSelection(content, this.models)
+        this.needsModel = selected === undefined
+        if (selected !== undefined) this.lastModel = selected
+        const text = cleanUserInput(content)
         const pictures = picturesOf(entry)
         if (text === '' && pictures.length === 0) return []
         this.lastError = undefined
@@ -137,7 +154,11 @@ export class Translator {
 
       case 'PLANNER_RESPONSE': {
         const items: Item[] = []
-        if (typeof entry.model === 'string' && entry.model !== '') this.lastModel = entry.model
+        // Later steps can run on workers. Only the first model can stand in for a missing selection.
+        if (this.needsModel && typeof entry.model === 'string' && entry.model !== '' && entry.model !== 'gemini-flash-worker-agy') {
+          this.lastModel = entry.model
+          this.needsModel = false
+        }
         if (typeof entry.thinking === 'string' && entry.thinking.trim() !== '') {
           items.push({ type: 'thinking', text: entry.thinking })
         }

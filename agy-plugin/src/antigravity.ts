@@ -9,6 +9,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { parseModels } from './catalog.ts'
+import { Projects } from './projects.ts'
 import type { ModelOption } from './protocol.ts'
 import type { TranscriptEntry } from './timeline.ts'
 
@@ -49,6 +50,7 @@ export interface AntigravityBackend {
   pluginVersion(): string
   listConversations(): Promise<Conversation[]>
   getConversation(id: string): Promise<Conversation>
+  projectFor(cwd: string, known: ReadonlyMap<string, string>): Promise<string>
   createConversation(opts: { projectId: string; model?: string; prompt: string }): Promise<Conversation>
   getMetadata(id: string): Promise<ConversationMetadata>
   sendMessage(id: string, text: string, model?: string): Promise<void>
@@ -61,12 +63,14 @@ export interface AntigravityBackend {
 }
 
 export class LiveAntigravity implements AntigravityBackend {
+  private readonly projects: Projects
   private readonly appDataDir: string
   private readonly cancelDir: string
   private readonly pluginVer: string
 
   constructor() {
     this.appDataDir = process.env.ANTIGRAVITY_APP_DATA_DIR ?? join(homedir(), '.gemini', 'antigravity')
+    this.projects = new Projects(join(dirname(this.appDataDir), 'config', 'projects'))
     this.cancelDir = process.env.AEON_AGY_CANCEL_DIR ?? join(this.appDataDir, 'aeon-agy', 'cancel')
     this.pluginVer = readPluginVersion()
   }
@@ -96,6 +100,10 @@ export class LiveAntigravity implements AntigravityBackend {
   async getConversation(id: string): Promise<Conversation> {
     const res = await this.rpc<{ conversation?: Conversation } & Conversation>('GetConversation', { conversationId: id })
     return res.conversation ?? res
+  }
+
+  projectFor(cwd: string, known: ReadonlyMap<string, string>): Promise<string> {
+    return this.projects.forFolder(cwd, known)
   }
 
   async createConversation(opts: { projectId: string; model?: string; prompt: string }): Promise<Conversation> {
@@ -362,8 +370,8 @@ function readPluginVersion(): string {
   try {
     const manifestPath = fileURLToPath(new URL('../plugin.json', import.meta.url))
     const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: string }
-    return parsed.version ?? '0.1.0'
+    return parsed.version ?? '0.1.1'
   } catch {
-    return '0.1.0'
+    return '0.1.1'
   }
 }

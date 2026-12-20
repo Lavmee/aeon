@@ -20,7 +20,7 @@ changes:
 
 | Tier | Harness | How it connects | Support & status |
 | --- | --- | --- | --- |
-| **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in open projects, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
+| **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in a folder you choose, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
 | **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
 | Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Follow open Desktop chats and queue messages without restarting Desktop. The optional Aeon plugin adds command approvals, Send Now and a Stop request at the next tool call. |
 | **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
@@ -78,11 +78,15 @@ Automatically, Only Check, Don't Check). `--mode auto` is the default. The scrip
 ## Antigravity Desktop App (the `aeon-agy` plugin)
 
 With Antigravity Desktop App on the Mac, the phone works in its sessions too. The list shows them
-beside the other agents, marked "Antigravity", and a new session starts in any project already open
-in Antigravity. The `aeon-agy` plugin ([agy-plugin/](agy-plugin/)) runs as a sidecar with a
+beside the other agents, marked "Antigravity". To start a session, choose a folder on the Mac.
+When you send the first message, Aeon uses the closest Antigravity project that contains the folder.
+If there is none, Aeon adds a project for that folder in `~/.gemini/config/projects/`. If you moved
+the folder, the old project keeps its own sessions and permissions.
+
+The `aeon-agy` plugin ([agy-plugin/](agy-plugin/)) runs as a sidecar with a
 `PreInvocation` hook and serves Antigravity's sessions to the daemon over `agents.sock`:
 
-- live transcripts, new sessions in open Antigravity projects, messages, model and effort,
+- live transcripts, new sessions, messages, model and effort,
   `/compact`, Stop (through the `PreInvocation` cancel hook), search, images, and pinned order;
 - Antigravity must be running; permission modes, remote approval and question cards, and editing or
   unsending queued messages aren't exposed by Antigravity's API yet.
@@ -597,7 +601,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Claude Code's mod API is in early access and may change between versions. So may DeepSeek
   Harness's plugin API: the plugin's `engines.dsh` names the DSH versions it takes.
 - DeepSeek Harness's plan mode isn't one of its permission presets, and the phone doesn't show it.
-- Antigravity Desktop App must be running with the target folder opened as a project, and
+- Antigravity Desktop App must be running, and
   Antigravity's API doesn't expose permission modes, remote approval and question cards, or editing
   and unsending queued messages yet.
 - A run started from the phone outlives its stream: if the connection drops mid-turn (the app went

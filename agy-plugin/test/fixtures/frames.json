@@ -9,7 +9,7 @@
       "workspaces": true
     },
     "version": "hub-2.39.0",
-    "plugin": "0.1.0",
+    "plugin": "0.1.1",
     "protocol": 1,
     "launch": {
       "type": "mac_app",
@@ -134,7 +134,7 @@
   },
   {
     "type": "reply",
-    "id": 2,
+    "id": 1,
     "value": {
       "records": [
         {
@@ -155,7 +155,7 @@
   },
   {
     "type": "reply",
-    "id": 3,
+    "id": 2,
     "value": {
       "media_type": "image/png",
       "data": "base64:file:///work/demo/pic.png"
@@ -163,7 +163,7 @@
   },
   {
     "type": "reply",
-    "id": 4,
+    "id": 3,
     "value": {
       "messages": [
         {
@@ -195,7 +195,7 @@
   },
   {
     "type": "reply",
-    "id": 5
+    "id": 4
   },
   {
     "type": "state",
@@ -211,7 +211,7 @@
   },
   {
     "type": "reply",
-    "id": 6
+    "id": 5
   },
   {
     "type": "sessions",
@@ -276,19 +276,19 @@
   },
   {
     "type": "reply",
-    "id": 7,
+    "id": 6,
     "value": {
       "session": "conv-created-1"
     }
   },
   {
     "type": "reply",
-    "id": 8,
-    "error": "Open this folder as a project in Antigravity first"
+    "id": 7,
+    "error": "Permission denied"
   },
   {
     "type": "reply",
-    "id": 9
+    "id": 8
   },
   {
     "type": "state",
@@ -321,16 +321,16 @@
   },
   {
     "type": "reply",
-    "id": 10
+    "id": 9
   },
   {
     "type": "reply",
-    "id": 11,
+    "id": 10,
     "error": "Antigravity doesn't change permission modes from Aeon"
   },
   {
     "type": "reply",
-    "id": 12,
+    "id": 11,
     "error": "Antigravity doesn't edit or unsend queued messages"
   }
 ]

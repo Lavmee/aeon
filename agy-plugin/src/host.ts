@@ -2,13 +2,14 @@
 // protocol.
 
 import { homedir } from 'node:os'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 
 import type { AntigravityBackend, Conversation } from './antigravity.ts'
 import type { BridgeEvents, Link, Logger } from './bridge.ts'
 import {
   BUNDLE_ID,
   NAME,
+  ORCHESTRATOR,
   agentInfo,
   defaultCommands,
   resolveModelId,
@@ -102,7 +103,6 @@ export class Host {
     })
     this.models = await this.backend.listModels()
     await this.refreshList(true)
-    this.send({ type: 'models', models: this.models })
     if (this.announcedCommandCwds.size === 0) {
       const fallback = homedir()
       this.announcedCommandCwds.add(fallback)
@@ -134,6 +134,7 @@ export class Host {
     const nextListed = new Map<string, HostSession>()
     const changed: HostSession[] = []
     let pinOrder = 0
+    let usesOrchestrator = false
 
     for (const conv of conversations) {
       if (conv.annotations?.archived === true) continue
@@ -188,6 +189,7 @@ export class Host {
       const pinned = conv.annotations?.pinned === true ? pinOrder++ : undefined
       const session = this.buildHostSession(conv, extra, pinned)
       nextListed.set(conv.id, session)
+      if (session.state?.settings?.model === ORCHESTRATOR.value) usesOrchestrator = true
 
       const prev = this.listed.get(conv.id)
       if (!full && (prev === undefined || !sessionsEqual(prev, session))) {
@@ -215,12 +217,17 @@ export class Host {
         ...(removed.length > 0 ? { removed } : {}),
       })
     }
+
+    // Desktop can use Orchestrator even when the CLI can't list the account's models.
+    const addOrchestrator = usesOrchestrator && !this.models.some(m => m.value === ORCHESTRATOR.value)
+    if (addOrchestrator) this.models = [...this.models, ORCHESTRATOR]
+    if (full || addOrchestrator) this.send({ type: 'models', models: this.models })
   }
 
   private async syncTranscriptSummary(id: string, extra: SessionExtra): Promise<void> {
     const entries = await this.backend.readTranscript(id)
     if (entries.length === 0) return
-    const translator = new Translator(extra.cwd)
+    const translator = new Translator(extra.cwd, this.models)
     entries.forEach((entry, idx) => translator.record(idx, entry))
     extra.lastModel = translator.lastModel
     extra.lastError = translator.lastError
@@ -362,7 +369,7 @@ export class Host {
 
     const extra = this.extraOf(sessionId)
     const entries = await this.backend.readTranscript(sessionId)
-    const translator = new Translator(extra.cwd)
+    const translator = new Translator(extra.cwd, this.models)
     const allRecords = entries.map((entry, idx) => translator.record(idx, entry))
 
     if (translator.lastModel !== undefined) extra.lastModel = translator.lastModel
@@ -470,10 +477,7 @@ export class Host {
   }
 
   private async create(request: Extract<HostRequest, { type: 'create' }>): Promise<{ session: string }> {
-    const projectId = await this.resolveProjectId(request.cwd)
-    if (projectId === undefined) {
-      throw new Error('Open this folder as a project in Antigravity first')
-    }
+    const projectId = await this.backend.projectFor(request.cwd, this.projectCwds)
     const modelId = resolveModelId(this.models, request.model, request.effort)
     const conv = await this.backend.createConversation({
       projectId,
@@ -594,25 +598,6 @@ export class Host {
   }
 
   // MARK: Helpers
-
-  private async resolveProjectId(cwd: string): Promise<string | undefined> {
-    if (this.projectCwds.size === 0) {
-      await this.refreshList(false).catch(() => {})
-    }
-    const target = resolve(cwd)
-    let bestId: string | undefined
-    let bestLen = -1
-    for (const [projectId, workspaceCwd] of this.projectCwds.entries()) {
-      const root = resolve(workspaceCwd)
-      if (target === root || target.startsWith(root + sep)) {
-        if (root.length > bestLen) {
-          bestLen = root.length
-          bestId = projectId
-        }
-      }
-    }
-    return bestId
-  }
 
   private extraOf(id: string): SessionExtra {
     let extra = this.extras.get(id)

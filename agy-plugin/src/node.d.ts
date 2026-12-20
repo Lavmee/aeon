@@ -1,6 +1,10 @@
 // Node built-in APIs used by the plugin, declared here so the package compiles with no
 // dependencies installed.
 
+declare module 'node:crypto' {
+  export function randomUUID(): string
+}
+
 declare module 'node:net' {
   export interface Socket {
     setEncoding(encoding: 'utf8'): this
@@ -22,6 +26,7 @@ declare module 'node:path' {
   export function join(...paths: string[]): string
   export function dirname(path: string): string
   export function basename(path: string): string
+  export function isAbsolute(path: string): boolean
   export function resolve(...paths: string[]): string
   export function extname(path: string): string
   export const sep: string
@@ -29,6 +34,7 @@ declare module 'node:path' {
 
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string
+  export function pathToFileURL(path: string): URL
 }
 
 declare module 'node:fs' {
@@ -46,7 +52,9 @@ declare module 'node:fs' {
 declare module 'node:fs/promises' {
   export function readFile(path: string): Promise<Uint8Array>
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
-  export function writeFile(path: string, data: string): Promise<void>
+  export function readdir(path: string): Promise<string[]>
+  export function stat(path: string): Promise<{ isDirectory(): boolean }>
+  export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<void>
   export function unlink(path: string): Promise<void>
   export function realpath(path: string): Promise<string>

@@ -1,6 +1,6 @@
 {
   "name": "aeon-agy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Serves Antigravity sessions to Aeon's daemon, for the Aeon apps on the phone and the Mac",
   "license": "MIT OR Apache-2.0",
   "type": "module",
