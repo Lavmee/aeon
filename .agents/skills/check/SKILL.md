@@ -20,7 +20,7 @@ scripts/check-linux.sh             # on a Mac, after a change to code under cfg(
 ```
 
 - The Rust version is the one `rust-toolchain.toml` pins; rustup fetches it by itself. cargo-deny
-  is the version CI takes: `cargo install --locked cargo-deny@0.20.2`.
+  is the version CI takes: `cargo install --locked cargo-deny@0.22.3`.
 - The workspace denies `unsafe` and `foo/mod.rs` (`[workspace.lints]` in `Cargo.toml`), and broken
   links in doc comments.
 - `scripts/check-linux.sh` runs `cargo check` in the push relay's build image, in Docker.

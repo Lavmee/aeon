@@ -127,7 +127,7 @@ jobs:
 
       # For the DeepSeek Harness plugin, which the app carries as JavaScript.
       - name: TypeScript
-        run: npm install --global typescript@7.0.2
+        run: npm install --global typescript@7.1.2
 
       - name: Aeon.app
         run: scripts/build-app.sh --universal --sign "$IDENTITY"
