@@ -98,8 +98,8 @@ jobs:
       - name: Rust from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
       # Built once into the runner user's cargo and kept: the version is the one the check skill names.
-      - name: cargo-deny 0.20.2
-        run: cargo deny --version 2>/dev/null | grep -qx 'cargo-deny 0.20.2' || cargo install --locked cargo-deny@0.20.2
+      - name: cargo-deny 0.22.3
+        run: cargo deny --version 2>/dev/null | grep -qx 'cargo-deny 0.22.3' || cargo install --locked cargo-deny@0.22.3
       - name: Advisories
         run: cargo deny --locked check advisories
       # Licenses, bans and sources by deny.toml; the app's Licenses screen against Cargo.lock.

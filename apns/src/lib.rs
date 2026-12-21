@@ -71,16 +71,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// An HTTP client for APNs: HTTP/2 where the server speaks it, rustls on ring with the system's
-/// trusted roots.
+/// An HTTP client for APNs with HTTP/2 and the system's trusted roots.
 pub fn client() -> anyhow::Result<reqwest::Client> {
     client_builder().build().context("building the HTTP client")
 }
 
-/// What [`client`] builds, for a client of other settings (a policy for redirects): it is
-/// reqwest's own builder once rustls has its crypto provider, which it needs before any build.
+/// The same settings as [`client`] for callers that need their own redirect policy.
 pub fn client_builder() -> reqwest::ClientBuilder {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().timeout(Duration::from_secs(15))
 }
 
