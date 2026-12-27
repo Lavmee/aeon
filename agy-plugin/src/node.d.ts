@@ -54,6 +54,11 @@ declare module 'node:fs/promises' {
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readdir(path: string): Promise<string[]>
   export function stat(path: string): Promise<{ isDirectory(): boolean }>
+  export function open(path: string, flags: 'r'): Promise<{
+    stat(): Promise<{ size: number }>
+    read(bytes: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>
+    close(): Promise<void>
+  }>
   export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<void>
   export function unlink(path: string): Promise<void>

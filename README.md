@@ -20,7 +20,7 @@ changes:
 
 | Tier | Harness | How it connects | Support & status |
 | --- | --- | --- | --- |
-| **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in a folder you choose, messages, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Not yet exposed by Antigravity's API: permission modes, remote approval/question cards, and editing or unsending queued messages. |
+| **Tier 1 (target)** | **Antigravity Desktop App** (`agy`) | `aeon-agy` sidecar plugin ([agy-plugin/](agy-plugin/)) over `agents.sock` | Primary focus, actively built toward full coverage. Today: live sessions and transcripts, new sessions in a folder you choose, messages, answers to questions, model and effort, `/compact`, Stop (via the `PreInvocation` hook), search, images, and pinned order. Permission modes, approvals and changes to queued messages stay on the Mac. |
 | **Tier 2** | **DeepSeek Harness** (`dsh`) | `aeon-dsh` plugin ([dsh-plugin/](dsh-plugin/)) over `agents.sock` | Actively maintained on macOS. Messages, Stop, queued messages and "Send Now", compaction, permission presets, model and effort, approvals and questions synced with DSH's window, and launching DSH in the background when closed. macOS only; no plan mode. |
 | Preview | **Codex and Codex Desktop** (`codex`) | Built-in [App Server client](daemon/src/agents/codex.rs), off by default | Saved threads, search, new sessions, model and effort, attachments, changes, approvals, questions, Stop, queued messages and compaction. Follow open Desktop chats and queue messages without restarting Desktop. The optional Aeon plugin adds command approvals, Send Now and a Stop request at the next tool call. |
 | **Tier 3** | **Claude Code** (`cc`) | Built-in CLI runner + `aeon` mod ([plugin/](plugin/)) over `bridge.sock` | Full existing integration stays in the repository (macOS desktop, terminal, headless `claude -p`, Linux server, permissions/questions/plans, queued messages and "Send Now", compaction, limits, pinning, Claude Sync), now in maintenance mode: the author's Anthropic account was banned without a stated reason and support has not responded, so new Claude Code features and prompt fixes for upstream changes are no longer guaranteed. Pull requests are welcome (see "Claude Code (Tier 3)" below). |
@@ -88,8 +88,8 @@ The `aeon-agy` plugin ([agy-plugin/](agy-plugin/)) runs as a sidecar with a
 
 - live transcripts, new sessions, messages, model and effort,
   `/compact`, Stop (through the `PreInvocation` cancel hook), search, images, and pinned order;
-- Antigravity must be running; permission modes, remote approval and question cards, and editing or
-  unsending queued messages aren't exposed by Antigravity's API yet.
+- when Antigravity asks questions, you can pick options, write your own answers or skip questions
+  on the phone. Answering on the Mac closes the card on the phone too.
 
 Installing: choose "Add Aeon to Antigravity" in the Aeon menu; after an update of Aeon brings a
 newer plugin, the menu says "Update Aeon in Antigravity". From a clone, with `tsc` installed:
@@ -99,8 +99,8 @@ scripts/install-agy-plugin.sh
 ```
 
 This puts the plugin in `~/.gemini/config/plugins/aeon` and enables the `aeon/aeon-agy` sidecar in
-`~/.gemini/config/config.json`. The plugin reads no Antigravity sign-in data and talks only to the
-daemon on the Mac.
+`~/.gemini/config/config.json`. The plugin reads no Antigravity sign-in data. It talks to
+Antigravity's local language server and the Aeon daemon on the Mac.
 
 ## Codex and Codex Desktop
 
@@ -601,9 +601,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Claude Code's mod API is in early access and may change between versions. So may DeepSeek
   Harness's plugin API: the plugin's `engines.dsh` names the DSH versions it takes.
 - DeepSeek Harness's plan mode isn't one of its permission presets, and the phone doesn't show it.
-- Antigravity Desktop App must be running, and
-  Antigravity's API doesn't expose permission modes, remote approval and question cards, or editing
-  and unsending queued messages yet.
+- Antigravity Desktop App must be running. Change permission modes, approve tools and edit or
+  unsend queued messages on the Mac. If Antigravity doesn't give the plugin a waiting question
+  with distinct choices, answer it on the Mac too.
 - A run started from the phone outlives its stream: if the connection drops mid-turn (the app went
   to the background), Claude goes on, its questions wait for the phone up to an hour, and the
   phone, back, takes the run over (`attach_run`): the questions, Stop and the live line come back.

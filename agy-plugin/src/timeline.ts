@@ -36,6 +36,18 @@ export interface TranscriptEntry {
 interface PendingCall {
   id: string
   name: string
+  questions?: string[]
+}
+
+/** The transcript numbers answers from one, including when an answer spans several lines. */
+function answersOf(questions: string[], output: string): CallResult['answers'] {
+  const answers = []
+  for (const match of output.matchAll(/(?:^|\n)A(\d+):[ \t]*([\s\S]*?)(?=\nA\d+:|$)/g)) {
+    const question = questions[Number(match[1]) - 1]
+    const answer = match[2]?.trim()
+    if (question && answer) answers.push({ question, answer })
+  }
+  return answers.length ? answers : undefined
 }
 
 const USER_REQUEST_RE = /<USER_REQUEST>\r?\n?([\s\S]*?)\r?\n?<\/USER_REQUEST>/
@@ -169,23 +181,31 @@ export class Translator {
         const stepId = entry.step_index ?? line
         calls.forEach((call, index) => {
           const id = `s${stepId}-${index}`
-          const args = decodeArgs(call.args)
-          this.pending.push({ id, name: call.name })
-          items.push({ type: 'call', id, tool: toolOf(call.name, args) })
+          const tool = toolOf(call.name, decodeArgs(call.args))
+          const questions = tool.kind === 'question' ? tool.questions.map(q => q.question) : undefined
+          this.pending.push({ id, name: call.name, questions })
+          items.push({ type: 'call', id, tool })
         })
         return items
       }
 
       case 'GENERIC': {
-        const call = this.pending.shift()
+        const rawOutput = typeof entry.content === 'string' ? cleanToolOutput(entry.content) : ''
+        // Other tools in the same batch can finish while the question waits on the person.
+        const isAnswer = /^(?:Duration: [^\n]*\n)?A\d+:/.test(rawOutput)
+        const index = this.pending.findIndex(c => (c.questions !== undefined) === isAnswer)
+        const [call] = this.pending.splice(Math.max(0, index), 1)
         const callId = call?.id ?? `g${entry.step_index ?? line}`
         const isError = (typeof entry.error === 'string' && entry.error !== '') || entry.status === 'ERROR'
-        const rawOutput = typeof entry.content === 'string' ? cleanToolOutput(entry.content) : ''
         const output = isError && typeof entry.error === 'string' && entry.error !== ''
           ? (rawOutput !== '' ? `${entry.error}\n${rawOutput}` : entry.error)
           : rawOutput
         const pictures = picturesOf(entry)
         const result: CallResult = { call: callId, output }
+        if (call?.questions && !isError) {
+          const answers = answersOf(call.questions, output)
+          if (answers) result.answers = answers
+        }
         if (isError) result.error = true
         if (pictures.length > 0) result.pictures = pictures
         if (call?.name === 'write_file' && !isError) result.hunks = []

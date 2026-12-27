@@ -9,7 +9,7 @@
       "workspaces": true
     },
     "version": "hub-2.39.0",
-    "plugin": "0.1.1",
+    "plugin": "0.1.2",
     "protocol": 1,
     "launch": {
       "type": "mac_app",
@@ -127,6 +127,81 @@
     ]
   },
   {
+    "type": "decision",
+    "session": "s1",
+    "id": "trajectory:941:1",
+    "call": "s939-1",
+    "tool_name": "ask_question",
+    "input": {
+      "questions": [
+        {
+          "question": "Where?",
+          "options": [
+            {
+              "label": "Mac"
+            },
+            {
+              "label": "Phone"
+            }
+          ],
+          "multi_select": true
+        },
+        {
+          "question": "When?"
+        },
+        {
+          "question": "Commit?",
+          "options": [
+            {
+              "label": "No"
+            }
+          ]
+        }
+      ]
+    },
+    "tool": {
+      "name": "ask_question",
+      "kind": "question",
+      "questions": [
+        {
+          "question": "Where?",
+          "options": [
+            {
+              "label": "Mac"
+            },
+            {
+              "label": "Phone"
+            }
+          ],
+          "multi_select": true
+        },
+        {
+          "question": "When?"
+        },
+        {
+          "question": "Commit?",
+          "options": [
+            {
+              "label": "No"
+            }
+          ]
+        }
+      ]
+    },
+    "ask": {
+      "kind": "questions",
+      "offers": [
+        {
+          "type": "answers"
+        },
+        {
+          "type": "deny"
+        }
+      ]
+    },
+    "beside": true
+  },
+  {
     "type": "context",
     "session": "s1",
     "tokens": 1500,
@@ -208,6 +283,11 @@
         "effort": "low"
       }
     }
+  },
+  {
+    "type": "settled",
+    "session": "s1",
+    "id": "trajectory:941:1"
   },
   {
     "type": "reply",
