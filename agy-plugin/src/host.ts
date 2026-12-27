@@ -18,6 +18,7 @@ import {
 } from './catalog.ts'
 import type { DaemonFrame, HostFrame, HostRequest, HostSession, MessageHit, ModelOption, Record, SessionState, Settings } from './protocol.ts'
 import { PROTOCOL } from './protocol.ts'
+import { type Card, decision, interaction } from './questions.ts'
 import { Translator, cleanUserInput, imagesOf } from './timeline.ts'
 
 /** Polling cadence for conversation list and runState updates from ConversationService. */
@@ -49,6 +50,12 @@ interface SessionExtra {
   overrideEffort?: string
 }
 
+interface PendingQuestion {
+  session: string
+  card: Card
+  answered: boolean
+}
+
 export class Host {
   private readonly backend: AntigravityBackend
   private readonly log: Logger
@@ -58,6 +65,8 @@ export class Host {
   private readonly extras = new Map<string, SessionExtra>()
   private readonly projectCwds = new Map<string, string>()
   private readonly follows = new Map<number, FollowState>()
+  private readonly questions = new Map<string, PendingQuestion>()
+  private nextQuestion = 1
   private models: ModelOption[] = []
   private readonly announcedCommandCwds = new Set<string>()
   private pollTimer?: ReturnType<typeof setInterval>
@@ -87,6 +96,7 @@ export class Host {
   }
 
   private endFollows(): void {
+    this.questions.clear()
     for (const f of this.follows.values()) f.stopWatch()
     this.follows.clear()
   }
@@ -222,6 +232,62 @@ export class Host {
     const addOrchestrator = usesOrchestrator && !this.models.some(m => m.value === ORCHESTRATOR.value)
     if (addOrchestrator) this.models = [...this.models, ORCHESTRATOR]
     if (full || addOrchestrator) this.send({ type: 'models', models: this.models })
+
+    // A question can already be waiting when the phone opens the session.
+    const active = new Set([...nextListed.values()].filter(s => s.state?.busy).map(s => s.id))
+    for (const [id, pending] of this.questions) {
+      if (!active.has(pending.session)) this.settle(id, pending)
+    }
+    await Promise.all([...active].map(async session => {
+      try {
+        const cards = await this.backend.waitingQuestions(session)
+        if (this.bridge.connected()) this.syncQuestions(session, cards)
+      } catch (error) {
+        this.warn('reading questions failed', error)
+      }
+    }))
+  }
+
+  private syncQuestions(session: string, cards: Card[]): void {
+    const unseen = new Set(cards)
+    for (const [id, pending] of this.questions) {
+      if (pending.session !== session) continue
+      const current = cards.find(c => sameCard(c, pending.card))
+      if (current) unseen.delete(current)
+      else this.settle(id, pending)
+    }
+    for (const card of unseen) {
+      const id = `${card.trajectoryId}:${card.stepIndex}:${this.nextQuestion++}`
+      this.questions.set(id, { session, card, answered: false })
+      this.send({ type: 'decision', ...decision(session, id, card) })
+    }
+  }
+
+  private settle(id: string, pending: PendingQuestion): void {
+    this.questions.delete(id)
+    this.send({ type: 'settled', session: pending.session, id })
+  }
+
+  private async decide({ session, id, reply }: Extract<DaemonFrame, { type: 'decide' }>): Promise<void> {
+    const pending = this.questions.get(id)
+    if (!pending || pending.session !== session || pending.answered) return
+    pending.answered = true
+    if (reply.type === 'pass') return
+    try {
+      // The desktop may have answered since the last poll. Never apply an old choice to a
+      // different question, even when the same tool is called again with the same labels.
+      const cards = await this.backend.waitingQuestions(session)
+      if (this.questions.get(id) !== pending) return
+      if (!cards.some(c => sameCard(c, pending.card))) {
+        this.settle(id, pending)
+        return
+      }
+      await this.backend.answerQuestions(session, interaction(pending.card, reply))
+    } catch (error) {
+      // The daemon consumes each reply once. A still waiting card gets a fresh id next poll.
+      if (this.questions.get(id) === pending) this.settle(id, pending)
+      this.warn('answering questions failed', error)
+    }
   }
 
   private async syncTranscriptSummary(id: string, extra: SessionExtra): Promise<void> {
@@ -316,6 +382,7 @@ export class Host {
         break
       }
       case 'decide':
+        void this.decide(frame)
         break
     }
   }
@@ -615,6 +682,11 @@ export class Host {
   private warn(message: string, error: unknown): void {
     this.log.warn(`aeon: ${message}: ${wordsOf(error)}`)
   }
+}
+
+function sameCard(a: Card, b: Card): boolean {
+  return a.trajectoryId === b.trajectoryId && a.stepIndex === b.stepIndex && a.call === b.call &&
+    JSON.stringify(a.questions) === JSON.stringify(b.questions)
 }
 
 function isRunning(conv: Conversation): boolean {

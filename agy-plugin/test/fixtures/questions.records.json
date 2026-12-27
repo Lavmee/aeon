@@ -1,0 +1,72 @@
+[
+  {
+    "line": 0,
+    "items": [
+      {
+        "type": "call",
+        "id": "s7-0",
+        "tool": {
+          "name": "ask_question",
+          "kind": "question",
+          "questions": [
+            {
+              "question": "Which?",
+              "options": [
+                {
+                  "label": "A"
+                },
+                {
+                  "label": "B"
+                }
+              ]
+            },
+            {
+              "question": "Why?"
+            }
+          ]
+        }
+      },
+      {
+        "type": "call",
+        "id": "s7-1",
+        "tool": {
+          "name": "read_file",
+          "subject": {
+            "path": "/demo"
+          },
+          "kind": "read"
+        }
+      }
+    ]
+  },
+  {
+    "line": 1,
+    "items": [
+      {
+        "type": "result",
+        "call": "s7-1",
+        "output": "File contents"
+      }
+    ]
+  },
+  {
+    "line": 2,
+    "items": [
+      {
+        "type": "result",
+        "call": "s7-0",
+        "output": "Duration: 12m28s\nA1: B\nA2: First line\nSecond line",
+        "answers": [
+          {
+            "question": "Which?",
+            "answer": "B"
+          },
+          {
+            "question": "Why?",
+            "answer": "First line\nSecond line"
+          }
+        ]
+      }
+    ]
+  }
+]

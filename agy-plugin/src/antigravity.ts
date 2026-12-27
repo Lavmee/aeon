@@ -3,7 +3,7 @@
 
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, watch } from 'node:fs'
-import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,12 +11,14 @@ import { fileURLToPath } from 'node:url'
 import { parseModels } from './catalog.ts'
 import { Projects } from './projects.ts'
 import type { ModelOption } from './protocol.ts'
+import { type Card, type Interaction, type Step, waitingCards } from './questions.ts'
 import type { TranscriptEntry } from './timeline.ts'
 
 const HTTP_TIMEOUT_MS = 15_000
 const CLI_TIMEOUT_MS = 20_000
 const FULL_TRANSCRIPT_LIMIT_BYTES = 20 * 1024 * 1024
 const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/
+const LANGUAGE_SERVER = 'exa.language_server_pb.LanguageServerService'
 
 export interface Conversation {
   id: string
@@ -54,6 +56,8 @@ export interface AntigravityBackend {
   createConversation(opts: { projectId: string; model?: string; prompt: string }): Promise<Conversation>
   getMetadata(id: string): Promise<ConversationMetadata>
   sendMessage(id: string, text: string, model?: string): Promise<void>
+  waitingQuestions(id: string): Promise<Card[]>
+  answerQuestions(id: string, interaction: Interaction): Promise<void>
   listModels(): Promise<ModelOption[]>
   readTranscript(id: string): Promise<TranscriptEntry[]>
   watchTranscript(id: string, onChange: () => void): () => void
@@ -141,6 +145,21 @@ export class LiveAntigravity implements AntigravityBackend {
     if (model !== undefined) args.push(`--model=${model}`)
     args.push(id, text)
     await runCli(agentapiBin(), args)
+  }
+
+  async waitingQuestions(id: string): Promise<Card[]> {
+    // The transcript stops changing while the desktop waits. Only ask the language server
+    // for the latest batch of tools, and only when that batch includes a question.
+    const planner = await questionStep(this.transcriptPath(id, false))
+    if (planner === undefined) return []
+    const { steps } = await this.rpc<{ steps?: Step[] }>(
+      'GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: planner }, LANGUAGE_SERVER,
+    )
+    return waitingCards(id, planner, steps ?? [])
+  }
+
+  async answerQuestions(id: string, interaction: Interaction): Promise<void> {
+    await this.rpc('HandleCascadeUserInteraction', { cascadeId: id, interaction }, LANGUAGE_SERVER)
   }
 
   async listModels(): Promise<ModelOption[]> {
@@ -264,11 +283,11 @@ export class LiveAntigravity implements AntigravityBackend {
     }
   }
 
-  private async rpc<T>(method: string, body: unknown): Promise<T> {
+  private async rpc<T>(method: string, body: unknown, service = 'product.v1.ConversationService'): Promise<T> {
     const address = process.env.ANTIGRAVITY_LS_ADDRESS
     const token = process.env.ANTIGRAVITY_CSRF_TOKEN
     if (!address || !token) throw new Error('Antigravity language server environment is missing')
-    const res = await fetch(`http://${address}/product.v1.ConversationService/${method}`, {
+    const res = await fetch(`http://${address}/${service}/${method}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -283,6 +302,27 @@ export class LiveAntigravity implements AntigravityBackend {
       throw new Error(`Antigravity ${method} failed (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`)
     }
     return (await res.json()) as T
+  }
+}
+
+// An active transcript can span many megabytes. Usually the last planner fits in one read.
+async function questionStep(path: string): Promise<number | undefined> {
+  const file = await open(path, 'r').catch(() => undefined)
+  if (!file) return undefined
+  try {
+    const { size } = await file.stat()
+    for (let length = Math.min(size, 32 * 1024); length > 0; length = Math.min(size, length * 2)) {
+      const start = size - length
+      const bytes = new Uint8Array(length)
+      const { bytesRead } = await file.read(bytes, 0, length, start)
+      const tail = new TextDecoder().decode(bytes.subarray(0, bytesRead))
+      const entries = parseNdjson(start ? tail.slice(tail.indexOf('\n') + 1) : tail)
+      const last = entries.findLast(e => e.type === 'PLANNER_RESPONSE' || e.type === 'USER_INPUT')
+      if (last) return last.tool_calls?.some(c => c.name === 'ask_question') ? last.step_index : undefined
+      if (start === 0) break
+    }
+  } finally {
+    await file.close()
   }
 }
 
@@ -370,8 +410,8 @@ function readPluginVersion(): string {
   try {
     const manifestPath = fileURLToPath(new URL('../plugin.json', import.meta.url))
     const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: string }
-    return parsed.version ?? '0.1.1'
+    return parsed.version ?? '0.1.2'
   } catch {
-    return '0.1.1'
+    return '0.1.2'
   }
 }
